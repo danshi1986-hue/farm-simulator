@@ -1,5 +1,5 @@
 /* Chantis Farm – Service Worker: App-Dateien offline verfügbar. */
-var CACHE = 'chantis-farm-v8';
+var CACHE = 'chantis-farm-v9';
 var DATEIEN = [
   './',
   'index.html',

@@ -1130,12 +1130,14 @@ function blattRendern() {
     L.PFLANZEN_IDS.forEach(function (pid) {
       var p = L.PFLANZEN[pid];
       var gesperrt = lvl < p.level;
-      var zuTeuer = zustand.geldCent < p.saatCent;
-      var gewinn = p.ertrag * p.basisCent - p.saatCent;
+      var saatKosten = L.saatKostenCent(zustand, pid); // Sämaschine Stufe 5: −25 % Präzisions-Saat
+      var zuTeuer = zustand.geldCent < saatKosten;
+      var gewinn = p.ertrag * p.basisCent - saatKosten;
+      var rabattAktiv = saatKosten < p.saatCent;
       html += '<button class="pflanze-knopf" data-saat="' + pid + '"' + (gesperrt || zuTeuer ? ' disabled' : '') + '>' +
         '<span class="waren-emoji">' + p.emoji + '</span>' +
         '<span class="waren-info"><span class="waren-name">' + p.name + (pid === wochenPflanze ? ' ⭐' : '') + '</span><br>' +
-        '<span class="waren-details">Saat ' + L.formatGeld(p.saatCent) + ' · wächst ' + L.formatDauer(p.wachstumMs) + ' · Ertrag ' + p.ertrag + ' Stück' +
+        '<span class="waren-details">Saat ' + L.formatGeld(saatKosten) + (rabattAktiv ? ' (−25 % Präzisions-Saat)' : '') + ' · wächst ' + L.formatDauer(p.wachstumMs) + ' · Ertrag ' + p.ertrag + ' Stück' +
         (p.nachwuchsMs ? ' · 2. Ernte möglich' : '') + (pid === wochenPflanze ? ' · ⭐ Pflanze der Woche (+30 % Preis)' : '') + '</span></span>' +
         '<span class="waren-details">' + (gesperrt ? 'ab Level ' + p.level : '≈ +' + L.formatGeld(gewinn)) + '</span></button>';
     });
@@ -1148,6 +1150,7 @@ function blattRendern() {
       (vorschau.geduengt ? ' · 🧪 Dünger +50 %' : '') +
       (vorschau.befall ? ' · 🐛 Blattläuse −30 %' : '') +
       (vorschau.verlustProzent > 0 ? ' · Mähdrescher-Verlust −' + vorschau.verlustProzent + ' %' : ' · kein Ernteverlust') +
+      (vorschau.bonusProzent > 0 ? ' · 🎯 Präzisions-Ernte +' + vorschau.bonusProzent + ' %' : '') +
       ' → <strong>≈ ' + vorschau.endMenge + ' Stück</strong>';
     html += '<p>' + pw.emoji + ' <strong>' + pw.name + '</strong>' + (f.nachwuchs ? ' (Nachwuchs – 2. Ernte)' : '') + ' wächst: ' + prozent + ' %</p>' +
       '<div class="fortschritt" style="margin:12px 0"><div data-balken style="width:' + prozent + '%"></div></div>' +
@@ -1187,6 +1190,7 @@ function blattRendern() {
       (vorschauE.geduengt ? ' · 🧪 Dünger +50 %' : '') +
       (vorschauE.befall ? ' · 🐛 Blattläuse −30 %' : '') +
       (vorschauE.verlustProzent > 0 ? ' · Mähdrescher-Verlust −' + vorschauE.verlustProzent + ' %' : ' · kein Ernteverlust') +
+      (vorschauE.bonusProzent > 0 ? ' · 🎯 Präzisions-Ernte +' + vorschauE.bonusProzent + ' %' : '') +
       ' → <strong>' + menge + ' Stück</strong> · Freier Platz im Silo: ' + frei + ' Stück</p>';
     if (f.befall) {
       html += '<p style="color:var(--rot)">🐛 <strong>Blattlaus-Befall!</strong> Der Ertrag ist schon um 30 % gekürzt – behandeln stellt den vollen Ertrag wieder her.</p>' +
@@ -1481,28 +1485,64 @@ function verarbeitungAktualisieren() {
 function maschinenRendern() {
   var beschreibungen = {
     traktor: function (st) { return 'Pflügen: ' + sekundenText(st.pfluegenMs) + ' pro Feld · ' + st.parallel + ' Feld(er) gleichzeitig'; },
-    saemaschine: function (st) { return 'Säen: ' + sekundenText(st.saeenMs) + ' pro Feld' + (st.autoNachsaat ? ' · sät nach der Ernte automatisch nach' : ''); },
-    maehdrescher: function (st) { return 'Ernten: ' + sekundenText(st.erntenMs) + ' pro Feld · Ernteverlust ' + Math.round(st.verlust * 100) + ' %'; }
+    saemaschine: function (st) {
+      return 'Säen: ' + sekundenText(st.saeenMs) + ' pro Feld' +
+        (st.autoNachsaat ? ' · sät nach der Ernte automatisch nach' : '') +
+        (st.saatRabatt > 0 ? ' · 🎯 Präzisions-Saat: Saatgut −' + Math.round(st.saatRabatt * 100) + ' %' : '');
+    },
+    maehdrescher: function (st) {
+      return 'Ernten: ' + sekundenText(st.erntenMs) + ' pro Feld · Ernteverlust ' + Math.round(st.verlust * 100) + ' %' +
+        (st.ertragBonus > 0 ? ' · 🎯 Präzisions-Ernte: +' + Math.round(st.ertragBonus * 100) + ' % Ertrag' : '');
+    }
   };
+  // Vergleich „alt → neu" für die Vorschau auf die nächste Stufe
+  var vergleiche = {
+    traktor: function (alt, neu) {
+      return 'Pflügen ' + sekundenText(alt.pfluegenMs) + ' → ' + sekundenText(neu.pfluegenMs) +
+        ' · gleichzeitig ' + alt.parallel + ' → ' + neu.parallel + ' Felder';
+    },
+    saemaschine: function (alt, neu) {
+      var t = 'Säen ' + sekundenText(alt.saeenMs) + ' → ' + sekundenText(neu.saeenMs);
+      if (neu.autoNachsaat && !alt.autoNachsaat) t += ' · neu: Auto-Nachsaat nach der Ernte';
+      if ((neu.saatRabatt || 0) > (alt.saatRabatt || 0)) t += ' · neu: 🎯 Präzisions-Saat – Saatgut −' + Math.round(neu.saatRabatt * 100) + ' %';
+      return t;
+    },
+    maehdrescher: function (alt, neu) {
+      var t = 'Ernten ' + sekundenText(alt.erntenMs) + ' → ' + sekundenText(neu.erntenMs) +
+        ' · Verlust ' + Math.round(alt.verlust * 100) + ' % → ' + Math.round(neu.verlust * 100) + ' %';
+      if ((neu.ertragBonus || 0) > (alt.ertragBonus || 0)) t += ' · neu: 🎯 Präzisions-Ernte +' + Math.round(neu.ertragBonus * 100) + ' % Ertrag';
+      return t;
+    }
+  };
+  function stufenLeiste(stufe, max) {
+    var punkte = '';
+    for (var i = 1; i <= max; i++) {
+      punkte += '<span style="color:' + (i <= stufe ? 'var(--akzent)' : 'var(--gedaempft)') + '">●</span>';
+    }
+    return '<span class="stufen-leiste" style="letter-spacing:3px;font-size:15px" aria-label="Stufe ' + stufe + ' von ' + max + '">' + punkte + '</span>';
+  }
   var html = '';
   ['traktor', 'saemaschine', 'maehdrescher'].forEach(function (mid) {
     var m = L.MASCHINEN[mid];
+    var maxStufe = m.stufen.length;
     var stufe = zustand.maschinen[mid];
     var aktuell = m.stufen[stufe - 1];
-    html += '<div class="karte"><div class="karte-titel">' + m.emoji + ' ' + m.name + ' <span class="abzeichen gruen">Stufe ' + stufe + ' / 3</span></div>' +
-      '<p>' + beschreibungen[mid](aktuell) + '</p>';
-    if (stufe < 3) {
+    html += '<div class="karte"><div class="karte-titel">' + m.emoji + ' ' + m.name + ' <span class="abzeichen gruen">Stufe ' + stufe + ' / ' + maxStufe + '</span></div>' +
+      '<p>' + stufenLeiste(stufe, maxStufe) + '</p>' +
+      '<p style="margin-top:6px">' + beschreibungen[mid](aktuell) + '</p>';
+    if (stufe < maxStufe) {
       var ziel = m.stufen[stufe];
       var kosten = L.maschinenKosten(zustand, mid);
       var noetigLevel = L.MASCHINEN_LEVEL[stufe];
       var lvl = L.levelFuerXp(zustand.xp).level;
-      html += '<p style="margin-top:8px"><strong>Stufe ' + (stufe + 1) + ':</strong> ' + beschreibungen[mid](ziel) + '</p>' +
+      html += '<p style="margin-top:8px"><strong>Nächste Stufe ' + (stufe + 1) + ':</strong> ' + beschreibungen[mid](ziel) + '</p>' +
+        '<p class="fussnote">Verbesserung: ' + vergleiche[mid](aktuell, ziel) + '</p>' +
         '<button class="knopf gross" data-maschine="' + mid + '"' + (lvl < noetigLevel || zustand.geldCent < kosten ? ' disabled' : '') + '>' +
         'Auf Stufe ' + (stufe + 1) + ' verbessern – ' + L.formatGeld(kosten) +
         (lvl < noetigLevel ? ' (ab Level ' + noetigLevel + ')' : '') + '</button>' +
         '<p class="fussnote">Listenpreis ' + L.formatGeld(ziel.preisCent) + ' minus 50 % Anrechnung für deine alte Maschine.</p>';
     } else {
-      html += '<p style="margin-top:8px">✅ Höchste Stufe erreicht.</p>';
+      html += '<p style="margin-top:8px">✅ <strong>Maximale Stufe erreicht</strong> – stärker geht es nicht.</p>';
     }
     html += '</div>';
   });

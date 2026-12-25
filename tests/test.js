@@ -216,7 +216,26 @@ const MIN = 60 * 1000;
   const r3 = L.maschineKaufen(s, 'traktor');
   gleich(r3.anrechnungCent, 75000, 'Anrechnung 50 % der alten Stufe = 750 €');
   gleich(r3.kostenCent, 600000 - 75000, 'Stufe 3 kostet 6.000 − 750 = 5.250 €');
-  gleich(L.maschineKaufen(s, 'traktor').ok, false, 'Stufe 4 gibt es nicht');
+  // v9: Stufen 4/5 – Stufe 4 ist per Level gesperrt (XP steht hier auf Level 4)
+  gleich(L.maschineKaufen(s, 'traktor').ok, false, 'Traktor Stufe 4 erst ab Level 7');
+  s.xp = L.xpSchwelle(7);
+  s.geldCent = 100000000;
+  const r4 = L.maschineKaufen(s, 'traktor');
+  gleich(r4.ok, true, 'Traktor Stufe 4 gekauft');
+  gleich(r4.anrechnungCent, 300000, 'Anrechnung Stufe 4: 50 % von 6.000 € = 3.000 €');
+  gleich(r4.kostenCent, 1800000 - 300000, 'Stufe 4 kostet 18.000 − 3.000 = 15.000 €');
+  gleich(L.MASCHINEN.traktor.stufen[3].pfluegenMs, 5000, 'Stufe 4: Pflügen 5 Sek.');
+  gleich(L.MASCHINEN.traktor.stufen[3].parallel, 4, 'Stufe 4: 4 Felder parallel');
+  gleich(L.maschineKaufen(s, 'traktor').ok, false, 'Traktor Stufe 5 erst ab Level 9');
+  s.xp = L.xpSchwelle(9);
+  const r5 = L.maschineKaufen(s, 'traktor');
+  gleich(r5.ok, true, 'Traktor Stufe 5 gekauft');
+  gleich(r5.anrechnungCent, 900000, 'Anrechnung Stufe 5: 50 % von 18.000 € = 9.000 €');
+  gleich(r5.kostenCent, 5000000 - 900000, 'Stufe 5 kostet 50.000 − 9.000 = 41.000 €');
+  gleich(L.MASCHINEN.traktor.stufen[4].pfluegenMs, 3000, 'Stufe 5: Pflügen 3 Sek.');
+  gleich(L.MASCHINEN.traktor.stufen[4].parallel, 5, 'Stufe 5: 5 Felder parallel');
+  gleich(L.maschineKaufen(s, 'traktor').ok, false, 'Stufe 6 gibt es nicht (Maximum)');
+  gleich(L.maschinenKosten(s, 'traktor'), null, 'Auf der Max-Stufe keine weiteren Kosten');
   s.geldCent = 10000000;
   L.maschineKaufen(s, 'maehdrescher');
   L.maschineKaufen(s, 'maehdrescher');
@@ -1422,6 +1441,134 @@ const MIN = 60 * 1000;
   L.aktualisiere(mig, T0 + 1000);
   ok(true, 'Migration Runde 2: Aktualisieren läuft fehlerfrei');
   gleich(mig.ziele.liste.length, 3, 'Migration: Wochen-Ziele werden nacherzeugt');
+}
+
+/* ---------- v9: Maschinen-Stufen 4/5 – Wirkungs-Leiter monoton ---------- */
+{
+  gleich(JSON.stringify(L.MASCHINEN_LEVEL), JSON.stringify([1, 2, 4, 7, 9]), 'Level-Freigabe: Stufe 2/3/4/5 ab Level 2/4/7/9');
+  ['traktor', 'saemaschine', 'maehdrescher'].forEach(function (mid) {
+    gleich(L.MASCHINEN[mid].stufen.length, 5, mid + ': 5 Stufen');
+    for (let i = 1; i < 5; i++) {
+      ok(L.MASCHINEN[mid].stufen[i].preisCent > L.MASCHINEN[mid].stufen[i - 1].preisCent,
+        mid + ': Preis steigt von Stufe ' + i + ' auf ' + (i + 1));
+    }
+  });
+  const tMs = L.MASCHINEN.traktor.stufen.map(st => st.pfluegenMs);
+  ok(tMs.every((v, i) => i === 0 || v < tMs[i - 1]), 'Traktor: Pflug-Dauer sinkt monoton (30/15/8/5/3 Sek.)');
+  gleich(JSON.stringify(L.MASCHINEN.traktor.stufen.map(st => st.parallel)), JSON.stringify([1, 2, 3, 4, 5]),
+    'Traktor: Parallel-Felder 1→2→3→4→5');
+  const sMs = L.MASCHINEN.saemaschine.stufen.map(st => st.saeenMs);
+  ok(sMs.every((v, i) => i === 0 || v < sMs[i - 1]), 'Sämaschine: Sä-Dauer sinkt monoton (20/10/5/3/2 Sek.)');
+  gleich(JSON.stringify(L.MASCHINEN.saemaschine.stufen.map(st => st.autoNachsaat)), JSON.stringify([false, false, true, true, true]),
+    'Sämaschine: Auto-Nachsaat ab Stufe 3, bleibt auf 4/5');
+  gleich(JSON.stringify(L.MASCHINEN.saemaschine.stufen.map(st => st.saatRabatt || 0)), JSON.stringify([0, 0, 0, 0, 0.25]),
+    'Sämaschine: Präzisions-Saat (−25 %) nur auf Stufe 5');
+  const dMs = L.MASCHINEN.maehdrescher.stufen.map(st => st.erntenMs);
+  ok(dMs.every((v, i) => i === 0 || v < dMs[i - 1]), 'Mähdrescher: Ernte-Dauer sinkt monoton (30/15/8/5/3 Sek.)');
+  gleich(JSON.stringify(L.MASCHINEN.maehdrescher.stufen.map(st => st.verlust)), JSON.stringify([0.1, 0.05, 0, 0, 0]),
+    'Mähdrescher: Verlust 10/5/0/0/0 %');
+  gleich(JSON.stringify(L.MASCHINEN.maehdrescher.stufen.map(st => st.ertragBonus || 0)), JSON.stringify([0, 0, 0, 0.05, 0.1]),
+    'Mähdrescher: Präzisions-Ernte +5 % (Stufe 4) / +10 % (Stufe 5)');
+}
+
+/* ---------- v9: Sämaschine Stufe 4/5 kaufen + Präzisions-Saat (manuell) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(6);
+  s.geldCent = 100000000;
+  s.maschinen.saemaschine = 3;
+  gleich(L.maschineKaufen(s, 'saemaschine').ok, false, 'Sämaschine Stufe 4 erst ab Level 7');
+  s.xp = L.xpSchwelle(7);
+  const r4 = L.maschineKaufen(s, 'saemaschine');
+  gleich(r4.ok, true, 'Sämaschine Stufe 4 gekauft');
+  gleich(r4.kostenCent, 1500000 - 250000, 'Sämaschine Stufe 4: 15.000 − 2.500 = 12.500 €');
+  gleich(L.MASCHINEN.saemaschine.stufen[3].saeenMs, 3000, 'Stufe 4: Säen 3 Sek.');
+  gleich(L.MASCHINEN.saemaschine.stufen[3].autoNachsaat, true, 'Stufe 4 behält die Auto-Nachsaat der Stufe 3');
+  gleich(L.maschineKaufen(s, 'saemaschine').ok, false, 'Sämaschine Stufe 5 erst ab Level 9');
+  s.xp = L.xpSchwelle(9);
+  const r5 = L.maschineKaufen(s, 'saemaschine');
+  gleich(r5.kostenCent, 4200000 - 750000, 'Sämaschine Stufe 5: 42.000 − 7.500 = 34.500 €');
+  gleich(s.maschinen.saemaschine, 5, 'Sämaschine Stufe 5');
+  gleich(L.saatKostenCent(s, 'weizen'), 750, 'Präzisions-Saat: Weizen-Saat 7,50 € statt 10 €');
+  gleich(L.saatKostenCent(s, 'kuerbis'), 9000, 'Präzisions-Saat: Kürbis-Saat 90 € statt 120 €');
+  // Manuelles Säen bucht den reduzierten Preis (Feld 2 ist gepflügt)
+  s.geldCent = 750;
+  const r = L.saeenStarten(s, 2, 'weizen', T0);
+  gleich(r.ok, true, 'Säen mit genau 7,50 € klappt');
+  gleich(r.kostenCent, 750, 'Säen meldet die reduzierten Kosten');
+  gleich(s.geldCent, 0, 'Nur 7,50 € Saatgut abgezogen');
+  const arm = L.neuesSpiel(T0);
+  arm.maschinen.saemaschine = 5;
+  arm.geldCent = 749;
+  gleich(L.saeenStarten(arm, 2, 'weizen', T0).ok, false, 'Mit 7,49 € reicht das Saatgut-Geld nicht');
+  const normal = L.neuesSpiel(T0);
+  gleich(L.saatKostenCent(normal, 'weizen'), 1000, 'Ohne Stufe 5 bleibt die Saat bei 10 €');
+}
+
+/* ---------- v9: Präzisions-Saat gilt auch für die Auto-Nachsaat ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(9);
+  s.geldCent = 100000000;
+  for (let i = 0; i < 4; i++) L.maschineKaufen(s, 'saemaschine');
+  gleich(s.maschinen.saemaschine, 5, 'Sämaschine auf Stufe 5');
+  const t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  L.albumSammeln(s, 'weizen', []); // Album-Bonus vorab kassieren, damit nur die Saat zählt
+  L.erntenStarten(s, 3, t);
+  const ernteEnde = s.felder[2].aktion.ende;
+  const geldVor = s.geldCent;
+  L.aktualisiere(s, ernteEnde, function () { return 0.99; }); // rng-Stub: kein Zufalls-Fund
+  ok(s.felder[2].aktion && s.felder[2].aktion.typ === 'saeen', 'Auto-Nachsaat läuft auch auf Stufe 5');
+  gleich(s.geldCent, geldVor - 750, 'Auto-Nachsaat bucht 7,50 € statt 10 € (Präzisions-Saat)');
+}
+
+/* ---------- v9: Mähdrescher Stufe 4/5 – Präzisions-Ernte + Vorschau ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 100000000;
+  s.xp = L.xpSchwelle(7);
+  s.maschinen.maehdrescher = 3;
+  const r4 = L.maschineKaufen(s, 'maehdrescher');
+  gleich(r4.kostenCent, 2200000 - 375000, 'Mähdrescher Stufe 4: 22.000 − 3.750 = 18.250 €');
+  gleich(L.maschineKaufen(s, 'maehdrescher').ok, false, 'Mähdrescher Stufe 5 erst ab Level 9');
+  s.xp = L.xpSchwelle(9);
+  const r5 = L.maschineKaufen(s, 'maehdrescher');
+  gleich(r5.kostenCent, 6000000 - 1100000, 'Mähdrescher Stufe 5: 60.000 − 11.000 = 49.000 €');
+
+  const f = s.felder[2]; // Tutorial-Feld mit Weizen
+  s.maschinen.maehdrescher = 3;
+  gleich(L.erwarteterErtrag(s, f), 10, 'Stufe 3: Weizen-Ertrag 10 (0 % Verlust, kein Bonus)');
+  s.maschinen.maehdrescher = 4;
+  gleich(L.ertragVorschau(s, f).bonusProzent, 5, 'Vorschau Stufe 4: +5 % Präzisions-Ernte');
+  gleich(L.ertragVorschau(s, f).verlustProzent, 0, 'Vorschau Stufe 4: 0 % Verlust');
+  s.maschinen.maehdrescher = 5;
+  gleich(L.ertragVorschau(s, f).bonusProzent, 10, 'Vorschau Stufe 5: +10 % Präzisions-Ernte');
+  gleich(L.ertragVorschau(s, f).endMenge, L.erwarteterErtrag(s, f), 'Vorschau-Endmenge = erwarteter Ertrag');
+  // Kürbis (Basis-Ertrag 8) trennt die Stufen sauber: 8 × 1,05 = 8,4 → 8; 8 × 1,10 = 8,8 → 9
+  f.pflanze = 'kuerbis';
+  s.maschinen.maehdrescher = 4;
+  gleich(L.erwarteterErtrag(s, f), 8, 'Stufe 4: Kürbis 8 × 1,05 → 8 Stück');
+  s.maschinen.maehdrescher = 5;
+  gleich(L.erwarteterErtrag(s, f), 9, 'Stufe 5: Kürbis 8 × 1,10 → 9 Stück');
+  // Verrechnung mit Dünger (multiplikativ): Weizen 10 × 1,5 (Dünger) × 1,1 (Stufe 5) = 16,5 → 17
+  f.pflanze = 'weizen';
+  f.geduengt = true;
+  gleich(L.erwarteterErtrag(s, f), 17, 'Stufe 5 + Dünger: 10 × 1,5 × 1,1 → 17 Stück');
+}
+
+/* ---------- v9: Migration – v8-Spielstand mit Stufen 1–3 bleibt unverändert ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.maschinen = { traktor: 3, saemaschine: 2, maehdrescher: 3 };
+  const s2 = L.importieren(L.exportieren(s));
+  ok(s2 !== null, 'v8-Spielstand importiert fehlerfrei');
+  gleich(s2.maschinen.traktor, 3, 'Migration: Traktor-Stufe 3 bleibt 3');
+  gleich(s2.maschinen.saemaschine, 2, 'Migration: Sämaschine-Stufe 2 bleibt 2');
+  gleich(s2.maschinen.maehdrescher, 3, 'Migration: Mähdrescher-Stufe 3 bleibt 3');
+  const roh = JSON.parse(L.exportieren(s));
+  roh.maschinen.traktor = 99;
+  const s3 = L.importieren(JSON.stringify(roh));
+  gleich(s3.maschinen.traktor, 5, 'Migration: überhöhte Stufe wird auf das neue Maximum 5 geklemmt');
 }
 
 console.log('---');

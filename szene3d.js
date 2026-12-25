@@ -173,61 +173,137 @@
       return s;
     }
 
-    function baueTraktor() {
+    // Warnleuchte (ab Maschinen-Stufe 3): orange Kuppel auf der Kabine.
+    // Stufe 3/4 blinkt sie (emissiveIntensity wird im Update getaktet),
+    // Stufe 5 hat einen rotierenden Reflektor (spinner wird gedreht).
+    function warnleuchte() {
+      var gruppe = new THREE.Group();
+      var sockel = new THREE.Mesh(GEO.zylinder, mat(0x263238));
+      sockel.scale.set(0.17, 0.08, 0.17);
+      sockel.position.y = 0.04;
+      gruppe.add(sockel);
+      var leuchtMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0xff8f00), emissive: new THREE.Color(0xff6d00),
+        emissiveIntensity: 1.2, roughness: 0.35, transparent: true, opacity: 0.92
+      });
+      var kuppel = new THREE.Mesh(GEO.kugel, leuchtMat);
+      kuppel.scale.set(0.16, 0.18, 0.16);
+      kuppel.position.y = 0.17;
+      gruppe.add(kuppel);
+      var spinner = new THREE.Group();
+      var reflektor = kiste(GEO.box, leuchtMat, 0.05, 0.12, 0.05, 0.08, 0.17, 0);
+      spinner.add(reflektor);
+      gruppe.add(spinner);
+      return { gruppe: gruppe, mat: leuchtMat, spinner: spinner };
+    }
+
+    function baueTraktor(stufe) {
+      stufe = stufe || 1;
       var g = new THREE.Group();
-      var gruen = mat(0x558b2f), gruenHell = mat(0x689f38), dunkel = mat(0x37474f);
+      // Farbgebung je Stufe: 1/2 Basis-Grün, 3 dunkler/kräftiger, 4 mit Chrom,
+      // 5 Sonderlackierung Dunkelgrün mit Gold-Akzenten
+      var lack = [
+        null,
+        { koerper: 0x558b2f, hell: 0x689f38, nabe: 0x90a4ae },
+        { koerper: 0x558b2f, hell: 0x689f38, nabe: 0x90a4ae },
+        { koerper: 0x33691e, hell: 0x558b2f, nabe: 0x90a4ae },
+        { koerper: 0x2e7d32, hell: 0x43a047, nabe: 0xd7dde3 },
+        { koerper: 0x14401c, hell: 0x1d5c29, nabe: 0xe3b341 }
+      ][stufe];
+      var gruen = mat(lack.koerper), gruenHell = mat(lack.hell), dunkel = mat(0x37474f);
+      var chrom = mat(0xd7dde3, { roughness: 0.25, metalness: 0.7 });
+      var gold = mat(0xe3b341, { roughness: 0.35, metalness: 0.45 });
+      var skalierung = stufe >= 5 ? 1.12 : (stufe >= 4 ? 1.07 : 1);
+      g.scale.setScalar(skalierung);
       g.add(fahrzeugSchatten(1.3, 2.7));
       // Heck-Körper + Motorhaube
       g.add(kiste(GEO.box, gruen, 1.15, 0.78, 1.28, -0.55, 0.92, 0));
       g.add(kiste(GEO.box, gruenHell, 1.2, 0.6, 1.02, 0.62, 0.8, 0));
-      // Kabine: Rahmen + Glas + Dach
+      // Kabine: Rahmen + Glas + Dach (Stufe 5: Golddach)
       g.add(kiste(GEO.box, dunkel, 1.0, 1.0, 1.24, -0.58, 1.78, 0));
       g.add(kiste(GEO.box, fensterMat, 0.88, 0.74, 1.28, -0.58, 1.82, 0));
-      g.add(kiste(GEO.box, gruen, 1.08, 0.09, 1.3, -0.58, 2.32, 0));
-      // Auspuff + Frontlichter
-      var auspuff = new THREE.Mesh(GEO.zylinder, mat(0x263238));
+      g.add(kiste(GEO.box, stufe >= 5 ? gold : gruen, 1.08, 0.09, 1.3, -0.58, 2.32, 0));
+      // Auspuff (ab Stufe 4 in Chrom) + Frontlichter
+      var auspuff = new THREE.Mesh(GEO.zylinder, stufe >= 4 ? chrom : mat(0x263238));
       auspuff.scale.set(0.09, 0.75, 0.09);
       auspuff.position.set(1.0, 1.35, -0.36);
       g.add(auspuff);
       var lichtMat = mat(0xfff3a6, { emissive: new THREE.Color(0xccaa33), emissiveIntensity: 0.7 });
       g.add(kiste(GEO.box, lichtMat, 0.07, 0.16, 0.2, 1.24, 0.92, -0.33));
       g.add(kiste(GEO.box, lichtMat, 0.07, 0.16, 0.2, 1.24, 0.92, 0.33));
-      // Räder: hinten groß, vorn klein
+      if (stufe >= 2) { // Frontgewicht vorn
+        g.add(kiste(GEO.box, mat(0x37474f), 0.3, 0.52, 0.92, 1.34, 0.48, 0));
+      }
+      if (stufe >= 4) { // Chrom-Zierleiste an der Haube (Stufe 5: Gold)
+        g.add(kiste(GEO.box, stufe >= 5 ? gold : chrom, 1.1, 0.07, 1.04, 0.62, 1.13, 0));
+      }
+      // Räder: hinten groß, vorn klein; ab Stufe 2 größer, ab Stufe 4 Zwillingsräder hinten
+      var radFaktor = stufe >= 2 ? 1.15 : 1;
+      var rHinten = 0.52 * radFaktor, rVorn = 0.36 * radFaktor;
       var raeder = [];
-      [[-0.62, -0.64, 0.52, 0.34], [-0.62, 0.64, 0.52, 0.34],
-       [0.8, -0.56, 0.36, 0.26], [0.8, 0.56, 0.36, 0.26]].forEach(function (r) {
-        var rad = radBauen(r[2], r[3], 0x90a4ae);
+      [[-0.62, -0.64, rHinten, 0.34], [-0.62, 0.64, rHinten, 0.34],
+       [0.8, -0.56, rVorn, 0.26], [0.8, 0.56, rVorn, 0.26]].forEach(function (r) {
+        var rad = radBauen(r[2], r[3], lack.nabe);
         rad.position.set(r[0], r[2], r[1]);
         g.add(rad); raeder.push(rad);
       });
-      return { gruppe: g, raeder: raeder, haspel: null, halbLaenge: 1.45, typ: 'traktor' };
+      if (stufe >= 4) { // Zwillingsräder: je ein zweites Rad außen an der Hinterachse
+        [-1, 1].forEach(function (seite) {
+          var zwilling = radBauen(rHinten, 0.3, lack.nabe);
+          zwilling.position.set(-0.62, rHinten, seite * 1.0);
+          g.add(zwilling); raeder.push(zwilling);
+        });
+      }
+      // Warnleuchte ab Stufe 3 auf dem Kabinendach
+      var leuchte = null;
+      if (stufe >= 3) {
+        leuchte = warnleuchte();
+        leuchte.gruppe.position.set(-0.58, 2.37, 0);
+        g.add(leuchte.gruppe);
+      }
+      return { gruppe: g, raeder: raeder, haspel: null, halbLaenge: 1.45 * skalierung, typ: 'traktor', stufe: stufe, leuchte: leuchte };
     }
 
-    function baueDrescher() {
+    function baueDrescher(stufe) {
+      stufe = stufe || 1;
       var g = new THREE.Group();
-      var gold = mat(0xe3b341), goldDunkel = mat(0xc9971f), dunkel = mat(0x37474f);
+      // Farbgebung je Stufe: 1/2 Basis-Gold, 3 tieferes Gold, 4 mit Silber-Details,
+      // 5 Sonderlackierung Schwarz-Gold
+      var lack = [
+        null,
+        { koerper: 0xe3b341, dunkel: 0xc9971f, nabe: 0x6d4c33 },
+        { koerper: 0xe3b341, dunkel: 0xc9971f, nabe: 0x6d4c33 },
+        { koerper: 0xd9a017, dunkel: 0xa87b0a, nabe: 0x6d4c33 },
+        { koerper: 0xc9971f, dunkel: 0x8f6a12, nabe: 0xd7dde3 },
+        { koerper: 0x212121, dunkel: 0xe3b341, nabe: 0xe3b341 }
+      ][stufe];
+      var gold = mat(lack.koerper), goldDunkel = mat(lack.dunkel), dunkel = mat(0x37474f);
+      var chrom = mat(0xd7dde3, { roughness: 0.25, metalness: 0.7 });
+      var skalierung = stufe >= 5 ? 1.12 : (stufe >= 4 ? 1.07 : 1);
+      g.scale.setScalar(skalierung);
       g.add(fahrzeugSchatten(1.7, 3.6));
-      // Körper + Heck + Korntank
+      // Körper + Heck + Korntank (Stufe 5: Tank in Gold auf schwarzem Körper)
       g.add(kiste(GEO.box, gold, 2.9, 1.45, 1.62, -0.25, 1.5, 0));
       g.add(kiste(GEO.box, goldDunkel, 0.9, 1.05, 1.5, -1.85, 1.32, 0));
       g.add(kiste(GEO.box, goldDunkel, 1.7, 0.45, 1.45, -0.45, 2.45, 0));
       // Kabine vorn oben mit Glasfront
       g.add(kiste(GEO.box, dunkel, 0.95, 0.95, 1.6, 1.0, 2.3, 0));
       g.add(kiste(GEO.box, fensterMat, 0.2, 0.7, 1.45, 1.5, 2.32, 0));
-      // Auswurfrohr an der Seite
-      var rohr = new THREE.Mesh(GEO.zylinder, goldDunkel);
+      // Auswurfrohr an der Seite (ab Stufe 4 in Chrom)
+      var rohr = new THREE.Mesh(GEO.zylinder, stufe >= 4 ? chrom : goldDunkel);
       rohr.scale.set(0.16, 1.9, 0.16);
       rohr.rotation.z = 0.6;
       rohr.position.set(-0.2, 2.35, 1.0);
       g.add(rohr);
-      // Schneidwerk vorn + Haspel (rotiert beim Fahren)
-      g.add(kiste(GEO.box, mat(0x78909c), 0.45, 0.32, 2.0, 1.95, 0.42, 0));
+      // Schneidwerk vorn + Haspel (rotiert beim Fahren) – ab Stufe 2 immer breiter
+      var schnittBreite = [0, 2.0, 2.5, 2.5, 2.75, 3.0][stufe];
+      g.add(kiste(GEO.box, mat(0x78909c), 0.45, 0.32, schnittBreite, 1.95, 0.42, 0));
       var haspel = new THREE.Group();
       var walze = new THREE.Mesh(GEO.rad, mat(0x546e7a));
-      walze.scale.set(0.55, 0.55, 1.95);
+      walze.scale.set(0.55, 0.55, schnittBreite - 0.05);
       haspel.add(walze);
       for (var i = 0; i < 4; i++) {
-        var latte = kiste(GEO.box, mat(0x90a4ae), 0.05, 0.95, 1.95, 0, 0, 0);
+        var latte = kiste(GEO.box, mat(0x90a4ae), 0.05, 0.95, schnittBreite - 0.05, 0, 0, 0);
         var halter = new THREE.Group();
         halter.rotation.z = (i / 4) * Math.PI;
         latte.position.set(0.26, 0, 0);
@@ -236,15 +312,23 @@
       }
       haspel.position.set(2.0, 0.66, 0);
       g.add(haspel);
-      // Räder
+      // Räder (ab Stufe 2 größer)
+      var radFaktor = stufe >= 2 ? 1.12 : 1;
       var raeder = [];
-      [[0.85, -0.8, 0.55, 0.4], [0.85, 0.8, 0.55, 0.4],
-       [-1.55, -0.72, 0.4, 0.3], [-1.55, 0.72, 0.4, 0.3]].forEach(function (r) {
-        var rad = radBauen(r[2], r[3], 0x6d4c33);
+      [[0.85, -0.8, 0.55 * radFaktor, 0.4], [0.85, 0.8, 0.55 * radFaktor, 0.4],
+       [-1.55, -0.72, 0.4 * radFaktor, 0.3], [-1.55, 0.72, 0.4 * radFaktor, 0.3]].forEach(function (r) {
+        var rad = radBauen(r[2], r[3], lack.nabe);
         rad.position.set(r[0], r[2], r[1]);
         g.add(rad); raeder.push(rad);
       });
-      return { gruppe: g, raeder: raeder, haspel: haspel, halbLaenge: 2.15, typ: 'maehdrescher' };
+      // Warnleuchte ab Stufe 3 auf der Kabine
+      var leuchte = null;
+      if (stufe >= 3) {
+        leuchte = warnleuchte();
+        leuchte.gruppe.position.set(1.0, 2.8, 0);
+        g.add(leuchte.gruppe);
+      }
+      return { gruppe: g, raeder: raeder, haspel: haspel, halbLaenge: 2.15 * skalierung, typ: 'maehdrescher', stufe: stufe, leuchte: leuchte };
     }
 
     /* ----- Parzellen-Inhalte ----- */
@@ -630,11 +714,12 @@
       }
     }
 
-    function fahrzeugAktualisieren(e, f, jetzt) {
+    function fahrzeugAktualisieren(e, f, jetzt, stufe) {
       var typ = f.aktion.typ === 'ernten' ? 'maehdrescher' : 'traktor';
-      if (!e.fahrzeug || e.fahrzeug.typ !== typ) {
+      stufe = stufe || 1;
+      if (!e.fahrzeug || e.fahrzeug.typ !== typ || e.fahrzeug.stufe !== stufe) {
         fahrzeugEntfernen(e);
-        e.fahrzeug = typ === 'maehdrescher' ? baueDrescher() : baueTraktor();
+        e.fahrzeug = typ === 'maehdrescher' ? baueDrescher(stufe) : baueTraktor(stufe);
         e.gruppe.add(e.fahrzeug.gruppe);
       }
       var anteil = aktionsAnteil(f, jetzt);
@@ -653,6 +738,15 @@
         rad.rotation.z = -weg / rad.userData.radius;
       });
       if (fz.haspel) fz.haspel.rotation.z = -weg / 0.42;
+      // Warnleuchte: Stufe 3/4 blinkt im Takt, Stufe 5 rotiert der Reflektor
+      if (fz.leuchte) {
+        if (fz.stufe >= 5) {
+          fz.leuchte.spinner.rotation.y = jetzt / 130;
+          fz.leuchte.mat.emissiveIntensity = 1.6;
+        } else {
+          fz.leuchte.mat.emissiveIntensity = (Math.floor(jetzt / 450) % 2 === 0) ? 1.7 : 0.1;
+        }
+      }
       e.fahrzeugPos = { anteil: anteil, x01: pos.x01, z01: pos.z01, bahn: pos.bahn };
       if (e.dynamik) dynamikSetzen(e, anteil);
       return true; // Bewegung → neu rendern
@@ -672,7 +766,8 @@
           geaendert = true;
         }
         if (f.aktion && f.id <= zustand.felderBesitz) {
-          fahrzeugAktualisieren(e, f, jetzt);
+          var fzStufe = f.aktion.typ === 'ernten' ? zustand.maschinen.maehdrescher : zustand.maschinen.traktor;
+          fahrzeugAktualisieren(e, f, jetzt, fzStufe);
           geaendert = true;
         } else if (e.fahrzeug) {
           fahrzeugEntfernen(e);

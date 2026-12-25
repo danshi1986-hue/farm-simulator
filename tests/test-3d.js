@@ -156,6 +156,101 @@ ok(!!findeMesh(eb.inhalt, function (m) { return m.material && m.material.color &
   'Apfelbaum: rote Äpfel in der Krone (erntereif)');
 ok(!!bau4.felder[12], 'Auch Feld 12 (kaufbar) hat einen Szenen-Eintrag');
 
+/* ---------- v9: Fahrzeug-Optik wächst mit der Maschinen-Stufe ---------- */
+function meshMitFarbe(wurzel, hex) {
+  return findeMesh(wurzel, function (m) {
+    return m.material && m.material.color && m.material.color.getHex() === hex;
+  });
+}
+
+// Stufe 1 (Basis): 4 Räder, keine Warnleuchte, keine Skalierung
+const spielS1 = L.neuesSpiel(jetzt0);
+spielS1.felder[0].aktion = { typ: 'pfluegen', start: jetzt0 - 5000, ende: jetzt0 + 25000 };
+const bauS1 = Farm3D.baueSzene(THREE, L);
+bauS1.aktualisiere(spielS1, jetzt0);
+const eS1 = bauS1.felder[1];
+ok(eS1.fahrzeug && eS1.fahrzeug.stufe === 1, 'Stufe 1: Traktor trägt Stufe 1');
+ok(eS1.fahrzeug.raeder.length === 4, 'Stufe 1: Traktor hat 4 Räder');
+ok(eS1.fahrzeug.leuchte === null, 'Stufe 1: keine Warnleuchte');
+ok(ungefaehr(eS1.fahrzeug.halbLaenge, 1.45, 0.001), 'Stufe 1: Basis-Halblänge 1,45');
+ok(ungefaehr(eS1.fahrzeug.gruppe.scale.x, 1, 0.001), 'Stufe 1: keine Modell-Skalierung');
+
+// Stufe 2: größere Räder (Radius wächst), Frontgewicht dazu
+const spielS2 = L.neuesSpiel(jetzt0);
+spielS2.maschinen.traktor = 2;
+spielS2.felder[0].aktion = { typ: 'pfluegen', start: jetzt0 - 5000, ende: jetzt0 + 25000 };
+const bauS2 = Farm3D.baueSzene(THREE, L);
+bauS2.aktualisiere(spielS2, jetzt0);
+const eS2 = bauS2.felder[1];
+ok(eS2.fahrzeug.raeder[0].userData.radius > eS1.fahrzeug.raeder[0].userData.radius,
+  'Stufe 2: Hinterräder sind größer als auf Stufe 1 (' + eS1.fahrzeug.raeder[0].userData.radius.toFixed(2) + ' → ' + eS2.fahrzeug.raeder[0].userData.radius.toFixed(2) + ')');
+ok(eS2.fahrzeug.gruppe.children.length > eS1.fahrzeug.gruppe.children.length,
+  'Stufe 2: mehr Modell-Teile als Stufe 1 (Frontgewicht)');
+
+// Stufe 3: Warnleuchte vorhanden und blinkt im 450-ms-Takt
+const spielS3 = L.neuesSpiel(jetzt0);
+spielS3.maschinen.traktor = 3;
+spielS3.felder[0].aktion = { typ: 'pfluegen', start: jetzt0 - 5000, ende: jetzt0 + 25000 };
+const bauS3 = Farm3D.baueSzene(THREE, L);
+bauS3.aktualisiere(spielS3, jetzt0);
+const eS3 = bauS3.felder[1];
+ok(!!eS3.fahrzeug.leuchte, 'Stufe 3: Warnleuchte auf der Kabine');
+const intensA = eS3.fahrzeug.leuchte.mat.emissiveIntensity;
+bauS3.aktualisiere(spielS3, jetzt0 + 450);
+ok(eS3.fahrzeug.leuchte.mat.emissiveIntensity !== intensA, 'Stufe 3: Warnleuchte blinkt (Intensität wechselt)');
+ok(!!meshMitFarbe(eS3.fahrzeug.gruppe, 0x33691e), 'Stufe 3: dunklere, kräftigere Lackierung');
+
+// Stufe 4: Zwillingsräder (6 Räder), Chrom-Naben, größeres Modell;
+// Stufenwechsel an einem laufenden Fahrzeug baut das Modell um
+spielS3.maschinen.traktor = 4;
+bauS3.aktualisiere(spielS3, jetzt0 + 500);
+const eS4 = bauS3.felder[1];
+ok(eS4.fahrzeug.stufe === 4, 'Stufenwechsel 3 → 4: Modell wird neu gebaut');
+ok(eS4.fahrzeug.raeder.length === 6, 'Stufe 4: Zwillingsräder hinten → 6 Räder');
+ok(eS4.fahrzeug.gruppe.scale.x > 1, 'Stufe 4: Modell ist vergrößert (Skala ' + eS4.fahrzeug.gruppe.scale.x.toFixed(2) + ')');
+ok(eS4.fahrzeug.halbLaenge > 1.45, 'Stufe 4: Halblänge wächst mit der Skalierung');
+
+// Stufe 5: Sonderlackierung Dunkelgrün-Gold + rotierende Rundumleuchte
+const spielS5 = L.neuesSpiel(jetzt0);
+spielS5.maschinen.traktor = 5;
+spielS5.felder[0].aktion = { typ: 'pfluegen', start: jetzt0 - 5000, ende: jetzt0 + 25000 };
+const bauS5 = Farm3D.baueSzene(THREE, L);
+bauS5.aktualisiere(spielS5, jetzt0);
+const eS5 = bauS5.felder[1];
+ok(!!meshMitFarbe(eS5.fahrzeug.gruppe, 0x14401c), 'Stufe 5: Traktor in dunklem Sonder-Grün');
+ok(!!meshMitFarbe(eS5.fahrzeug.gruppe, 0xe3b341), 'Stufe 5: Traktor mit Gold-Akzenten');
+ok(!!eS5.fahrzeug.leuchte, 'Stufe 5: Rundumleuchte vorhanden');
+const spinnerA = eS5.fahrzeug.leuchte.spinner.rotation.y;
+bauS5.aktualisiere(spielS5, jetzt0 + 130);
+ok(eS5.fahrzeug.leuchte.spinner.rotation.y !== spinnerA, 'Stufe 5: Rundumleuchte rotiert');
+
+// Mähdrescher Stufe 2: breiteres Schneidwerk; Stufe 5: Schwarz-Gold
+const spielD2 = L.neuesSpiel(jetzt0);
+spielD2.maschinen.maehdrescher = 2;
+spielD2.felder[2].zustand = 'erntereif';
+spielD2.felder[2].fortschrittMs = spielD2.felder[2].gesamtMs;
+spielD2.felder[2].aktion = { typ: 'ernten', start: jetzt0 - 15000, ende: jetzt0 + 15000, pflanze: 'weizen' };
+const bauD2 = Farm3D.baueSzene(THREE, L);
+bauD2.aktualisiere(spielD2, jetzt0);
+const eD2 = bauD2.felder[3];
+let schnittS1 = 0, schnittS2 = 0;
+e3.fahrzeug.gruppe.traverse(function (o) { if (o.isMesh && o.geometry && o.scale.z > schnittS1 && o.position.x > 1.8 && o.position.y < 0.6) schnittS1 = o.scale.z; });
+eD2.fahrzeug.gruppe.traverse(function (o) { if (o.isMesh && o.scale.z > schnittS2 && o.position.x > 1.8 && o.position.y < 0.6) schnittS2 = o.scale.z; });
+ok(schnittS2 > schnittS1, 'Drescher Stufe 2: Schneidwerk breiter als Stufe 1 (' + schnittS1.toFixed(2) + ' → ' + schnittS2.toFixed(2) + ')');
+
+const spielD5 = L.neuesSpiel(jetzt0);
+spielD5.maschinen.maehdrescher = 5;
+spielD5.felder[2].zustand = 'erntereif';
+spielD5.felder[2].fortschrittMs = spielD5.felder[2].gesamtMs;
+spielD5.felder[2].aktion = { typ: 'ernten', start: jetzt0 - 15000, ende: jetzt0 + 15000, pflanze: 'weizen' };
+const bauD5 = Farm3D.baueSzene(THREE, L);
+bauD5.aktualisiere(spielD5, jetzt0);
+const eD5 = bauD5.felder[3];
+ok(!!meshMitFarbe(eD5.fahrzeug.gruppe, 0x212121), 'Drescher Stufe 5: schwarzer Körper (Sonderlackierung)');
+ok(!!meshMitFarbe(eD5.fahrzeug.gruppe, 0xe3b341), 'Drescher Stufe 5: Gold-Akzente (Korntank/Naben)');
+ok(!!eD5.fahrzeug.leuchte, 'Drescher Stufe 5: Rundumleuchte vorhanden');
+ok(eD5.fahrzeug.halbLaenge > e3.fahrzeug.halbLaenge, 'Drescher Stufe 5: Modell größer als Stufe 1');
+
 /* ---------- Rückfall: starte() ohne WebGL/Canvas ---------- */
 ok(Farm3D.starte(null, L) === null, 'starte(null) → null (Rückfall auf 2D)');
 ok(Farm3D.starte({}, L) === null, 'starte(Attrappe ohne WebGL) → null (Rückfall auf 2D)');

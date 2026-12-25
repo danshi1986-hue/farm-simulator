@@ -231,6 +231,19 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
   ok(!!muehleKnopf && muehleKnopf.disabled, 'Mühlen-Kauf auf Level 1 gesperrt (erst ab Level 5)');
   ok(!!presseKnopf && presseKnopf.disabled, 'Ölpresse-Kauf auf Level 1 gesperrt (erst ab Level 6)');
 
+  /* --- v9: Maschinen-Ansicht mit 5 Stufen, Leiste und Vergleich --- */
+  document.querySelector('.navi-knopf[data-ansicht="maschinen"]').click();
+  ok(document.getElementById('ansicht-maschinen').classList.contains('aktiv'), 'Maschinen-Ansicht wird aktiv');
+  const maschinenText = document.getElementById('maschinenListe').textContent;
+  ok(document.querySelectorAll('#maschinenListe .karte').length === 3, 'Maschinen-Ansicht zeigt 3 Maschinen-Karten');
+  ok(document.querySelectorAll('#maschinenListe .stufen-leiste').length === 3, 'Jede Maschine hat eine Stufen-Leiste');
+  ok(maschinenText.includes('Stufe 1 / 5'), 'Stufen-Anzeige zeigt „Stufe 1 / 5“ (v9)');
+  ok(maschinenText.includes('Nächste Stufe 2'), 'Vorschau auf die nächste Stufe ist da');
+  ok(maschinenText.includes('→'), 'Vergleich „alt → neu“ wird angezeigt');
+  ok(maschinenText.includes('Listenpreis'), 'Anrechnungs-Hinweis (50 %) wird angezeigt');
+  const traktorKnopf = document.querySelector('#maschinenListe [data-maschine="traktor"]');
+  ok(!!traktorKnopf && traktorKnopf.disabled, 'Traktor-Stufe 2 auf Level 1 gesperrt (erst ab Level 2)');
+
   /* --- Welle 3: Statistik mit Schatz-Zähler & 15 Erfolgen --- */
   document.querySelector('.navi-knopf[data-ansicht="statistik"]').click();
   ok(document.getElementById('statistikKarte').textContent.includes('Gefundene Schätze'), 'Statistik zeigt den Schatz-Zähler');
@@ -299,6 +312,33 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
   lw3(1).click();
   ok(!!document3.querySelector('#blattInhalt [data-aktion="trauben-ernten"]'), 'Reben-Menü hat den „Trauben ernten“-Knopf');
   window3.close();
+
+  /* --- v9: Vierter Spielstand – Maschinen auf Stufe 5 (Max-Anzeige + Präzisions-Saat) --- */
+  const spiel4 = L.neuesSpiel(jetzt0);
+  spiel4.geldCent = 100000000;
+  spiel4.xp = L.xpSchwelle(9);
+  spiel4.maschinen = { traktor: 5, saemaschine: 5, maehdrescher: 5 };
+  const dom4 = new JSDOM(html, { url: 'https://farm.local/', runScripts: 'dangerously', pretendToBeVisual: true });
+  const window4 = dom4.window;
+  const document4 = window4.document;
+  window4.HTMLCanvasElement.prototype.getContext = function () { return ersatzKontext(this); };
+  window4.localStorage.setItem('chantis-farm-v1', L.exportieren(spiel4));
+  window4.eval(logikCode);
+  window4.eval(appCode);
+  await warten(80);
+  document4.querySelector('.navi-knopf[data-ansicht="maschinen"]').click();
+  const maxText = document4.getElementById('maschinenListe').textContent;
+  ok(maxText.includes('Stufe 5 / 5'), 'Max-Stand: Anzeige „Stufe 5 / 5“');
+  ok(maxText.includes('Maximale Stufe erreicht'), 'Max-Stand: „Maximale Stufe erreicht“ wird gezeigt');
+  ok(document4.querySelectorAll('#maschinenListe [data-maschine]').length === 0, 'Max-Stand: keine Upgrade-Knöpfe mehr');
+  ok(maxText.includes('Präzisions-Saat'), 'Sämaschine Stufe 5 weist die Präzisions-Saat aus');
+  ok(maxText.includes('Präzisions-Ernte'), 'Mähdrescher Stufe 5 weist die Präzisions-Ernte aus');
+  // Sä-Menü auf dem gepflügten Feld 2: reduzierter Saat-Preis durch Präzisions-Saat
+  document4.querySelector('[data-leinwand="2"]').click();
+  const saatText = document4.getElementById('blattInhalt').textContent;
+  ok(saatText.includes('−25 % Präzisions-Saat'), 'Sä-Menü zeigt den Präzisions-Saat-Rabatt');
+  ok(saatText.includes('7,50'), 'Sä-Menü zeigt den reduzierten Weizen-Preis (7,50 €)');
+  window4.close();
 
   console.log('---');
   console.log(checks + ' Checks, ' + fehler + ' Fehler');

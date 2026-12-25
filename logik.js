@@ -35,30 +35,39 @@
     traktor: {
       id: 'traktor', name: 'Traktor', emoji: '🚜',
       stufen: [
-        { preisCent: 0,      pfluegenMs: 30000, parallel: 1 },
-        { preisCent: 150000, pfluegenMs: 15000, parallel: 2 },
-        { preisCent: 600000, pfluegenMs: 8000,  parallel: 3 }
+        { preisCent: 0,       pfluegenMs: 30000, parallel: 1 },
+        { preisCent: 150000,  pfluegenMs: 15000, parallel: 2 },
+        { preisCent: 600000,  pfluegenMs: 8000,  parallel: 3 },
+        { preisCent: 1800000, pfluegenMs: 5000,  parallel: 4 },
+        { preisCent: 5000000, pfluegenMs: 3000,  parallel: 5 }
       ]
     },
     saemaschine: {
       id: 'saemaschine', name: 'Sämaschine', emoji: '🌱',
       stufen: [
-        { preisCent: 0,      saeenMs: 20000, autoNachsaat: false },
-        { preisCent: 120000, saeenMs: 10000, autoNachsaat: false },
-        { preisCent: 500000, saeenMs: 5000,  autoNachsaat: true }
+        { preisCent: 0,       saeenMs: 20000, autoNachsaat: false, saatRabatt: 0 },
+        { preisCent: 120000,  saeenMs: 10000, autoNachsaat: false, saatRabatt: 0 },
+        { preisCent: 500000,  saeenMs: 5000,  autoNachsaat: true,  saatRabatt: 0 },
+        { preisCent: 1500000, saeenMs: 3000,  autoNachsaat: true,  saatRabatt: 0 },
+        { preisCent: 4200000, saeenMs: 2000,  autoNachsaat: true,  saatRabatt: 0.25 }
       ]
     },
     maehdrescher: {
       id: 'maehdrescher', name: 'Mähdrescher', emoji: '🌾',
       stufen: [
-        { preisCent: 0,      erntenMs: 30000, verlust: 0.10 },
-        { preisCent: 180000, erntenMs: 15000, verlust: 0.05 },
-        { preisCent: 750000, erntenMs: 8000,  verlust: 0 }
+        { preisCent: 0,       erntenMs: 30000, verlust: 0.10, ertragBonus: 0 },
+        { preisCent: 180000,  erntenMs: 15000, verlust: 0.05, ertragBonus: 0 },
+        { preisCent: 750000,  erntenMs: 8000,  verlust: 0,    ertragBonus: 0 },
+        { preisCent: 2200000, erntenMs: 5000,  verlust: 0,    ertragBonus: 0.05 },
+        { preisCent: 6000000, erntenMs: 3000,  verlust: 0,    ertragBonus: 0.10 }
       ]
     }
   };
-  // Level-Freigabe der Maschinen-Stufen (Stufe 2 ab Level 2, Stufe 3 ab Level 4)
-  var MASCHINEN_LEVEL = [1, 2, 4];
+  // Level-Freigabe der Maschinen-Stufen (Stufe 2 ab Level 2, Stufe 3 ab Level 4,
+  // Stufe 4 ab Level 7, Stufe 5 ab Level 9 – passend zur XP-Kurve: Level 7 ≈
+  // 2.630 XP, Level 9 ≈ 6.992 XP; bis dahin hat ein Spieler durch Verkäufe
+  // erfahrungsgemäß deutlich mehr umgesetzt, als die Spitzen-Stufen kosten.)
+  var MASCHINEN_LEVEL = [1, 2, 4, 7, 9];
 
   var SILO_STUFEN = [
     { kapazitaet: 200,  preisCent: 0 },
@@ -368,7 +377,18 @@
   function saeDaten(s) { return MASCHINEN.saemaschine.stufen[s.maschinen.saemaschine - 1]; }
   function drescherDaten(s) { return MASCHINEN.maehdrescher.stufen[s.maschinen.maehdrescher - 1]; }
 
-  // Erwarteter Ertrag eines erntereifen/wachsenden Felds (inkl. Dünger, Schädlings-Malus & Ernteverlust)
+  // Effektive Saatgut-Kosten einer Pflanze: Die Sämaschine Stufe 5
+  // („Präzisions-Saat") gibt 25 % Rabatt – gilt für manuelles Säen UND
+  // für die Auto-Nachsaat, damit Preis-Anzeige und Abbuchung gleich sind.
+  function saatKostenCent(s, pflanzeId) {
+    var p = PFLANZEN[pflanzeId];
+    if (!p) return 0;
+    var rabatt = saeDaten(s).saatRabatt || 0;
+    return Math.round(p.saatCent * (1 - rabatt));
+  }
+
+  // Erwarteter Ertrag eines erntereifen/wachsenden Felds (inkl. Dünger, Schädlings-Malus, Ernteverlust
+  // und Präzisions-Ernte-Bonus des Mähdreschers Stufe 4/5)
   function erwarteterErtrag(s, f) {
     if (!f.pflanze) return 0;
     var p = PFLANZEN[f.pflanze];
@@ -376,6 +396,7 @@
     if (f.geduengt) basis *= DUENGER_FAKTOR;
     if (f.befall) basis *= SCHAEDLING_FAKTOR; // Dünger-Bonus und Schädlings-Malus verrechnen sich multiplikativ
     basis *= (1 - drescherDaten(s).verlust);
+    basis *= (1 + (drescherDaten(s).ertragBonus || 0)); // Präzisions-Ernte: +5 % (Stufe 4) / +10 % (Stufe 5)
     return Math.max(1, Math.round(basis));
   }
 
@@ -389,6 +410,7 @@
       geduengt: !!f.geduengt,
       befall: !!f.befall,
       verlustProzent: Math.round(drescherDaten(s).verlust * 100),
+      bonusProzent: Math.round((drescherDaten(s).ertragBonus || 0) * 100),
       endMenge: erwarteterErtrag(s, f)
     };
   }
@@ -538,9 +560,10 @@
     f.gesamtMs = 0;
     f.geduengt = false;
     f.nachwuchs = false;
-    // Auto-Nachsaat (Sämaschine Stufe 3): gleiche Pflanze erneut säen, wenn bezahlbar
-    if (saeDaten(s).autoNachsaat && pflanzeId && s.geldCent >= PFLANZEN[pflanzeId].saatCent) {
-      s.geldCent -= PFLANZEN[pflanzeId].saatCent;
+    // Auto-Nachsaat (Sämaschine ab Stufe 3): gleiche Pflanze erneut säen, wenn bezahlbar.
+    // Die Präzisions-Saat (Stufe 5) macht auch die Nachsaat 25 % günstiger.
+    if (saeDaten(s).autoNachsaat && pflanzeId && s.geldCent >= saatKostenCent(s, pflanzeId)) {
+      s.geldCent -= saatKostenCent(s, pflanzeId);
       f.zustand = 'gepfluegt';
       f.aktion = { typ: 'saeen', start: zeitpunkt, ende: zeitpunkt + saeDaten(s).saeenMs, pflanze: pflanzeId };
       ereignisse.push({ typ: 'auto-nachsaat', feldId: f.id, pflanze: pflanzeId });
@@ -1448,12 +1471,14 @@
     if (aktiveAktionen(s, 'saeen') >= 1) return { ok: false, fehler: 'Die Sämaschine ist gerade unterwegs.' };
     // Fund-Bonus „Vogelscheuche": das nächste (manuelle) Säen ist gratis –
     // der Bonus wird nur bei einem erfolgreichen Start verbraucht.
+    // Präzisions-Saat (Sämaschine Stufe 5): Saatgut kostet 25 % weniger.
     var gratis = fundeSicher(s).naechstesSaenGratis;
-    if (!gratis && s.geldCent < p.saatCent) return { ok: false, fehler: 'Nicht genug Geld für das Saatgut.' };
+    var kosten = saatKostenCent(s, pflanzeId);
+    if (!gratis && s.geldCent < kosten) return { ok: false, fehler: 'Nicht genug Geld für das Saatgut.' };
     if (gratis) s.funde.naechstesSaenGratis = false;
-    else s.geldCent -= p.saatCent;
+    else s.geldCent -= kosten;
     f.aktion = { typ: 'saeen', start: jetzt, ende: jetzt + saeDaten(s).saeenMs, pflanze: pflanzeId };
-    return { ok: true, gratis: gratis };
+    return { ok: true, gratis: gratis, kostenCent: kosten };
   }
 
   function duengen(s, feldId) {
@@ -1516,7 +1541,7 @@
     var m = MASCHINEN[maschinenId];
     if (!m) return { ok: false, fehler: 'Unbekannte Maschine.' };
     var stufe = s.maschinen[maschinenId];
-    if (stufe >= 3) return { ok: false, fehler: 'Schon auf der höchsten Stufe.' };
+    if (stufe >= m.stufen.length) return { ok: false, fehler: 'Schon auf der höchsten Stufe.' };
     var zielStufe = stufe + 1;
     if (levelFuerXp(s.xp).level < MASCHINEN_LEVEL[zielStufe - 1])
       return { ok: false, fehler: 'Stufe ' + zielStufe + ' gibt es erst ab Level ' + MASCHINEN_LEVEL[zielStufe - 1] + '.' };
@@ -1531,7 +1556,7 @@
   function maschinenKosten(s, maschinenId) {
     var m = MASCHINEN[maschinenId];
     var stufe = s.maschinen[maschinenId];
-    if (stufe >= 3) return null;
+    if (stufe >= m.stufen.length) return null;
     return m.stufen[stufe].preisCent - Math.floor(m.stufen[stufe - 1].preisCent * 0.5);
   }
 
@@ -1664,6 +1689,14 @@
       if (typeof s.statistik.erntenStueck !== 'number') s.statistik.erntenStueck = 0;
       if (typeof s.statistik.verkauftStueck !== 'number') s.statistik.verkauftStueck = 0;
       if (!s.statistik.geerntetProWare || typeof s.statistik.geerntetProWare !== 'object') s.statistik.geerntetProWare = {};
+      // v9: Maschinen haben jetzt 5 Stufen (vorher 3). Die gespeicherten Stufen
+      // sind Zahlen und bleiben unverändert gültig – nur der gültige Bereich
+      // wird sicherheitshalber auf 1 bis Stufen-Anzahl geklemmt.
+      Object.keys(MASCHINEN).forEach(function (mid) {
+        var w = s.maschinen[mid];
+        if (typeof w !== 'number' || isNaN(w)) w = 1;
+        s.maschinen[mid] = Math.max(1, Math.min(MASCHINEN[mid].stufen.length, Math.floor(w)));
+      });
       // Album rückwirkend aus dem aktuellen Silo-Bestand säen (ohne Bonus-Auszahlung):
       // Was schon im Silo liegt, wurde nachweislich schon einmal gesammelt.
       ALLE_WAREN_IDS.forEach(function (id) { if ((s.lager[id] || 0) > 0) s.album.gesammelt[id] = true; });
@@ -1764,6 +1797,7 @@
     pfluegenStarten: pfluegenStarten, saeenStarten: saeenStarten, duengen: duengen,
     erntenStarten: erntenStarten, feldKaufen: feldKaufen, naechsterFeldPreis: naechsterFeldPreis,
     maschineKaufen: maschineKaufen, maschinenKosten: maschinenKosten,
+    saatKostenCent: saatKostenCent,
     siloKaufen: siloKaufen, bewaesserungKaufen: bewaesserungKaufen,
     verkaufen: verkaufen, erfolgePruefen: erfolgePruefen,
     exportieren: exportieren, importieren: importieren,
