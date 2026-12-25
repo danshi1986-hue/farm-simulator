@@ -1017,7 +1017,7 @@ const MIN = 60 * 1000;
 
 /* ---------- Welle 3: 5 neue Erfolge (Liste wächst auf 15) ---------- */
 {
-  gleich(L.ERFOLGE.length, 16, 'Jetzt 16 Erfolge (Runde 3: + Riesenjäger)');
+  gleich(L.ERFOLGE.length, 21, 'Jetzt 21 Erfolge (v14: + 5 Geheim-Erfolge)');
   const s = L.neuesSpiel(T0);
   const hat = id => L.erfolgePruefen(s).find(e => e.id === id).erreicht;
   gleich(hat('auftrag-1'), false, 'Erfolg „Dorfliebling" am Anfang offen');
@@ -2045,7 +2045,7 @@ const MIN = 60 * 1000;
   Object.keys(L.DEKO).forEach(id => { s3.deko[id] = true; });
   L.ALLE_WAREN_IDS.forEach(id => { s3.album.gesammelt[id] = true; });
   const w3 = L.hofWertung(s3);
-  gleich(w3.punkte, 355, 'Hof-Wertung Maximum: 355 Punkte');
+  gleich(w3.punkte, 385, 'Hof-Wertung Maximum: 385 Punkte (v14: + 5 Generationen-Deko à 6)');
   gleich(w3.titel, 'Gutsherr', 'Hof-Titel Maximum: Gutsherr');
 }
 
@@ -2615,6 +2615,926 @@ function v13ErnteBereit(xpLevel, saeStufe) {
   ok(s.felder[0].aktion && s.felder[0].aktion.typ === 'saeen', 'v13: Nachwuchs: Auto-Nachsaat greift nach der letzten Ernte');
   gleich(s.felder[0].aktion.pflanze, 'mais', 'v13: Nachwuchs: Wunsch-Pflanze Mais ersetzt die Folgesaat');
 }
+
+
+// ============================================================
+// v14 – Tycoon-Runde 4: Pakete 1–12 (Logik) + Migration v13
+// ============================================================
+(function v14Tests() {
+  const H = 60 * MIN;
+
+  // ---------- Paket 5: Forschung ----------
+  {
+    const s = L.neuesSpiel(T0);
+    s.geldCent = 100000000;
+    gleich(L.ertragFaktor(s), 1, 'v14: Ertrag-Faktor ohne Forschung = 1');
+    gleich(L.tempoFaktor(s), 1, 'v14: Tempo-Faktor ohne Forschung = 1');
+    gleich(L.handelFaktor(s), 1, 'v14: Handel-Faktor ohne Forschung = 1');
+    gleich(L.automatikKostenCent(s), 200, 'v14: Automatik-Betriebskosten Basis 2 €');
+    ok(!L.forschungKaufen(s, 'ertrag', T0).ok === false, 'v14: Forschung kaufen möglich');
+    gleich(s.forschung.ertrag, 1, 'v14: Ertrag-Stufe 1 gekauft');
+    ok(Math.abs(L.ertragFaktor(s) - 1.05) < 1e-9, 'v14: Ertrag-Faktor Stufe 1 = 1,05');
+    ok(!L.forschungKaufen(s, 'ertrag', T0).ok === false, 'v14: Ertrag-Stufe 2 kaufbar');
+    ok(Math.abs(L.ertragFaktor(s) - 1.05 * 1.05) < 1e-9, 'v14: Ertrag-Faktor Stufe 2 = 1,1025 (multiplikativ)');
+    // Reihenfolge: Stufe überspringen geht nicht (Kauf gibt immer die nächste Stufe)
+    L.forschungKaufen(s, 'tempo', T0);
+    ok(Math.abs(L.tempoFaktor(s) - 0.92) < 1e-9, 'v14: Tempo-Faktor Stufe 1 = 0,92');
+    L.forschungKaufen(s, 'tempo', T0); L.forschungKaufen(s, 'tempo', T0); L.forschungKaufen(s, 'tempo', T0);
+    ok(Math.abs(L.tempoFaktor(s) - Math.pow(0.92, 4)) < 1e-9, 'v14: Tempo-Faktor Stufe 4 = 0,92^4');
+    ok(!L.forschungKaufen(s, 'tempo', T0).ok, 'v14: Forschung Stufe 5 gibt es nicht');
+    L.forschungKaufen(s, 'handel', T0);
+    ok(Math.abs(L.handelFaktor(s) - 1.03) < 1e-9, 'v14: Handel-Faktor Stufe 1 = 1,03');
+    // Handel wirkt im Marktpreis: Preis mit Handel 1,03 × ohne (gleicher Slot)
+    const s2 = L.neuesSpiel(T0);
+    const pOhne = L.marktPreisCent(s2, 'weizen', T0);
+    s2.forschung.handel = 1;
+    const pMit = L.marktPreisCent(s2, 'weizen', T0);
+    ok(Math.abs(pMit / pOhne - 1.03) < 0.02, 'v14: Marktpreis enthält den Handel-Faktor');
+    // Automatik-Zweig: Betriebskosten −10 %/Stufe und Helfer-Rabatt
+    L.forschungKaufen(s, 'automatik', T0);
+    gleich(L.automatikKostenCent(s), 180, 'v14: Automatik-Kosten Stufe 1 = 1,80 €');
+    ok(Math.abs(L.helferKostenFaktor(s) - 0.9) < 1e-9, 'v14: Helfer-Kosten-Faktor Stufe 1 = 0,9');
+    // Ertrag wirkt in erwarteterErtrag und in der Vorschau
+    const s3 = L.neuesSpiel(T0);
+    const f3 = s3.felder[2]; f3.zustand = 'wachsend'; f3.pflanze = 'weizen'; f3.geduengt = false; f3.befall = false;
+    const eOhne = L.erwarteterErtrag(s3, f3);
+    s3.forschung.ertrag = 2;
+    ok(Math.abs(L.erwarteterErtrag(s3, f3) / eOhne - 1.1025) < 0.05, 'v14: Forschungs-Ertrag wirkt im Ertrag');
+    const v3 = L.ertragVorschau(s3, f3);
+    gleich(v3.forschungProzent, 10, 'v14: Vorschau zeigt Forschungs-Prozent (10 %)');
+    // Tempo wirkt auf die Wachstumsdauer (Aktion säen abschließen)
+    const s4 = L.neuesSpiel(T0);
+    s4.geldCent = 100000;
+    s4.forschung.tempo = 2; // 0,8464
+    L.pfluegenStarten(s4, 1, T0);
+    let t4 = s4.felder[0].aktion.ende;
+    L.aktualisiere(s4, t4);
+    L.saeenStarten(s4, 1, 'weizen', t4);
+    t4 = s4.felder[0].aktion.ende;
+    L.aktualisiere(s4, t4);
+    gleich(s4.felder[0].gesamtMs, Math.round(L.PFLANZEN.weizen.wachstumMs * Math.pow(0.92, 2)), 'v14: Wachstumsdauer enthält den Tempo-Faktor');
+  }
+
+  // ---------- Paket 6: Bodenqualität ----------
+  {
+    const s = L.neuesSpiel(T0);
+    s.geldCent = 10000000;
+    const f = s.felder[0];
+    gleich(L.bodenStufe(f), 1, 'v14: Boden startet auf Stufe 1');
+    gleich(L.bodenFaktor(f), 1, 'v14: Boden-Faktor Stufe 1 = 1');
+    const r1 = L.bodenKaufen(s, 1, T0);
+    ok(r1.ok, 'v14: Boden-Ausbau auf Stufe 2 möglich');
+    gleich(r1.preisCent, 40000, 'v14: Boden Stufe 2 kostet 400 €');
+    gleich(L.bodenStufe(f), 2, 'v14: Boden jetzt Stufe 2');
+    ok(Math.abs(L.bodenFaktor(f) - 1.04) < 1e-9, 'v14: Boden-Faktor Stufe 2 = 1,04');
+    L.bodenKaufen(s, 1, T0); L.bodenKaufen(s, 1, T0); L.bodenKaufen(s, 1, T0);
+    gleich(L.bodenStufe(f), 5, 'v14: Boden Stufe 5 erreicht');
+    ok(Math.abs(L.bodenFaktor(f) - 1.16) < 1e-9, 'v14: Boden-Faktor Stufe 5 = 1,16 (max. +16 %)');
+    ok(!L.bodenKaufen(s, 1, T0).ok, 'v14: Boden Stufe 6 gibt es nicht');
+    // Ertrag und Vorschau
+    f.zustand = 'wachsend'; f.pflanze = 'weizen'; f.geduengt = false; f.befall = false; f.riesig = false;
+    const v = L.ertragVorschau(s, f);
+    gleich(v.bodenStufe, 5, 'v14: Vorschau zeigt die Boden-Stufe');
+    gleich(v.bodenProzent, 16, 'v14: Vorschau zeigt Boden-Prozent 16');
+    const s2 = L.neuesSpiel(T0);
+    const f2 = s2.felder[0]; f2.zustand = 'wachsend'; f2.pflanze = 'weizen'; f2.geduengt = false; f2.befall = false;
+    const e1 = L.erwarteterErtrag(s2, f2);
+    f2.boden = 5;
+    ok(Math.abs(L.erwarteterErtrag(s2, f2) / e1 - 1.16) < 0.05, 'v14: Boden wirkt im Ertrag (×1,16)');
+    // Baum-Felder: kein Boden-Ausbau
+    const s3 = L.neuesSpiel(T0); s3.geldCent = 10000000;
+    L.baumPflanzen(s3, 1, T0);
+    ok(!L.bodenKaufen(s3, 1, T0).ok, 'v14: Baum-Feld bekommt keinen Boden-Ausbau');
+    // Gewächshaus-Feld startet mit Boden-Stufe 2
+    const s4 = L.neuesSpiel(T0); s4.geldCent = 10000000;
+    L.gewaechshausKaufen(s4, 2);
+    gleich(L.bodenStufe(s4.felder[1]), 2, 'v14: Gewächshaus-Feld startet mit Boden-Stufe 2');
+  }
+
+  // ---------- Paket 1: Feld-Automatik ----------
+  function automatikSpiel() {
+    const s = L.neuesSpiel(T0);
+    s.geldCent = 5000000;
+    s.xp = 100000; // Level hoch
+    s.maschinen.saemaschine = 3;
+    return s;
+  }
+  {
+    const s = automatikSpiel();
+    ok(L.automatikFreigeschaltet(s), 'v14: Automatik freigeschaltet (Sämaschine 3 + Level ≥ 5)');
+    const sLow = L.neuesSpiel(T0);
+    ok(!L.automatikFreigeschaltet(sLow), 'v14: Automatik ohne Voraussetzungen gesperrt');
+    ok(!L.automatikSetzen(sLow, 1, true, 'weizen', T0).ok, 'v14: Automatik setzen ohne Freischaltung abgelehnt');
+    gleich(L.automatikLimit(s), 12, 'v14: Automatik-Limit ab Level 11 = 12');
+    // Limit je Level-Staffel (Schwellen kumulativ: L5 = 1050 XP, L7 = 2700, L9 = 7088)
+    const sL5 = automatikSpiel(); sL5.xp = 1050;
+    ok(L.levelFuerXp(sL5.xp).level >= 5, 'v14: Test-Level ≥ 5');
+    gleich(L.automatikLimit(sL5), 2, 'v14: Automatik-Limit Level 5–6 = 2');
+    sL5.forschung.automatik = 4;
+    gleich(L.automatikLimit(sL5), 3, 'v14: Forschung Automatik Stufe 4 gibt +1 Feld');
+    const sL7 = automatikSpiel(); sL7.xp = 2700;
+    ok(L.levelFuerXp(sL7.xp).level >= 7 && L.levelFuerXp(sL7.xp).level <= 8, 'v14: Test-Level 7–8');
+    gleich(L.automatikLimit(sL7), 4, 'v14: Automatik-Limit Level 7–8 = 4');
+    const sL9 = automatikSpiel(); sL9.xp = 7100;
+    ok(L.levelFuerXp(sL9.xp).level >= 9 && L.levelFuerXp(sL9.xp).level <= 10, 'v14: Test-Level 9–10');
+    gleich(L.automatikLimit(sL9), 6, 'v14: Automatik-Limit Level 9–10 = 6');
+
+    // Betriebskosten je Aktion direkt messen (ohne Neben-Effekte anderer Systeme)
+    {
+      const k = automatikSpiel();
+      k.album.gesammelt.weizen = true; // Album-Bonus vorher „einsammeln“, damit er die Messung nicht verfälscht
+      const fk = k.felder[2];
+      fk.zustand = 'erntereif'; fk.pflanze = 'weizen'; fk.gesamtMs = 1; fk.fortschrittMs = 1;
+      L.automatikSetzen(k, 3, true, 'weizen', T0);
+      const g0 = k.geldCent;
+      L.automatikVerarbeiten(k, T0, []);
+      gleich(g0 - k.geldCent, 200, 'v14: Automatik-Ernte kostet 2 € Betriebskosten');
+      ok(fk.aktion && fk.aktion.automatik === true, 'v14: Automatik-Aktion ist markiert');
+      const tE = fk.aktion.ende;
+      L.aktualisiere(k, tE);
+      // Im selben Lauf startet die Automatik schon das Pflügen (Kette läuft weiter)
+      ok(fk.aktion && fk.aktion.typ === 'pfluegen' && fk.aktion.automatik === true, 'v14: Nach der Ernte startet die Automatik das Pflügen');
+      gleich(g0 - k.geldCent, 400, 'v14: Ernte + Pflügen kosten je 2 € Betriebskosten');
+      const tP = fk.aktion.ende;
+      L.aktualisiere(k, tP);
+      ok(fk.aktion && fk.aktion.typ === 'saeen' && fk.aktion.automatik === true, 'v14: Nach dem Pflügen startet die Automatik das Säen');
+      gleich(g0 - k.geldCent, 400 + 200 + 1000, 'v14: Säen kostet 2 € Betriebskosten + 10 € Saatgut');
+    }
+
+    // Komplette Schleife: erntereif → ernten → pflügen → säen → wachsen → erntereif
+    const a = automatikSpiel();
+    a.album.gesammelt.weizen = true;
+    const fa = a.felder[2];
+    fa.zustand = 'erntereif'; fa.pflanze = 'weizen'; fa.gesamtMs = L.PFLANZEN.weizen.wachstumMs; fa.fortschrittMs = fa.gesamtMs;
+    const rSet = L.automatikSetzen(a, 3, true, 'weizen', T0);
+    ok(rSet.ok, 'v14: Automatik auf Feld 3 aktiviert');
+    const geldVorher = a.geldCent;
+    const lagerVorher = a.lager.weizen || 0;
+    let t = T0;
+    let schritte = 0;
+    while (schritte++ < 200) {
+      t += 5000;
+      L.aktualisiere(a, t);
+      if (fa.zustand === 'wachsend' && fa.pflanze === 'weizen') break;
+    }
+    ok(fa.zustand === 'wachsend' && fa.pflanze === 'weizen', 'v14: Automatik-Schleife: nach der Ernte wird neu gesät und wächst');
+    ok((a.lager.weizen || 0) > lagerVorher, 'v14: Automatik-Ernte landet im Silo');
+    ok(a.geldCent < geldVorher, 'v14: Die Automatik-Schleife kostet Geld (Betriebskosten + Saatgut)');
+    // Weiter bis wieder erntereif (Schleife läuft endlos)
+    t = warteBisZustand(a, t, 3, 'erntereif', 10 * MIN);
+    gleich(fa.zustand, 'erntereif', 'v14: Automatik-Schleife wächst bis erntereif weiter');
+    const lager2 = a.lager.weizen || 0;
+    t += 5000; L.aktualisiere(a, t);
+    t = warteAktionFertig(a, t, 3, 60 * 1000);
+    ok((a.lager.weizen || 0) > lager2 || fa.zustand !== 'erntereif', 'v14: Automatik erntet auch die zweite Runde');
+
+    // Geld-Pause: kein Geld → Pause-Vermerk, Geld nie unter 0
+    const b = automatikSpiel();
+    b.geldCent = 100; // 1 € – reicht nicht für die 2 € Ernte-Kosten
+    const fb = b.felder[2];
+    fb.zustand = 'erntereif'; fb.pflanze = 'weizen'; fb.gesamtMs = 1; fb.fortschrittMs = 1;
+    L.automatikSetzen(b, 3, true, 'weizen', T0);
+    L.aktualisiere(b, T0 + 5000);
+    gleich(fb.automatik.pause, 'geld', 'v14: Automatik pausiert bei zu wenig Geld');
+    ok(b.geldCent >= 0, 'v14: Geld geht durch Automatik nie unter 0');
+    // Geld kommt rein → Schleife läuft von selbst weiter
+    b.geldCent = 100000;
+    L.aktualisiere(b, T0 + 10000);
+    ok(!fb.automatik.pause, 'v14: Automatik-Pause löst sich, sobald wieder Geld da ist');
+
+    // Silo-voll-Pause
+    const c = automatikSpiel();
+    const fc = c.felder[2];
+    fc.zustand = 'erntereif'; fc.pflanze = 'weizen'; fc.gesamtMs = 1; fc.fortschrittMs = 1;
+    c.lager.weizen = L.siloKapazitaet(c); // Silo randvoll
+    L.automatikSetzen(c, 3, true, 'weizen', T0);
+    L.aktualisiere(c, T0 + 5000);
+    gleich(fc.automatik.pause, 'silo', 'v14: Automatik pausiert bei vollem Silo');
+    gleich(fc.zustand, 'erntereif', 'v14: Bei Silo-Pause bleibt das Feld erntereif stehen');
+
+    // Keine Funde und keine Riesen-Ernte aus der Automatik
+    const d = automatikSpiel();
+    d.maschinen.maehdrescher = 3; // Verlust 0 % – Gesamtmenge exakt prüfbar
+    d.album.gesammelt.weizen = true;
+    const fd = d.felder[2];
+    fd.zustand = 'erntereif'; fd.pflanze = 'weizen'; fd.gesamtMs = 1; fd.fortschrittMs = 1; fd.riesig = true;
+    L.automatikSetzen(d, 3, true, 'weizen', T0);
+    // rng 0.01 würde einen Fund auslösen (5 %) – Automatik darf keinen bekommen
+    L.aktualisiere(d, T0 + 5000, function () { return 0.01; });
+    let tD = warteAktionFertig(d, T0 + 5000, 3, 60000);
+    gleich(d.statistik.riesenErnten || 0, 0, 'v14: Keine Riesen-Ernte aus der Automatik');
+    gleich((d.lager.weizen || 0) + (d.lagerSilber.weizen || 0) + (d.lagerGold.weizen || 0), 10, 'v14: Automatik-Ernte einer Riesen-Pflanze gibt nur den Normal-Ertrag (10)');
+    ok(!d.statistik.funde || d.statistik.funde === 0, 'v14: Keine Zufalls-Funde aus der Automatik');
+    // Qualität fällt normal an (Gold-Chance mit hohem Level + gedüngt)
+    const e = automatikSpiel();
+    e.xp = 1000000; // Gold-Chance 11 %
+    const fe = e.felder[2];
+    fe.zustand = 'erntereif'; fe.pflanze = 'weizen'; fe.gesamtMs = 1; fe.fortschrittMs = 1; fe.geduengt = true;
+    L.automatikSetzen(e, 3, true, 'weizen', T0);
+    L.aktualisiere(e, T0 + 5000, function () { return 0.02; }); // Würfel unter Gold- und Silber-Chance
+    warteAktionFertig(e, T0 + 5000, 3, 60000);
+    ok((e.lagerGold.weizen || 0) + (e.lagerSilber.weizen || 0) > 0, 'v14: Qualität fällt auch bei Automatik-Ernten an');
+
+    // Offline-Automatik: Schleife läuft im Offline-Nachholen weiter
+    const o = automatikSpiel();
+    const fo = o.felder[2];
+    fo.zustand = 'erntereif'; fo.pflanze = 'weizen'; fo.gesamtMs = 1; fo.fortschrittMs = 1;
+    L.automatikSetzen(o, 3, true, 'weizen', T0);
+    o.zuletztGespeichert = T0;
+    const off = L.offlineFortschritt(o, T0 + 30 * MIN);
+    ok(off.bericht.automatikAktionen >= 1, 'v14: Offline-Bericht zählt Automatik-Aktionen');
+    L.aktualisiere(o, T0 + 31 * MIN); // erster Tick nach der Rückkehr vollendet die Offline-Ernte
+    ok((o.lager.weizen || 0) > 0, 'v14: Offline-Automatik hat geerntet (Ernte läuft im Offline-Zeitraum an)');
+  }
+
+  // ---------- Paket 2: Rollen & Tom ----------
+  {
+    // Karl Ernte-Chef startet pausierte Automatik neu
+    const s = automatikSpiel();
+    const f = s.felder[2];
+    f.zustand = 'erntereif'; f.pflanze = 'weizen'; f.gesamtMs = 1; f.fortschrittMs = 1;
+    L.automatikSetzen(s, 3, true, 'weizen', T0);
+    s.geldCent = 100;
+    L.aktualisiere(s, T0 + 5000);
+    gleich(f.automatik.pause, 'geld', 'v14: Ausgangslage: Automatik pausiert (Geld)');
+    s.geldCent = 100000;
+    const rKarl = L.helferAnheuern(s, T0 + 10000, 'erntechef');
+    ok(rKarl.ok, 'v14: Karl als Ernte-Chef angeheuert');
+    gleich(s.helfer.rolle, 'erntechef', 'v14: Karls Rolle gespeichert');
+    const ev = [];
+    // Karl-Arbeit direkt aufrufen (ohne Automatik-Tick dazwischen)
+    L.aktualisiere(s, T0 + 10000); // setzt Pause ggf. schon zurück – deshalb zweiter, kontrollierter Fall:
+    const s2 = automatikSpiel();
+    const f2 = s2.felder[2];
+    f2.zustand = 'erntereif'; f2.pflanze = 'weizen'; f2.gesamtMs = 1; f2.fortschrittMs = 1;
+    f2.automatik = { an: true, pflanze: 'weizen', pause: 'silo' };
+    s2.lager.weizen = L.siloKapazitaet(s2); // Silo voll → Pause bleibt bestehen
+    L.helferAnheuern(s2, T0, 'allrounder');
+    const evA = [];
+    // Allrounder startet nichts neu (Silo weiter voll, Ernte blockiert)
+    L.aktualisiere(s2, T0 + 5000);
+    gleich(f2.automatik.pause, 'silo', 'v14: Allrounder/Silo voll: Pause bleibt');
+    // Rollenwechsel nur bei Neu-Anheuern: Verlängern ändert die Rolle nicht
+    L.helferAnheuern(s2, T0 + 6000, 'erntechef');
+    gleich(s2.helfer.rolle, 'allrounder', 'v14: Rollenwechsel beim Verlängern wird ignoriert');
+
+    // Lisa Verkaufs-Profi: Notverkauf ab 95 % Silo
+    const l = L.neuesSpiel(T0);
+    l.geldCent = 100000; l.xp = 100000;
+    const kap = L.siloKapazitaet(l); // 200
+    l.lager.weizen = Math.ceil(kap * 0.96); // 192 von 200 = 96 %
+    l.lager.mais = 0;
+    const rLisa = L.lisaAnheuern(l, T0, 'verkauf');
+    ok(rLisa.ok, 'v14: Lisa als Verkaufs-Profi angeheuert');
+    gleich(l.lisa.rolle, 'verkauf', 'v14: Lisas Rolle gespeichert');
+    L.aktualisiere(l, T0 + 5000);
+    ok((l.lager.weizen || 0) === 0, 'v14: Lisa-Notverkauf leert die billigste Normal-Ware bei ≥ 95 % Silo');
+    ok(l.geldCent > 100000 - 20000, 'v14: Lisa-Notverkauf bringt Geld ein');
+    // Unter 95 % kein Notverkauf
+    const l2 = L.neuesSpiel(T0);
+    l2.geldCent = 100000; l2.xp = 100000;
+    l2.lager.weizen = 100; // 50 %
+    L.lisaAnheuern(l2, T0, 'verkauf');
+    L.aktualisiere(l2, T0 + 5000);
+    gleich(l2.lager.weizen, 100, 'v14: Kein Lisa-Notverkauf unter 95 % Silo-Füllung');
+    // Verarbeitungs-Chefin verkauft nicht
+    const l3 = L.neuesSpiel(T0);
+    l3.geldCent = 100000; l3.xp = 100000;
+    l3.lager.weizen = Math.ceil(L.siloKapazitaet(l3) * 0.99);
+    L.lisaAnheuern(l3, T0, 'verarbeitung');
+    L.aktualisiere(l3, T0 + 5000);
+    ok((l3.lager.weizen || 0) > 0, 'v14: Verarbeitungs-Chefin macht keinen Notverkauf');
+
+    // Tom: nur Honig/Eier + Blattläuse, Level-Gate, Preis
+    const t1 = L.neuesSpiel(T0);
+    ok(!L.tomAnheuern(t1, T0).ok, 'v14: Tom erst ab Level 8');
+    const t2 = L.neuesSpiel(T0);
+    t2.xp = 100000; t2.geldCent = 100000;
+    const rTom = L.tomAnheuern(t2, T0);
+    ok(rTom.ok, 'v14: Tom anheuern ab Level 8 möglich');
+    gleich(rTom.preisCent, 8000, 'v14: Tom kostet 80 € pro 30 Min.');
+    ok(L.tomAktiv(t2, T0 + 1000), 'v14: Tom ist aktiv');
+    t2.album.gesammelt.honig = true; t2.album.gesammelt.eier = true; // Album-Boni vorher einsammeln (Messung)
+    t2.bienen.gekauft = true; t2.bienen.menge = 3;
+    t2.huehner.gekauft = true; t2.huehner.menge = 2;
+    const ft = t2.felder[0];
+    ft.zustand = 'wachsend'; ft.pflanze = 'weizen'; ft.befall = true; ft.gesamtMs = 100000; ft.fortschrittMs = 0;
+    const geldT = t2.geldCent;
+    L.aktualisiere(t2, T0 + 5000);
+    gleich(t2.bienen.menge, 0, 'v14: Tom sammelt Honig ein');
+    gleich(t2.huehner.menge, 0, 'v14: Tom sammelt Eier ein');
+    ok(ft.befall === false, 'v14: Tom behandelt Blattläuse automatisch');
+    gleich(geldT - t2.geldCent, 1000, 'v14: Blattlaus-Behandlung durch Tom kostet 10 €');
+    // Tom erntet KEINE Felder
+    const t3 = L.neuesSpiel(T0);
+    t3.xp = 100000; t3.geldCent = 100000;
+    L.tomAnheuern(t3, T0);
+    const f3 = t3.felder[2];
+    f3.zustand = 'erntereif'; f3.pflanze = 'weizen'; f3.gesamtMs = 1; f3.fortschrittMs = 1;
+    L.aktualisiere(t3, T0 + 5000);
+    gleich(f3.zustand, 'erntereif', 'v14: Tom erntet keine Felder (Aufgaben-Grenze)');
+    gleich(t3.lager.weizen || 0, 0, 'v14: Tom bringt keine Feld-Ernte ins Silo');
+  }
+
+  // ---------- Paket 3: Auto-Verkauf & Auto-Verarbeitung ----------
+  {
+    const s = L.neuesSpiel(T0);
+    s.geldCent = 0;
+    s.lager.weizen = 50; s.lagerGold.weizen = 5; s.lagerSilber.weizen = 5;
+    s.funde.naechstesSaenGratis = false; s.funde.naechsterVerkaufBonus = true;
+    ok(L.autoVerkaufSetzen(s, 'weizen', 1.1).ok, 'v14: Auto-Verkauf-Schwelle 110 % gesetzt');
+    ok(!L.autoVerkaufSetzen(s, 'weizen', 1.2).ok, 'v14: Ungültige Schwelle wird abgelehnt');
+    // Markt so drehen, dass der Faktor sicher über 1,1 liegt: Faktor direkt setzen
+    s.markt.faktoren.weizen = 1.6;
+    const ev = L.aktualisiere(s, T0 + 1000);
+    gleich(s.lager.weizen, 0, 'v14: Auto-Verkauf verkauft den kompletten Normal-Bestand');
+    gleich(s.lagerGold.weizen, 5, 'v14: Auto-Verkauf lässt Gold unangetastet');
+    gleich(s.lagerSilber.weizen, 5, 'v14: Auto-Verkauf lässt Silber unangetastet');
+    ok(s.funde.naechsterVerkaufBonus === true, 'v14: Auto-Verkauf verbraucht den Glücksklee NICHT');
+    ok(ev.some(function (e) { return e.typ === 'auto-verkauf' && e.ware === 'weizen'; }), 'v14: Auto-Verkauf meldet ein Ereignis');
+    ok(s.geldCent > 0, 'v14: Auto-Verkauf bringt Geld ein');
+    // Unter der Schwelle passiert nichts
+    const s2 = L.neuesSpiel(T0);
+    s2.lager.weizen = 20;
+    L.autoVerkaufSetzen(s2, 'weizen', 1.5);
+    s2.markt.faktoren.weizen = 1.2;
+    L.aktualisiere(s2, T0 + 1000);
+    gleich(s2.lager.weizen, 20, 'v14: Kein Auto-Verkauf unter der Schwelle');
+    // Tages-Verdienst zählt Auto-Verkäufe
+    ok(L.tagesVerdienstSicher(s, T0 + 1000).cent > 0, 'v14: Tages-Verdienst enthält den Auto-Verkauf');
+
+    // Auto-Verarbeitung: Stromkosten + Nachstart, Normal zuerst
+    const v = L.neuesSpiel(T0);
+    v.geldCent = 10000000; v.xp = 100000;
+    L.gebaeudeKaufen(v, 'muehle');
+    v.lager.weizen = 30;
+    ok(L.verarbeitungAutoSetzen(v, 'muehle', true).ok, 'v14: Auto-Verarbeitung eingeschaltet');
+    L.aktualisiere(v, T0 + 1000);
+    const st = L.verarbeitungStatus(v, 'muehle', T0 + 1000);
+    gleich(st.zustand, 'laeuft', 'v14: Auto-Verarbeitung startet einen Lauf');
+    gleich(v.lager.weizen, 20, 'v14: Auto-Verarbeitung verbraucht 10 Weizen');
+    // Lauf abholen (nach Dauer), dann muss automatisch der nächste starten
+    const ende = L.verarbeitungStatus(v, 'muehle', T0 + 1000).endeAm;
+    L.aktualisiere(v, ende + 1000);
+    const ab = L.verarbeitungAbholen(v, 'muehle', ende + 1000);
+    ok(ab.ok, 'v14: Fertiger Lauf wird abgeholt');
+    gleich(v.lager.mehl, 5, 'v14: Mehl aus dem Auto-Lauf im Silo');
+    L.aktualisiere(v, ende + 2000);
+    gleich(L.verarbeitungStatus(v, 'muehle', ende + 2000).zustand, 'laeuft', 'v14: Auto-Verarbeitung startet nach dem Abholen neu');
+    // Stromkosten exakt: ein einzelner Tick startet genau einen Lauf (−1 €)
+    const v3 = L.neuesSpiel(T0);
+    v3.geldCent = 10000000; v3.xp = 100000;
+    L.gebaeudeKaufen(v3, 'muehle');
+    v3.lager.weizen = 30;
+    L.verarbeitungAutoSetzen(v3, 'muehle', true);
+    const gV3 = v3.geldCent;
+    L.aktualisiere(v3, T0 + 1000);
+    gleich(gV3 - v3.geldCent, 100, 'v14: Jeder Auto-Lauf kostet 1 € Strom');
+    // Ohne Geld kein Auto-Start
+    const v2 = L.neuesSpiel(T0);
+    v2.geldCent = 10000000; v2.xp = 100000;
+    L.gebaeudeKaufen(v2, 'muehle');
+    v2.lager.weizen = 30;
+    L.verarbeitungAutoSetzen(v2, 'muehle', true);
+    v2.geldCent = 50; // 0,50 € – Strom nicht bezahlbar
+    L.aktualisiere(v2, T0 + 1000);
+    gleich(L.verarbeitungStatus(v2, 'muehle', T0 + 1000).zustand, 'frei', 'v14: Ohne Strom-Geld startet kein Auto-Lauf');
+  }
+
+  // ---------- Paket 4: Offline-Stufen ----------
+  {
+    const s = L.neuesSpiel(T0);
+    gleich(L.offlineCapMs(s), 8 * H, 'v14: Offline-Cap Stufe 1 = 8 Std.');
+    s.geldCent = 10000000; s.xp = 100000;
+    const r2 = L.offlineKaufen(s, T0);
+    ok(r2.ok, 'v14: Offline-Stufe 2 kaufbar');
+    gleich(r2.preisCent, 600000, 'v14: Offline-Stufe 2 kostet 6.000 €');
+    gleich(L.offlineCapMs(s), 12 * H, 'v14: Offline-Cap Stufe 2 = 12 Std.');
+    const r3 = L.offlineKaufen(s, T0);
+    ok(r3.ok, 'v14: Offline-Stufe 3 kaufbar');
+    gleich(r3.preisCent, 2500000, 'v14: Offline-Stufe 3 kostet 25.000 €');
+    gleich(L.offlineCapMs(s), 24 * H, 'v14: Offline-Cap Stufe 3 = 24 Std.');
+    ok(!L.offlineKaufen(s, T0).ok, 'v14: Offline-Stufe 4 gibt es nicht');
+    // Level-Gate
+    const sLow = L.neuesSpiel(T0); sLow.geldCent = 10000000;
+    ok(!L.offlineKaufen(sLow, T0).ok, 'v14: Offline-Stufe 2 braucht Level 7');
+    // Bericht-Inhalte (eine beim Schließen laufende Hand-Ernte wird offline fertig)
+    const b = automatikSpiel();
+    const fb = b.felder[2];
+    fb.zustand = 'erntereif'; fb.pflanze = 'weizen'; fb.gesamtMs = 1; fb.fortschrittMs = 1;
+    L.erntenStarten(b, 3, T0);
+    b.zuletztGespeichert = T0;
+    const off = L.offlineFortschritt(b, T0 + 20 * MIN);
+    ok(off.bericht.dauerMs === 20 * MIN, 'v14: Offline-Bericht: Dauer stimmt');
+    ok(off.bericht.geerntet.weizen >= 9, 'v14: Offline-Bericht: geerntete Menge enthalten (10 Stück − 10 % Drescher-Verlust)');
+    ok(typeof off.bericht.verdientCent === 'number', 'v14: Offline-Bericht: Verdienst-Feld vorhanden');
+    // Deckelung mit Stufe 2: 13 Std. Abwesenheit → 12 Std. nachgeholt
+    const c = L.neuesSpiel(T0); c.offlineStufe = 2;
+    c.zuletztGespeichert = T0;
+    const offC = L.offlineFortschritt(c, T0 + 13 * H);
+    gleich(offC.ms, 12 * H, 'v14: Offline-Nachholen deckelt auf die gekaufte Stufe (12 Std.)');
+    ok(offC.gedeckelt === true, 'v14: Gedeckelt-Flag gesetzt');
+  }
+
+  // ---------- Paket 7: Gebäude-Stufen ----------
+  {
+    const s = L.neuesSpiel(T0);
+    s.geldCent = 100000000; s.xp = 100000;
+    L.gebaeudeKaufen(s, 'muehle');
+    gleich(L.verarbeitungStufe(s, 'muehle'), 1, 'v14: Mühle startet auf Stufe 1');
+    gleich(L.verarbeitungDauerMs(s, 'muehle'), L.VERARBEITUNG.muehle.dauerMs, 'v14: Mühlen-Dauer Stufe 1 = Basis');
+    gleich(L.gebaeudeAusbauPreis(400000, 2), 240000, 'v14: Ausbau Stufe 2 = 60 % von 4.000 € = 2.400 €');
+    const rA = L.gebaeudeAusbauen(s, 'muehle', T0);
+    ok(rA.ok, 'v14: Mühle auf Stufe 2 ausgebaut');
+    ok(Math.abs(L.verarbeitungDauerMs(s, 'muehle') - L.VERARBEITUNG.muehle.dauerMs * 0.7) < 1, 'v14: Stufe 2 = −30 % Laufzeit');
+    gleich(L.gebaeudeAusbauPreis(400000, 3), 600000, 'v14: Ausbau Stufe 3 = 150 % von 4.000 € = 6.000 €');
+    L.gebaeudeAusbauen(s, 'muehle', T0);
+    gleich(L.verarbeitungMaxLaeufe(s, 'muehle'), 2, 'v14: Stufe 3 erlaubt 2 parallele Läufe');
+    ok(!L.gebaeudeAusbauen(s, 'muehle', T0).ok, 'v14: Stufe 4 gibt es nicht');
+    // Zwei parallele Läufe + getrenntes Abholen
+    s.lager.weizen = 40;
+    ok(L.verarbeitungStarten(s, 'muehle', T0).ok, 'v14: Lauf 1 startet');
+    ok(L.verarbeitungStarten(s, 'muehle', T0).ok, 'v14: Lauf 2 startet parallel (Stufe 3)');
+    ok(!L.verarbeitungStarten(s, 'muehle', T0).ok, 'v14: Lauf 3 wird abgelehnt');
+    const dauer = L.verarbeitungDauerMs(s, 'muehle');
+    const stF = L.verarbeitungStatus(s, 'muehle', T0 + dauer + 1);
+    gleich(stF.zustand, 'fertig', 'v14: Beide Läufe fertig');
+    gleich(stF.fertigAnzahl, 2, 'v14: Status zählt 2 fertige Läufe');
+    ok(L.verarbeitungAbholen(s, 'muehle', T0 + dauer + 1).ok, 'v14: Abholung Lauf 1');
+    gleich(s.lager.mehl, 5, 'v14: Nach Abholung 1: 5 Mehl');
+    ok(L.verarbeitungAbholen(s, 'muehle', T0 + dauer + 1).ok, 'v14: Abholung Lauf 2');
+    gleich(s.lager.mehl, 10, 'v14: Nach Abholung 2: 10 Mehl');
+    // Bienen/Hühner-Stufen
+    L.bienenKaufen(s);
+    gleich(L.bienenMax(s), 6, 'v14: Bienen-Lager Stufe 1 = 6');
+    L.tiereAusbauen(s, 'bienen', T0);
+    gleich(L.bienenMax(s), 12, 'v14: Bienen-Lager Stufe 2 = 12');
+    gleich(L.bienenIntervallMs(s), L.BIENEN_INTERVALL_MS, 'v14: Bienen-Intervall Stufe 2 = 10 Min.');
+    L.tiereAusbauen(s, 'bienen', T0);
+    gleich(L.bienenIntervallMs(s), 7 * MIN, 'v14: Bienen-Intervall Stufe 3 = 7 Min.');
+    L.huehnerKaufen(s);
+    gleich(L.huehnerMax(s), 12, 'v14: Hühner-Lager Stufe 1 = 12');
+    L.tiereAusbauen(s, 'huehner', T0);
+    gleich(L.huehnerMax(s), 24, 'v14: Hühner-Lager Stufe 2 = 24');
+    L.tiereAusbauen(s, 'huehner', T0);
+    gleich(L.huehnerIntervallMs(s), 3.5 * MIN, 'v14: Hühner-Intervall Stufe 3 = 3,5 Min.');
+    // Produktion respektiert das neue Intervall
+    const p = L.neuesSpiel(T0); p.geldCent = 10000000; p.xp = 100000;
+    L.bienenKaufen(p); L.tiereAusbauen(p, 'bienen', T0); L.tiereAusbauen(p, 'bienen', T0);
+    L.aktualisiere(p, T0 + 7 * MIN + 1000);
+    ok(p.bienen.menge >= 1, 'v14: Honig-Produktion läuft im 7-Minuten-Takt (Stufe 3)');
+  }
+
+  // ---------- Paket 8: Anbaugeräte ----------
+  {
+    const s = L.neuesSpiel(T0);
+    s.geldCent = 100000000; s.xp = 100000;
+    gleich(L.pfluegenParallel(s), 1, 'v14: Pflügen parallel Basis = 1 (Traktor Stufe 1)');
+    ok(!L.geraetKaufen(s, 'schneidwerk', T0).ok, 'v14: Schneidwerk braucht Mähdrescher Stufe 3');
+    s.maschinen.maehdrescher = 3;
+    const rS = L.geraetKaufen(s, 'schneidwerk', T0);
+    ok(rS.ok, 'v14: Schneidwerk kaufbar');
+    gleich(rS.preisCent, 1200000, 'v14: Schneidwerk kostet 12.000 €');
+    gleich(L.erntenParallel(s), 2, 'v14: Mit Schneidwerk erntet der Drescher 2 Felder parallel');
+    const rF = L.geraetKaufen(s, 'frontlader', T0);
+    ok(rF.ok, 'v14: Frontlader kaufbar');
+    gleich(rF.preisCent, 900000, 'v14: Frontlader kostet 9.000 €');
+    gleich(L.pfluegenParallel(s), 2, 'v14: Mit Frontlader pflügt der Traktor 2 Felder parallel');
+    ok(!L.geraetKaufen(s, 'frontlader', T0).ok, 'v14: Geräte sind Einmalkäufe');
+    // Zwei Ernten wirklich parallel starten
+    const f1 = s.felder[0], f2 = s.felder[1];
+    [f1, f2].forEach(function (f) { f.zustand = 'erntereif'; f.pflanze = 'weizen'; f.gesamtMs = 1; f.fortschrittMs = 1; });
+    ok(L.erntenStarten(s, 1, T0).ok, 'v14: Ernte 1 startet');
+    ok(L.erntenStarten(s, 2, T0).ok, 'v14: Ernte 2 startet parallel (Schneidwerk)');
+    // Direktsaat
+    const d = L.neuesSpiel(T0);
+    d.geldCent = 100000000; d.xp = 100000; d.maschinen.saemaschine = 4;
+    ok(!L.saeenStarten(d, 1, 'weizen', T0, { direktsaat: true }).ok, 'v14: Direktsaat ohne Drillmaschine abgelehnt');
+    const rD = L.geraetKaufen(d, 'drillmaschine', T0);
+    ok(rD.ok, 'v14: Drillmaschine kaufbar (Sämaschine Stufe 4)');
+    gleich(rD.preisCent, 1800000, 'v14: Drillmaschine kostet 18.000 €');
+    const rSaat = L.saeenStarten(d, 1, 'weizen', T0, { direktsaat: true });
+    ok(rSaat.ok, 'v14: Direktsaat auf brachem Feld möglich');
+    const dauerDirekt = d.felder[0].aktion.ende - T0;
+    const normalDauer = L.MASCHINEN.saemaschine.stufen[3].saeenMs;
+    ok(Math.abs(dauerDirekt - Math.round(normalDauer * 1.5)) <= 1, 'v14: Direktsaat dauert +50 % länger');
+    ok(!L.saeenStarten(d, 2, 'weizen', T0).ok, 'v14: Normales Säen auf Brachland bleibt verboten');
+    // Auto-Nachsaat nutzt keine Direktsaat (sie läuft nur nach Ernten auf gepflügtem Weg)
+    const d2 = L.neuesSpiel(T0);
+    d2.geldCent = 100000000; d2.xp = 100000; d2.maschinen.saemaschine = 5;
+    L.geraetKaufen(d2, 'drillmaschine', T0);
+    const fd2 = d2.felder[2];
+    fd2.zustand = 'erntereif'; fd2.pflanze = 'weizen'; fd2.gesamtMs = 1; fd2.fortschrittMs = 1;
+    L.erntenStarten(d2, 3, T0);
+    const tE = d2.felder[2].aktion.ende;
+    L.aktualisiere(d2, tE);
+    ok(d2.felder[2].aktion && d2.felder[2].aktion.typ === 'saeen', 'v14: Auto-Nachsaat startet nach der Ernte');
+    const dauerAuto = d2.felder[2].aktion.ende - tE;
+    ok(dauerAuto < Math.round(L.MASCHINEN.saemaschine.stufen[4].saeenMs * 1.5), 'v14: Auto-Nachsaat ohne Direktsaat-Aufschlag');
+  }
+
+  // ---------- Pakete 9+10: Ziele & Freischaltungen ----------
+  {
+    const s = L.neuesSpiel(T0);
+    const katalog = L.zielKatalog(s, T0);
+    ok(katalog.length >= 8, 'v14: Ziel-Katalog enthält viele Ziele');
+    ok(katalog.every(function (z) { return typeof z.prozent === 'number' && z.prozent >= 0 && z.prozent <= 100; }), 'v14: Alle Ziele haben einen Prozentwert 0–100');
+    const nz = L.naechstesZiel(s, T0);
+    ok(nz && nz.id, 'v14: Nächstes Ziel wird gewählt');
+    // Das Ziel mit dem höchsten Prozent muss gewinnen
+    let maxP = -1; katalog.forEach(function (z) { if (z.prozent > maxP) maxP = z.prozent; });
+    gleich(nz.prozent, maxP, 'v14: Ziel-Leiste zeigt das Ziel mit dem höchsten Prozent');
+    const top3 = L.topZiele(s, T0, 3);
+    ok(top3.length <= 3 && top3.length >= 1, 'v14: Top-3-Ziele für die Startkarte');
+    // Freischalt-Feier nur einmal: Basis still, dann Kauf → genau eine Meldung
+    const f = L.neuesSpiel(T0);
+    const basis = L.freischaltungenPruefen(f, null);
+    gleich(basis.length, 0, 'v14: Erster Freischalt-Check übernimmt die Basis still');
+    f.geldCent = 10000000; f.xp = 100000;
+    L.gebaeudeKaufen(f, 'muehle');
+    const neu = L.freischaltungenPruefen(f, null);
+    ok(neu.some(function (x) { return x.id === 'baeckerei'; }), 'v14: Mühlen-Kauf schaltet die Bäckerei frei (Feier)');
+    const nochmal = L.freischaltungenPruefen(f, null);
+    ok(!nochmal.some(function (x) { return x.id === 'baeckerei'; }), 'v14: Freischalt-Feier kommt nur einmal');
+    // Ketten-Texte
+    ok(L.kettenText('muehle').indexOf('Bäckerei') >= 0, 'v14: Kette Mühle → Bäckerei');
+    ok(L.kettenText('saemaschine3').indexOf('Automatik') >= 0, 'v14: Kette Sämaschine 3 → Feld-Automatik');
+    ok(L.kettenText('saemaschine4').indexOf('Drillmaschine') >= 0, 'v14: Kette Sämaschine 4 → Drillmaschine');
+  }
+
+  // ---------- Paket 11: Meilensteine & Geheim-Erfolge ----------
+  {
+    gleich(L.MEILENSTEINE.length, 30, 'v14: Genau 30 Meilensteine');
+    let aufsteigend = true, letzteBelohnung = 0;
+    L.MEILENSTEINE.forEach(function (m) { if (m.belohnungCent < letzteBelohnung) aufsteigend = false; letzteBelohnung = m.belohnungCent; });
+    ok(aufsteigend, 'v14: Meilenstein-Belohnungen steigen an');
+    gleich(L.MEILENSTEINE[0].belohnungCent, 5000, 'v14: Erster Meilenstein: 50 €');
+    gleich(L.MEILENSTEINE[29].belohnungCent, 50000, 'v14: Letzter Meilenstein: 500 €');
+    const s = L.neuesSpiel(T0);
+    s.statistik.ernten = 30; // Meilenstein „25 Felder geerntet“ (ms-2) erfüllt
+    const geldVorher = s.geldCent;
+    const erreicht = L.meilensteinePruefen(s);
+    ok(erreicht.some(function (m) { return m.id === 'ms-2'; }), 'v14: Meilenstein „25 Ernten“ wird erkannt');
+    ok(s.geldCent > geldVorher, 'v14: Meilenstein-Belohnung wird ausgezahlt');
+    const nochmal = L.meilensteinePruefen(s);
+    ok(!nochmal.some(function (m) { return m.id === 'ms-2'; }), 'v14: Meilenstein zahlt nur einmal aus');
+    const info = L.meilensteinInfo(s);
+    gleich(info.length, 30, 'v14: Meilenstein-Info: 30 Stufen');
+    ok(info.filter(function (m) { return m.erreicht; }).length >= 1, 'v14: Meilenstein-Info zählt erreichte Stufen');
+    // Geheim-Erfolge: in der Liste maskiert, bis sie fallen
+    const g = L.neuesSpiel(T0);
+    const liste = L.erfolgePruefen(g);
+    const geheimOffen = liste.filter(function (e) { return e.geheim && !e.erreicht; });
+    gleich(geheimOffen.length, 5, 'v14: 5 Geheim-Erfolge in der Liste');
+    ok(geheimOffen.every(function (e) { return e.name === '???'; }), 'v14: Geheim-Erfolge zeigen nur „???“');
+    // Bedingung 1: Gold-Ware am Markttag verkaufen
+    g.lagerGold.weizen = 3;
+    const tMarkt = Math.floor(T0 / (3 * H)) * (3 * H) + 5 * MIN; // 5 Min. nach Block-Start = Markttag
+    if (L.markttagAktiv(tMarkt)) {
+      L.verkaufen(g, 'weizen', 3, tMarkt, 'gold');
+      const gl = L.erfolgePruefen(g).filter(function (e) { return e.id === 'geheim-gold-markttag'; })[0];
+      ok(gl && gl.erreicht && gl.name !== '???', 'v14: Geheim-Erfolg „Gold am Markttag“ wird enthüllt');
+    } else {
+      ok(false, 'v14: Testfehler – kein Markttag-Zeitpunkt gefunden');
+    }
+    // Bedingung 5: Tages-Verdienst ≥ 100.000 € (ein großer Öl-Verkauf)
+    const g2 = L.neuesSpiel(T0);
+    g2.lager.oel = 2000; // Bestand direkt gesetzt (Verkauf prüft nur den Bestand)
+    g2.markt.faktoren.oel = 1.6;
+    const verk = L.verkaufen(g2, 'oel', 1500, T0);
+    ok(verk.ok && verk.umsatzCent >= 10000000, 'v14: Test-Verkauf erreicht 100.000 € Tages-Verdienst');
+    const gl2 = L.erfolgePruefen(g2).filter(function (e) { return e.id === 'geheim-tagesrekord'; })[0];
+    ok(gl2 && gl2.erreicht, 'v14: Geheim-Erfolg „Tagesrekord“ ab 100.000 € Tages-Verdienst');
+  }
+
+  // ---------- Paket 12: Prestige ----------
+  {
+    const s = L.neuesSpiel(T0);
+    const info0 = L.prestigeInfo(s);
+    ok(info0.sichtbar === false, 'v14: Prestige unter Level 10 unsichtbar');
+    ok(info0.moeglich === false, 'v14: Prestige ohne Voraussetzungen nicht möglich');
+    s.xp = 100000; s.statistik.verdientGesamtCent = 25000000;
+    const info1 = L.prestigeInfo(s);
+    ok(info1.sichtbar === true && info1.moeglich === true, 'v14: Prestige ab Level 12 + 250.000 € Verdienst möglich');
+    ok(!L.prestigeAusfuehren(L.neuesSpiel(T0), T0).ok, 'v14: Übergabe ohne Voraussetzungen abgelehnt');
+    // Vorbereiten: Fortschritt, der teils bleibt, teils resetet
+    s.geldCent = 999999; s.lager.weizen = 77;
+    s.forschung.ertrag = 2;
+    s.album.weizen = true;
+    s.skins.traktor.gekauft.rot = true; s.skins.traktor.aktiv = 'rot';
+    s.deko.zaun = true;
+    s.meilensteine.bezahlt['ms-2'] = true;
+    const erg = L.erfolgePruefen(s).filter(function (e) { return e.erreicht; }).length;
+    ok(erg > 0, 'v14: Ausgangslage hat erreichte Erfolge');
+    const r = L.prestigeAusfuehren(s, T0);
+    ok(r.ok, 'v14: Hof-Übergabe läuft');
+    gleich(r.generation, 1, 'v14: Generation 1 nach der ersten Übergabe');
+    gleich(s.geldCent, 50000, 'v14: Nach der Übergabe wieder 500 € Startgeld');
+    gleich(L.levelFuerXp(s.xp).level, 1, 'v14: Nach der Übergabe wieder Level 1');
+    gleich(s.lager.weizen || 0, 0, 'v14: Lager ist nach der Übergabe leer');
+    gleich(s.forschung.ertrag, 2, 'v14: Forschung BLEIBT erhalten (Datei-Regel)');
+    ok(s.album.weizen === true, 'v14: Sammel-Album bleibt erhalten');
+    ok(s.skins.traktor.aktiv === 'rot' && s.skins.traktor.gekauft.rot === true, 'v14: Lackierungen bleiben erhalten');
+    ok(s.deko.zaun === true, 'v14: Deko bleibt erhalten');
+    ok(s.deko.gen1 === true, 'v14: Generationen-Deko Gen. 1 freigeschaltet');
+    ok(s.meilensteine.bezahlt['ms-2'] === true, 'v14: Meilenstein-Auszahlungen bleiben vermerkt (kein Doppel-Bonus)');
+    const ergNach = L.erfolgePruefen(s).filter(function (e) { return e.erreicht; }).length;
+    gleich(ergNach, erg, 'v14: Erfolge bleiben über die Übergabe erreicht');
+    ok(Math.abs(L.generationFaktor(s) - 1.02) < 1e-9, 'v14: Generationen-Bonus +2 % nach Gen. 1');
+    // Bonus wirkt im Marktpreis und ist gedeckelt
+    const s20 = L.neuesSpiel(T0); s20.prestige.generation = 15;
+    ok(Math.abs(L.generationFaktor(s20) - 1.20) < 1e-9, 'v14: Generationen-Bonus deckelt bei +20 %');
+    // Ab Gen. 6 Geld-Ersatz statt Deko
+    const s6 = L.neuesSpiel(T0);
+    s6.xp = 100000; s6.statistik.verdientGesamtCent = 25000000; s6.prestige.generation = 5;
+    const geld6 = s6.geldCent;
+    const r6 = L.prestigeAusfuehren(s6, T0);
+    ok(r6.ok && r6.ersatzCent === 500000, 'v14: Ab Generation 6 gibt es 5.000 € Geld-Ersatz');
+    gleich(s6.geldCent, 50000 + 500000, 'v14: Geld-Ersatz wird auf das Startgeld addiert');
+  }
+
+  // ---------- Migration v13 → v14 ----------
+  {
+    const alt = L.neuesSpiel(T0);
+    alt.geldCent = 123456; alt.lager.weizen = 42; alt.xp = 5000;
+    alt.verarbeitung.muehle = { gekauft: true, laeuftBis: 0 }; // v13-Form ohne Stufe/Slots
+    delete alt.forschung; delete alt.geraete; delete alt.offlineStufe; delete alt.autoVerkauf;
+    delete alt.tom; delete alt.meilensteine; delete alt.geheim; delete alt.prestige; delete alt.prestigeErfolge;
+    alt.felder.forEach(function (f) { delete f.boden; delete f.automatik; delete f.letztePflanze; });
+    delete alt.bienen.stufe; delete alt.huehner.stufe;
+    delete alt.einstellungen.theme; delete alt.einstellungen.zielLeiste; delete alt.einstellungen.startkarte;
+    const json = JSON.stringify(alt);
+    const s = L.importieren(json);
+    ok(!!s, 'v14: v13-Spielstand importiert fehlerfrei');
+    gleich(s.geldCent, 123456, 'v14: Migration erhält das Geld');
+    gleich(s.lager.weizen, 42, 'v14: Migration erhält das Lager');
+    gleich(s.forschung.ertrag, 0, 'v14: Migration legt Forschung mit 0 an');
+    gleich(s.offlineStufe, 1, 'v14: Migration legt Offline-Stufe 1 an');
+    gleich(s.felder[0].boden, 1, 'v14: Migration legt Boden-Stufe 1 an');
+    ok(s.felder[0].automatik && s.felder[0].automatik.an === false, 'v14: Migration legt Automatik (aus) an');
+    gleich(s.verarbeitung.muehle.stufe, 1, 'v14: Migration legt Gebäude-Stufe 1 an');
+    gleich(s.verarbeitung.muehle.laeuftBis2, 0, 'v14: Migration legt den zweiten Lauf-Slot an');
+    gleich(s.einstellungen.theme, 'nacht', 'v14: Migration setzt das Standard-Theme Nacht');
+    gleich(s.prestige.generation, 0, 'v14: Migration startet bei Generation 0');
+    gleich(s.tom.aktivBis, 0, 'v14: Migration legt Tom (inaktiv) an');
+  }
+
+  // ---------- Tages-Verdienst (Paket 15, Logik-Teil) ----------
+  {
+    const s = L.neuesSpiel(T0);
+    s.lager.weizen = 10;
+    L.verkaufen(s, 'weizen', 10, T0);
+    const tv = L.tagesVerdienstSicher(s, T0);
+    ok(tv.cent > 0, 'v14: Tages-Verdienst zählt Handverkäufe');
+    const tvNaechsterTag = L.tagesVerdienstSicher(s, T0 + 25 * H);
+    gleich(tvNaechsterTag.cent, 0, 'v14: Tages-Verdienst startet am neuen Tag bei 0');
+  }
+})();
+
+/* ---------- v15: Hof-Betriebe (Adventure-Capitalist-System) ---------- */
+(function v15Tests() {
+  const H = 60 * MIN;
+  function stand(level, geldCent) {
+    const s = L.neuesSpiel(T0);
+    s.xp = L.xpSchwelle(level);
+    s.geldCent = geldCent;
+    return s;
+  }
+
+  // ---------- Freischaltung nach Level ----------
+  {
+    const s1 = stand(1, 10000000);
+    ok(!L.betriebeFreigeschaltet(s1), 'v15: Betriebe auf Level 1 gesperrt');
+    ok(!L.betriebKaufen(s1, 'weizen').ok, 'v15: Kauf auf gesperrter Linie abgelehnt');
+    const s6 = stand(6, 0);
+    ok(L.betriebeFreigeschaltet(s6), 'v15: Betriebe ab Level 6 frei');
+    ok(L.betriebLinieFrei(s6, 'weizen') && L.betriebLinieFrei(s6, 'mais'), 'v15: Weizen + Mais ab Level 6');
+    ok(!L.betriebLinieFrei(s6, 'kartoffeln') && !L.betriebLinieFrei(s6, 'sonnenblumen') && !L.betriebLinieFrei(s6, 'kuerbis'), 'v15: Spätere Linien auf Level 6 noch gesperrt');
+    ok(L.betriebLinieFrei(stand(7, 0), 'kartoffeln') && L.betriebLinieFrei(stand(7, 0), 'tomaten'), 'v15: Kartoffeln + Tomaten ab Level 7');
+    ok(L.betriebLinieFrei(stand(8, 0), 'sonnenblumen') && L.betriebLinieFrei(stand(8, 0), 'imkerei') && L.betriebLinieFrei(stand(8, 0), 'eier'), 'v15: Sonnenblumen, Imkerei + Eier ab Level 8');
+    ok(L.betriebLinieFrei(stand(9, 0), 'kuerbis'), 'v15: Kürbis ab Level 9');
+  }
+
+  // ---------- Preis-Formel + Kauf (×1 / ×10 / Max) ----------
+  {
+    const s = stand(6, 100000);
+    gleich(L.betriebPreisFuer(s, 'weizen', 0), 25000, 'v15: Weizen-Basispreis 250 €');
+    gleich(L.betriebPreisFuer(s, 'weizen', 1), 35000, 'v15: 2. Weizen-Anlage = Basis × 1,40');
+    gleich(L.betriebPreisFuer(s, 'weizen', 2), 49000, 'v15: 3. Weizen-Anlage = Basis × 1,40²');
+    const r1 = L.betriebKaufen(s, 'weizen', 1);
+    ok(r1.ok && r1.gekauft === 1 && r1.kostenCent === 25000, 'v15: ×1-Kauf bucht Basispreis ab');
+    gleich(s.geldCent, 75000, 'v15: Geld nach ×1-Kauf korrekt');
+    gleich(L.betriebZustand(s, 'weizen').anlagen, 1, 'v15: Anlagen-Zahl nach Kauf = 1');
+    ok(!L.betriebKaufen(stand(6, 100), 'weizen', 1).ok, 'v15: Kauf ohne genug Geld abgelehnt');
+
+    const s10 = stand(6, 100000000);
+    const preis10 = L.betriebKaufPreis(s10, 'weizen', 10);
+    const r10 = L.betriebKaufen(s10, 'weizen', 10);
+    ok(r10.ok && r10.gekauft === 10 && r10.kostenCent === preis10, 'v15: ×10-Kauf kauft 10 zum Summenpreis');
+    // ×10 mit Geld für nur 4 Anlagen → kauft ehrlich 4 statt abzulehnen
+    const sTeil = stand(6, L.betriebKaufPreis(stand(6, 0), 'weizen', 4));
+    const rTeil = L.betriebKaufen(sTeil, 'weizen', 10);
+    ok(rTeil.ok && rTeil.gekauft === 4, 'v15: ×10 kauft bei knappem Geld die erschwingliche Teilmenge');
+    // Max kauft exakt, was das Geld erlaubt
+    const sMax = stand(6, L.betriebKaufPreis(stand(6, 0), 'mais', 3));
+    const rMax = L.betriebKaufen(sMax, 'mais', 'max');
+    ok(rMax.ok && rMax.gekauft === 3 && sMax.geldCent === 0, 'v15: Max kauft so viele Anlagen, wie das Geld erlaubt');
+    // Umschalter wird gespeichert und ohne Mengen-Angabe genutzt
+    ok(L.betriebKaufMengeSetzen(sMax, 'max').ok, 'v15: Kauf-Menge „max“ setzen ok');
+    ok(!L.betriebKaufMengeSetzen(sMax, 5).ok, 'v15: Ungültige Kauf-Menge abgelehnt');
+    const sU = stand(6, 100000000);
+    L.betriebKaufMengeSetzen(sU, 10);
+    const rU = L.betriebKaufen(sU, 'weizen');
+    ok(rU.ok && rU.gekauft === 10, 'v15: Kauf ohne Angabe nutzt den gespeicherten Umschalter');
+  }
+
+  // ---------- Manueller Zyklus: Start, Ablauf, exakte Auszahlung ----------
+  {
+    const s = stand(6, 1000000);
+    ok(!L.betriebStarten(s, 'weizen', T0).ok, 'v15: Start ohne Anlage abgelehnt');
+    L.betriebKaufen(s, 'weizen', 1);
+    const xpVorher = s.xp, lagerVorher = s.lager.weizen;
+    ok(L.betriebStarten(s, 'weizen', T0).ok, 'v15: Zyklus startet per Tipp');
+    ok(!L.betriebStarten(s, 'weizen', T0).ok, 'v15: Doppelstart abgelehnt');
+    const erwartet = L.betriebErtragProZyklusCent(s, 'weizen', T0 + 30000);
+    const geldVorher = s.geldCent, verdientVorher = s.statistik.verdientGesamtCent;
+    L.aktualisiere(s, T0 + 29999);
+    gleich(s.geldCent, geldVorher, 'v15: Vor Zyklus-Ende keine Auszahlung');
+    L.aktualisiere(s, T0 + 30000);
+    gleich(s.geldCent, geldVorher + erwartet, 'v15: Auszahlung exakt = Anlagen × Basis × Multiplikatoren');
+    gleich(s.statistik.verdientGesamtCent, verdientVorher + erwartet, 'v15: Auszahlung zählt zum Gesamtverdienst (Meilensteine)');
+    gleich(L.tagesVerdienstSicher(s, T0 + 30000).cent, erwartet, 'v15: Auszahlung zählt zum Tages-Verdienst');
+    gleich(s.xp, xpVorher, 'v15: Betriebe geben KEINE XP');
+    gleich(s.lager.weizen, lagerVorher, 'v15: Betriebe füllen KEINE Waren ins Silo');
+    gleich(L.betriebZustand(s, 'weizen').laeuftSeit, 0, 'v15: Ohne Leiter wartet die Linie nach der Auszahlung');
+    // Badge: wartende Linie mit Anlagen zählt 1, laufende 0
+    gleich(L.badgesZaehlen(s, T0).betriebe, 1, 'v15: Badge zählt wartende Linie ohne Leiter');
+    L.betriebStarten(s, 'weizen', T0 + 30000);
+    gleich(L.badgesZaehlen(s, T0 + 30000).betriebe, 0, 'v15: Badge = 0, solange der Zyklus läuft');
+  }
+
+  // ---------- Leiter: Preis, Kappe, Endlos-Lauf ----------
+  {
+    gleich(L.betriebLeiterPreisCent('weizen'), 1000000, 'v15: Leiter Weizen = Basis × 40 (10.000 €)');
+    gleich(L.betriebLeiterPreisCent('kuerbis'), 25000000, 'v15: Leiter Kürbis an der 250.000-€-Kappe');
+    const s = stand(9, 100000000);
+    ok(!L.betriebLeiterKaufen(stand(9, 100), 'weizen').ok, 'v15: Leiter-Kauf ohne Geld abgelehnt');
+    L.betriebKaufen(s, 'weizen', 1);
+    ok(L.betriebLeiterKaufen(s, 'weizen').ok, 'v15: Leiter-Kauf ok');
+    ok(!L.betriebLeiterKaufen(s, 'weizen').ok, 'v15: Zweiter Leiter abgelehnt');
+    ok(!L.betriebStarten(s, 'weizen', T0).ok, 'v15: Mit Leiter kein Hand-Start nötig/möglich');
+    L.aktualisiere(s, T0); // App-Tick: die Leiter-Linie läuft an
+    const geldVorher = s.geldCent;
+    const ev = L.aktualisiere(s, T0 + 95000);
+    const auszahlung = ev.filter(e => e.typ === 'betrieb-auszahlung');
+    ok(auszahlung.length === 1 && auszahlung[0].zyklen === 3, 'v15: Leiter-Linie: 3 Zyklen in 95 Sek., zu 1 Ereignis gebündelt');
+    const erwartet3 = [30000, 60000, 90000].reduce((sum, dt) => sum + L.betriebErtragProZyklusCent(s, 'weizen', T0 + dt), 0);
+    gleich(s.geldCent, geldVorher + erwartet3, 'v15: Endlos-Auszahlung exakt (3 Zyklen)');
+    gleich(L.betriebZustand(s, 'weizen').laeuftSeit, T0 + 90000, 'v15: Leiter startet den nächsten Zyklus sofort (Zeitstempel-Kette)');
+  }
+
+  // ---------- Offline: Nachholung mit Cap, Berichts-Zeile, Rundum-Bonus ----------
+  {
+    const s = stand(6, 100000000);
+    L.betriebKaufen(s, 'weizen', 10);
+    L.betriebLeiterKaufen(s, 'weizen');
+    s.zuletztGespeichert = T0; s.zuletztAktualisiert = T0;
+    const bericht = L.offlineFortschritt(s, T0 + 2 * H).bericht;
+    ok(!!bericht, 'v15: Offline-Bericht existiert');
+    gleich(bericht.betriebeZyklen, 240, 'v15: Offline 2 Std. Weizen (30 Sek.) = 240 Zyklen nachgeholt');
+    ok(bericht.betriebeCent > 0 && s.geldCent > 0, 'v15: Offline-Verdienst gutgeschrieben');
+    gleich(bericht.betriebeCent, 240 * L.betriebErtragProZyklusCent(s, 'weizen', T0 + 30000), 'v15: Offline-Verdienst exakt (Zyklen × Ertrag)');
+    // Cap: 30 Std. Abwesenheit, Stufe 1 = 8 Std. → 960 Zyklen
+    const sCap = stand(6, 100000000);
+    L.betriebKaufen(sCap, 'weizen', 1);
+    L.betriebLeiterKaufen(sCap, 'weizen');
+    sCap.zuletztGespeichert = T0; sCap.zuletztAktualisiert = T0;
+    const berichtCap = L.offlineFortschritt(sCap, T0 + 30 * H).bericht;
+    gleich(berichtCap.betriebeZyklen, 960, 'v15: Offline-Nachholung endet am Cap (8 Std. = 960 Zyklen)');
+    // Ohne Leiter: kein einziger Zyklus läuft von selbst
+    const sHand = stand(6, 100000000);
+    L.betriebKaufen(sHand, 'weizen', 5);
+    sHand.zuletztGespeichert = T0; sHand.zuletztAktualisiert = T0;
+    const berichtHand = L.offlineFortschritt(sHand, T0 + 2 * H).bericht;
+    gleich(berichtHand.betriebeZyklen, 0, 'v15: Ohne Leiter keine Offline-Zyklen');
+    // Von Hand gestarteter Zyklus läuft offline genau einmal aus
+    const sEinmal = stand(6, 100000000);
+    L.betriebKaufen(sEinmal, 'weizen', 5);
+    L.betriebStarten(sEinmal, 'weizen', T0);
+    sEinmal.zuletztGespeichert = T0; sEinmal.zuletztAktualisiert = T0;
+    const berichtEinmal = L.offlineFortschritt(sEinmal, T0 + 2 * H).bericht;
+    gleich(berichtEinmal.betriebeZyklen, 1, 'v15: Hand-Zyklus läuft offline genau 1× aus, dann wartet die Linie');
+    // Rund-um-die-Uhr-Hof: Offline-Verdienst +50 %
+    function rundumStand(mitUpgrade) {
+      const x = stand(10, 100000000);
+      L.betriebKaufen(x, 'weizen', 10);
+      L.betriebLeiterKaufen(x, 'weizen');
+      if (mitUpgrade) { const r = L.betriebUpgradeKaufen(x, 'rundum'); ok(r.ok, 'v15: Rundum-Upgrade kaufbar (Level 10)'); }
+      x.zuletztGespeichert = T0; x.zuletztAktualisiert = T0;
+      return L.offlineFortschritt(x, T0 + H).bericht;
+    }
+    const basis = rundumStand(false), bonus = rundumStand(true);
+    gleich(bonus.betriebeCent * 2, basis.betriebeCent * 3, 'v15: Rund-um-die-Uhr-Hof gibt offline exakt +50 %');
+  }
+
+  // ---------- Meilensteine: Schwellen + kumulative Faktoren ----------
+  {
+    gleich(L.betriebMeilensteinFaktoren(9).ertrag, 1, 'v15: 9 Anlagen – kein Meilenstein');
+    gleich(L.betriebMeilensteinFaktoren(10).ertrag, 2, 'v15: 10 Anlagen – Ertrag ×2');
+    gleich(L.betriebMeilensteinFaktoren(25).tempo, 2, 'v15: 25 Anlagen – Tempo ×2 dazu');
+    gleich(L.betriebMeilensteinFaktoren(50).ertrag, 4, 'v15: 50 Anlagen – Ertrag ×4 kumulativ');
+    const f100 = L.betriebMeilensteinFaktoren(100);
+    ok(f100.ertrag === 4 && f100.tempo === 4, 'v15: 100 Anlagen – Ertrag ×4 und Tempo ×4');
+    const s = stand(9, 0);
+    const z = L.betriebZustand(s, 'weizen');
+    z.anlagen = 1;
+    const e1 = L.betriebErtragProZyklusCent(s, 'weizen', T0);
+    z.anlagen = 10;
+    gleich(L.betriebErtragProZyklusCent(s, 'weizen', T0), e1 * 20, 'v15: 10 Anlagen = 10× Anlagen × Meilenstein ×2 im Ertrag');
+    z.anlagen = 25;
+    gleich(L.betriebDauerMs(s, 'weizen'), 15000, 'v15: 25 Anlagen halbieren die Zyklus-Dauer (Tempo ×2)');
+    const ms = L.betriebNaechsterMeilenstein(7);
+    ok(ms && ms.schwelle === 10 && ms.art === 'ertrag' && ms.fehlt === 3, 'v15: Nächster Meilenstein ab 7 Anlagen korrekt');
+    gleich(L.betriebNaechsterMeilenstein(100), null, 'v15: Ab 100 Anlagen kein weiterer Meilenstein');
+  }
+
+  // ---------- Betriebs-Upgrades: Wirkung + Sperren ----------
+  {
+    const s = stand(8, 100000000);
+    gleich(L.betriebErtragFaktor(s, 'weizen'), 1, 'v15: Ertrag-Faktor startet bei 1');
+    ok(L.betriebUpgradeKaufen(s, 'genossenschaft').ok, 'v15: Genossenschafts-Vertrag ab Level 8 kaufbar');
+    gleich(L.betriebErtragFaktor(s, 'weizen'), 2, 'v15: Genossenschaft verdoppelt den Ertrag aller Linien');
+    ok(!L.betriebUpgradeKaufen(s, 'genossenschaft').ok, 'v15: Upgrade kein zweites Mal kaufbar');
+    ok(!L.betriebUpgradeKaufen(stand(7, 100000000), 'genossenschaft').ok, 'v15: Genossenschaft auf Level 7 gesperrt');
+    ok(!L.betriebUpgradeKaufen(stand(8, 100000000), 'flotte').ok, 'v15: Flotte Maschinen erst ab Level 9');
+    const s9 = stand(9, 100000000);
+    const dauerVorher = L.betriebDauerMs(s9, 'mais');
+    ok(L.betriebUpgradeKaufen(s9, 'flotte').ok, 'v15: Flotte Maschinen ab Level 9 kaufbar');
+    gleich(L.betriebDauerMs(s9, 'mais'), dauerVorher / 2, 'v15: Flotte Maschinen halbiert alle Zyklus-Dauern');
+    // Premium je Linie: braucht 25 Anlagen, kostet 25× Basis, gibt ×3
+    const sP = stand(9, 100000000);
+    L.betriebZustand(sP, 'weizen').anlagen = 24;
+    ok(!L.betriebUpgradeKaufen(sP, 'premium-weizen').ok, 'v15: Premium-Weizen mit 24 Anlagen gesperrt');
+    L.betriebZustand(sP, 'weizen').anlagen = 25;
+    const rP = L.betriebUpgradeKaufen(sP, 'premium-weizen');
+    ok(rP.ok && rP.preisCent === 25000 * 25, 'v15: Premium-Weizen kostet 25× Basis-Preis');
+    gleich(L.betriebErtragFaktor(sP, 'weizen'), 6, 'v15: Premium (×3) stapelt mit Meilenstein 25 (Ertrag ×2)');
+    gleich(L.betriebErtragFaktor(sP, 'mais'), 1, 'v15: Premium wirkt NUR auf seine Linie');
+    ok(!L.betriebUpgradeKaufen(stand(9, 100000000), 'rundum').ok, 'v15: Rund-um-die-Uhr-Hof erst ab Level 10');
+    gleich(L.betriebUpgradeListe().length, 11, 'v15: Genau 11 Betriebs-Upgrades (2 global + 8 Premium + 1 Offline)');
+  }
+
+  // ---------- Ziel-Leiste + Freischaltungen ----------
+  {
+    const s = stand(6, 20000); // 80 % der ersten Weizen-Anlage
+    const kat = L.zielKatalog(s, T0);
+    const z1 = kat.find(z => z.id === 'betrieb-weizen');
+    ok(!!z1 && z1.ansicht === 'betriebe', 'v15: Ziel-Leiste führt die erste Weizen-Anlage (Ansicht Betriebe)');
+    s.geldCent = 100000;
+    L.betriebKaufen(s, 'weizen', 1);
+    const z2 = L.zielKatalog(s, T0).find(z => z.id === 'betrieb-leiter-weizen');
+    ok(!!z2, 'v15: Nach der ersten Anlage wird der Leiter zum Ziel');
+    s.geldCent = 100000000;
+    L.betriebLeiterKaufen(s, 'weizen');
+    const z3 = L.zielKatalog(s, T0).find(z => z.id === 'betrieb-ms-weizen');
+    ok(!!z3, 'v15: Mit Leiter wird die nächste Meilenstein-Anlage zum Ziel');
+    const f = stand(5, 0);
+    ok(!L.freischaltungenPruefen(f, null).some(x => x.id === 'betriebe'), 'v15: Keine Betriebe-Freischaltung auf Level 5');
+    f.xp = L.xpSchwelle(6);
+    ok(L.freischaltungenPruefen(f, null).some(x => x.id === 'betriebe'), 'v15: Betriebe-Freischaltung feuert auf Level 6');
+  }
+
+  // ---------- Prestige setzt Betriebe zurück ----------
+  {
+    const s = stand(12, 100000000);
+    s.statistik.verdientGesamtCent = L.PRESTIGE_VERDIENST_CENT;
+    L.betriebKaufen(s, 'weizen', 10);
+    L.betriebLeiterKaufen(s, 'weizen');
+    L.betriebUpgradeKaufen(s, 'genossenschaft');
+    L.betriebKaufMengeSetzen(s, 'max');
+    const r = L.prestigeAusfuehren(s, T0);
+    ok(r.ok, 'v15: Übergabe mit Betrieben ausführbar');
+    const z = L.betriebZustand(s, 'weizen');
+    ok(z.anlagen === 0 && !z.leiter && z.laeuftSeit === 0, 'v15: Prestige setzt Anlagen + Leiter zurück');
+    ok(!L.betriebUpgradeGekauft(s, 'genossenschaft'), 'v15: Prestige setzt Betriebs-Upgrades zurück');
+    gleich(L.betriebeSicher(s).kaufMenge, 1, 'v15: Prestige setzt die Kauf-Menge zurück');
+  }
+
+  // ---------- Migration: v14-Spielstand ohne Betriebe + Roundtrip ----------
+  {
+    const alt = L.neuesSpiel(T0);
+    delete alt.betriebe; // v14-Stand hatte kein betriebe-Feld
+    const imp = L.importieren(L.exportieren(alt));
+    ok(!!imp, 'v15: v14-Spielstand importiert fehlerfrei');
+    const b = L.betriebeSicher(imp);
+    ok(b && b.linien.weizen.anlagen === 0 && b.kaufMenge === 1, 'v15: Migration füllt Betriebe additiv mit Startwerten');
+    const s = stand(8, 5000000);
+    L.betriebKaufen(s, 'mais', 3);
+    L.betriebLeiterKaufen(s, 'mais');
+    const rt = L.importieren(L.exportieren(s));
+    ok(!!rt && L.betriebZustand(rt, 'mais').anlagen === 3 && L.betriebZustand(rt, 'mais').leiter, 'v15: Betriebe überleben Export/Import-Roundtrip');
+  }
+})();
 
 console.log(checks + ' Checks, ' + fehler + ' Fehler');
 process.exit(fehler ? 1 : 0);

@@ -539,7 +539,7 @@ function themeAnwenden() {
 
 function badgesAktualisieren() {
   var b = L.badgesZaehlen(zustand, Date.now());
-  var werte = { felder: b.felder, auftraege: b.auftraege, verarbeitung: b.verarbeitung, upgrades: b.upgrades };
+  var werte = { felder: b.felder, auftraege: b.auftraege, verarbeitung: b.verarbeitung, upgrades: b.upgrades, betriebe: b.betriebe || 0 };
   document.querySelectorAll('.navi-knopf').forEach(function (el) {
     var n = werte[el.dataset.ansicht] || 0;
     var badge = el.querySelector('.navi-badge');
@@ -2147,6 +2147,7 @@ function auftraegeAktualisieren() {
 /* ---------- Verarbeitungs-Ansicht (Welle 3: Mühle & Ölpresse) ---------- */
 
 var letzteVerarbeitungSignatur = '';
+var letzteBetriebeSignatur = ''; // v15
 
 function vAuto(gid) { var v = zustand.verarbeitung && zustand.verarbeitung[gid]; return v && v.auto ? 1 : 0; }
 
@@ -2237,6 +2238,146 @@ function verarbeitungAktualisieren() {
     if (zeit) zeit.textContent = sekundenText(st.restMs);
     var balken = document.querySelector('[data-v-balken="' + gid + '"]');
     if (balken) balken.style.width = Math.min(100, Math.floor((L.verarbeitungDauerMs(zustand, gid) - st.restMs) / L.verarbeitungDauerMs(zustand, gid) * 100)) + '%';
+  });
+}
+
+/* ---------- v15: Hof-Betriebe (Adventure Capitalist als Bauern-Spiel) ----------
+   Eigene Ansicht: 8 Linien mit Zyklus-Balken, Kauf-Mengen-Umschalter,
+   Leitern und dem Betriebs-Shop (11 Upgrades). Die Logik sitzt komplett in
+   logik.js (betriebInfo/betriebKaufen/…); hier wird nur dargestellt. */
+
+function betriebeSignatur() {
+  var b = L.betriebeSicher(zustand);
+  var teile = [L.levelFuerXp(zustand.xp).level, b.kaufMenge, zustand.generation || 0];
+  L.BETRIEBE_IDS.forEach(function (id) {
+    var info = L.betriebInfo(zustand, id, Date.now());
+    if (!info) { teile.push(id + ':x'); return; }
+    teile.push([id, info.frei ? 1 : 0, info.anlagen, info.leiter ? 1 : 0, info.laeuft ? 1 : 0,
+      zustand.geldCent >= info.naechsterPreisCent ? 1 : 0,
+      info.leiter || zustand.geldCent >= info.leiterPreisCent ? 1 : 0,
+      info.maxAnzahl > 0 ? 1 : 0].join(':'));
+  });
+  L.betriebUpgradeListe().forEach(function (d) {
+    var gekauft = L.betriebUpgradeGekauft(zustand, d.id);
+    var sperre = d.level ? (L.levelFuerXp(zustand.xp).level < d.level) : (L.betriebZustand(zustand, d.linie).anlagen < d.anlagenMin);
+    teile.push(d.id + (gekauft ? ':g' : (sperre ? ':s' : (zustand.geldCent >= d.preisCent ? ':k' : ':w'))));
+  });
+  return teile.join('|');
+}
+
+// Oberer Bereich der Ansicht: Kauf-Mengen-Umschalter + Betriebs-Shop.
+function betriebShopHtml() {
+  var b = L.betriebeSicher(zustand);
+  var lvl = L.levelFuerXp(zustand.xp).level;
+  var html = '<div class="karte"><div class="karte-titel">🛒 Betriebs-Shop</div>' +
+    '<p class="fussnote">Kauf-Menge für alle Linien (wie viele Anlagen ein Tipp kauft):</p>' +
+    '<div class="knopf-reihe">' +
+    '<button class="knopf' + (b.kaufMenge === 1 ? '' : ' sekundaer') + '" data-kaufmenge="1">×1</button>' +
+    '<button class="knopf' + (b.kaufMenge === 10 ? '' : ' sekundaer') + '" data-kaufmenge="10">×10</button>' +
+    '<button class="knopf' + (b.kaufMenge === 'max' ? '' : ' sekundaer') + '" data-kaufmenge="max">Max</button>' +
+    '</div>' +
+    '<p class="fussnote">Einmalige Upgrades für deine Betriebe – gekauft bleibt gekauft (bis zur Hof-Übergabe):</p>';
+  L.betriebUpgradeListe().forEach(function (d) {
+    var gekauft = L.betriebUpgradeGekauft(zustand, d.id);
+    var sperreText = '';
+    if (!gekauft) {
+      if (d.level && lvl < d.level) sperreText = '🔒 ab Level ' + d.level;
+      else if (d.linie && L.betriebZustand(zustand, d.linie).anlagen < d.anlagenMin) sperreText = '🔒 braucht ' + d.anlagenMin + ' Anlagen im ' + L.BETRIEBE[d.linie].name;
+    }
+    html += '<div class="waren-zeile"><div class="waren-info">' +
+      '<div class="waren-name">' + d.emoji + ' ' + esc(d.name) + (gekauft ? ' <span class="abzeichen gruen">✅ Gekauft</span>' : '') + '</div>' +
+      '<div class="waren-details">' + esc(d.text) + '</div></div>' +
+      (gekauft ? '' : (sperreText ? '<span class="fussnote">' + sperreText + '</span>'
+        : '<button class="knopf" data-betrieb-upgrade="' + d.id + '"' + (zustand.geldCent < d.preisCent ? ' disabled' : '') + '>' + L.formatGeld(d.preisCent) + '</button>')) +
+      '</div>';
+  });
+  html += '</div>';
+  return html;
+}
+
+function betriebKarteHtml(id, jetzt) {
+  var info = L.betriebInfo(zustand, id, jetzt);
+  if (!info) return '';
+  var def = info.def;
+  if (!info.frei) {
+    return '<div class="karte gesperrt"><div class="waren-zeile"><div class="waren-info"><span class="karte-titel">' + def.emoji + ' ' + esc(def.name) + '</span></div><span class="abzeichen">🔒 Level ' + def.level + '</span></div>' +
+      '<p>Schaltet frei ab <strong>Level ' + def.level + '</strong>. Zyklus: ' + sekundenText(def.zyklusMs) + ' · Basis-Ertrag ' + L.formatGeld(def.basisErtragCent) + ' je Anlage.</p>' +
+      '<p class="fussnote">' + esc(L.FREISCHALT_KETTEN.betriebe || '') + '</p></div>';
+  }
+  var html = '<div class="karte"><div class="waren-zeile"><div class="waren-info"><span class="karte-titel">' + def.emoji + ' ' + esc(def.name) + '</span></div>' +
+    '<span class="betrieb-zahl">' + info.anlagen + '</span></div>' +
+    '<p class="fussnote">Anlagen · Ertrag <strong>+' + L.formatGeld(info.ertragProZyklusCent) + ' / Zyklus</strong> · Dauer ' + sekundenText(info.dauerMs) +
+    (info.meilensteinErtrag > 1 || info.meilensteinTempo > 1 ? ' · <span class="abzeichen gold">🎖️ ×' + info.meilensteinErtrag + ' Ertrag · ×' + info.meilensteinTempo + ' Tempo</span>' : '') + '</p>';
+  // Zyklus-Bereich
+  if (info.anlagen <= 0) {
+    html += '<p>Noch keine Anlage – kaufe unten deine erste Anlage, dann kann der Betrieb arbeiten.</p>';
+  } else if (info.leiter) {
+    html += '<div class="fortschritt"><div data-b-balken="' + id + '" style="width:' + info.fortschrittProzent + '%"></div></div>' +
+      '<p class="fussnote">' + def.leiterEmoji + ' ' + esc(def.leiterName) + ' leitet diesen Betrieb – <strong>läuft automatisch</strong> ✅ · <span data-b-zeit="' + id + '">noch ' + sekundenText(info.restMs) + '</span></p>';
+  } else if (info.laeuft) {
+    html += '<div class="fortschritt"><div data-b-balken="' + id + '" style="width:' + info.fortschrittProzent + '%"></div></div>' +
+      '<p class="fussnote">⏳ Zyklus läuft – <span data-b-zeit="' + id + '">noch ' + sekundenText(info.restMs) + '</span>, dann gibt es +' + L.formatGeld(info.ertragProZyklusCent) + '.</p>';
+  } else {
+    html += '<button class="knopf gross" data-betrieb-starten="' + id + '">▶ Zyklus starten (+' + L.formatGeld(info.ertragProZyklusCent) + ')</button>' +
+      '<p class="fussnote">Ohne Leiter wartet die Linie auf deinen Tipp. Mit Leiter läuft sie von selbst.</p>';
+  }
+  // Meilenstein-Fortschritt (Mini-Balken zum nächsten Meilenstein)
+  if (info.naechsterMeilenstein) {
+    var ms = info.naechsterMeilenstein;
+    var vorher = 0;
+    L.BETRIEB_MEILENSTEINE.forEach(function (m) { if (m.schwelle < ms.schwelle) vorher = m.schwelle; });
+    var anteil = Math.min(100, Math.floor((info.anlagen - vorher) / (ms.schwelle - vorher) * 100));
+    html += '<div class="fortschritt mini"><div style="width:' + anteil + '%"></div></div>' +
+      '<p class="fussnote">🎖️ Noch ' + ms.fehlt + ' Anlagen bis ' + (ms.art === 'ertrag' ? 'Ertrag ×2' : 'Tempo ×2') + ' (bei ' + ms.schwelle + ' Anlagen)</p>';
+  } else if (info.anlagen > 0) {
+    html += '<p class="fussnote">🎖️ Alle Meilensteine erreicht: Ertrag ×4 · Tempo ×4</p>';
+  }
+  // Kauf-Knopf (Menge folgt dem Umschalter oben)
+  var b = L.betriebeSicher(zustand);
+  var kaufText, kaufPreis, kaufAus;
+  if (b.kaufMenge === 'max') { kaufText = 'Max Anlagen kaufen (' + info.maxAnzahl + ')'; kaufPreis = info.maxPreisCent; kaufAus = info.maxAnzahl < 1; }
+  else if (b.kaufMenge === 10) { kaufText = '+10 Anlagen'; kaufPreis = info.preis10Cent; kaufAus = zustand.geldCent < info.naechsterPreisCent; }
+  else { kaufText = '+1 Anlage'; kaufPreis = info.naechsterPreisCent; kaufAus = zustand.geldCent < kaufPreis; }
+  html += '<div class="knopf-reihe"><button class="knopf" data-betrieb-kaufen="' + id + '"' + (kaufAus ? ' disabled' : '') + '>' + kaufText + ' – ' + L.formatGeld(kaufPreis) + '</button></div>';
+  // Leiter-Bereich
+  if (!info.leiter) {
+    html += '<div class="waren-zeile"><div class="waren-info">' +
+      '<div class="waren-name">' + def.leiterEmoji + ' ' + esc(def.leiterName) + '</div>' +
+      '<div class="waren-details">Leitet den Betrieb: Zyklen starten automatisch – auch offline.</div></div>' +
+      '<button class="knopf sekundaer" data-leiter-kaufen="' + id + '"' + (zustand.geldCent < info.leiterPreisCent ? ' disabled' : '') + '>Leiter einstellen – ' + L.formatGeld(info.leiterPreisCent) + '</button></div>';
+  }
+  html += '</div>';
+  return html;
+}
+
+function betriebeRendern() {
+  var el = document.getElementById('betriebInhalt');
+  if (!el) return;
+  var jetzt = Date.now();
+  var lvl = L.levelFuerXp(zustand.xp).level;
+  if (!L.betriebeFreigeschaltet(zustand)) {
+    el.innerHTML = '<div class="karte gesperrt"><div class="waren-zeile"><div class="waren-info"><span class="karte-titel">🔒 Hof-Betriebe</span></div><span class="abzeichen">ab Level ' + L.BETRIEBE_LEVEL + '</span></div>' +
+      '<p>Die Hof-Betriebe schalten ab <strong>Level ' + L.BETRIEBE_LEVEL + '</strong> frei (aktuell: Level ' + lvl + '). Dann produzieren 8 Linien in Zyklen direkt Geld – mit Leitern sogar vollautomatisch.</p>' +
+      '<p class="fussnote">' + L.BETRIEBE_IDS.map(function (id) { var d = L.BETRIEBE[id]; return d.emoji + ' ' + esc(d.name) + ' (Level ' + d.level + ')'; }).join(' · ') + '</p></div>';
+    letzteBetriebeSignatur = betriebeSignatur();
+    return;
+  }
+  var html = betriebShopHtml();
+  L.BETRIEBE_IDS.forEach(function (id) { html += betriebKarteHtml(id, jetzt); });
+  el.innerHTML = html;
+  letzteBetriebeSignatur = betriebeSignatur();
+}
+
+// Nur Balken + Restzeiten nachziehen (ohne Neuaufbau) – wie bei der Verarbeitung.
+function betriebeAktualisieren() {
+  var jetzt = Date.now();
+  document.querySelectorAll('#betriebInhalt [data-b-balken]').forEach(function (el) {
+    var id = el.getAttribute('data-b-balken');
+    var info = L.betriebInfo(zustand, id, jetzt);
+    if (!info || !info.laeuft) return;
+    el.style.width = info.fortschrittProzent + '%';
+    var zeitEl = document.querySelector('#betriebInhalt [data-b-zeit="' + id + '"]');
+    if (zeitEl) zeitEl.textContent = 'noch ' + sekundenText(info.restMs);
   });
 }
 
@@ -2876,7 +3017,7 @@ function prestigeRendern() {
     ' · Lebenszeit-Verdienst ' + L.formatGeld(L.PRESTIGE_VERDIENST_CENT) + ' ' + (info.verdienstOk ? '✅' : '(' + L.formatGeld(info.verdienstCent) + ' bisher)') + '</p>' +
     '<p style="margin-top:8px"><strong>Bleibt erhalten:</strong> Erfolge, Sammel-Album (Boni werden nicht doppelt gezahlt), Rekorde, Forschung (komplett), Deko, Lackierungen, Meilenstein-Stand, Generationen-Zähler +1, Preis-Bonus +2 % (aktuell +' + info.bonusProzent + ' %, max. +20 %).' +
     (info.naechsteDeko ? '<br>🎁 Nächste Generationen-Deko: <strong>' + esc(info.naechsteDeko) + '</strong>' : '<br>🎁 Alle Generationen-Deko gesammelt – ab jetzt gibt es je Übergabe 5.000 € Ersatz.') + '</p>' +
-    '<p style="margin-top:8px"><strong>Wird zurückgesetzt:</strong> Geld (Start 500 €), Felder (Start-Setup), Maschinen (Stufe 1), Gebäude &amp; Stufen, Waren/Lager, Level/XP (Start 1), <strong>Bodenqualität (startet wieder bei Stufe 1)</strong>, Anbaugeräte, Offline-Stufe (wieder 8 Std.), Hof-Pass-Monat und Wochen-Ziele.</p>' +
+    '<p style="margin-top:8px"><strong>Wird zurückgesetzt:</strong> Geld (Start 500 €), Felder (Start-Setup), Maschinen (Stufe 1), Gebäude &amp; Stufen, Waren/Lager, Level/XP (Start 1), <strong>Bodenqualität (startet wieder bei Stufe 1)</strong>, Anbaugeräte, Offline-Stufe (wieder 8 Std.), Hof-Pass-Monat, Wochen-Ziele und die <strong>Hof-Betriebe (Anlagen, Leiter und Betriebs-Upgrades starten neu)</strong>.</p>' +
     '<button class="knopf gefahr gross" data-prestige="1"' + (info.moeglich ? '' : ' disabled') + '>👑 Hof übergeben und neu starten</button>' +
     (info.moeglich ? '' : '<p class="fussnote">Der Knopf wird aktiv, sobald beide Voraussetzungen erfüllt sind.</p>') +
     '</div>';
@@ -2982,6 +3123,7 @@ function ansichtZeigen(name) {
   if (name === 'auftraege') auftraegeRendern();
   if (name === 'markt') marktRendern();
   if (name === 'verarbeitung') verarbeitungRendern();
+  if (name === 'betriebe') betriebeRendern(); // v15
   if (name === 'maschinen') maschinenRendern();
   if (name === 'upgrades') upgradesRendern();
   if (name === 'statistik') statistikRendern();
@@ -2998,6 +3140,7 @@ function nachAktion() {
   if (aktiveAnsicht === 'auftraege') auftraegeRendern();
   if (aktiveAnsicht === 'markt') marktRendern();
   if (aktiveAnsicht === 'verarbeitung') verarbeitungRendern();
+  if (aktiveAnsicht === 'betriebe') betriebeRendern(); // v15
   if (aktiveAnsicht === 'maschinen') maschinenRendern();
   if (aktiveAnsicht === 'upgrades') upgradesRendern();
   if (aktiveAnsicht === 'statistik') statistikRendern();
@@ -3138,6 +3281,42 @@ function verdrahten() {
       toast('Noch nichts fertig zum Abholen.', true);
     }
     nachAktion();
+  });
+
+  // v15: Hof-Betriebe – ein delegierter Listener für Umschalter, Käufe,
+  // Zyklus-Starts, Leiter und Betriebs-Upgrades.
+  document.getElementById('betriebInhalt').addEventListener('click', function (ev) {
+    var mengeKnopf = ev.target.closest('[data-kaufmenge]');
+    var kaufen = ev.target.closest('[data-betrieb-kaufen]');
+    var starten = ev.target.closest('[data-betrieb-starten]');
+    var leiter = ev.target.closest('[data-leiter-kaufen]');
+    var upgrade = ev.target.closest('[data-betrieb-upgrade]');
+    if (mengeKnopf) {
+      var m = mengeKnopf.dataset.kaufmenge;
+      var r = L.betriebKaufMengeSetzen(zustand, m === 'max' ? 'max' : parseInt(m, 10));
+      if (ergebnisAnzeigen(r)) toast('🛒 Kauf-Menge: ' + (m === 'max' ? 'Max' : '×' + m));
+      nachAktion();
+    } else if (kaufen) {
+      var idK = kaufen.dataset.betriebKaufen;
+      var rk = L.betriebKaufen(zustand, idK);
+      if (ergebnisAnzeigen(rk)) toast(L.BETRIEBE[idK].emoji + ' ' + rk.gekauft + ' Anlage(n) für den ' + L.BETRIEBE[idK].name + ' gekauft (' + L.formatGeld(rk.kostenCent) + ')');
+      nachAktion();
+    } else if (starten) {
+      var idS = starten.dataset.betriebStarten;
+      var rs = L.betriebStarten(zustand, idS, Date.now());
+      if (ergebnisAnzeigen(rs)) toast('▶ Zyklus im ' + L.BETRIEBE[idS].name + ' läuft …');
+      nachAktion();
+    } else if (leiter) {
+      var idL = leiter.dataset.leiterKaufen;
+      var rl = L.betriebLeiterKaufen(zustand, idL);
+      if (ergebnisAnzeigen(rl)) toast(L.BETRIEBE[idL].leiterEmoji + ' ' + L.BETRIEBE[idL].leiterName + ' leitet jetzt den ' + L.BETRIEBE[idL].name + ' – läuft automatisch! ✅');
+      nachAktion();
+    } else if (upgrade) {
+      var uid = upgrade.dataset.betriebUpgrade;
+      var ru = L.betriebUpgradeKaufen(zustand, uid);
+      if (ergebnisAnzeigen(ru)) toast('⭐ Betriebs-Upgrade gekauft!');
+      nachAktion();
+    }
   });
 
   // Upgrades: „Honig & Eier einsammeln“ (Paket 2)
@@ -3678,7 +3857,7 @@ function verdrahten() {
     if (!ev.target.closest('[data-prestige]')) return;
     var info = L.prestigeInfo(zustand);
     if (!info.moeglich) return;
-    if (!confirm('👑 Hof wirklich übergeben?\n\nZurückgesetzt werden: Geld (Start 500 €), Felder, Maschinen (Stufe 1), Gebäude, Lager, Level (Start 1), Bodenqualität, Anbaugeräte und die Offline-Stufe.\n\nErhalten bleiben: Erfolge, Sammel-Album, Rekorde, Forschung, Deko, Lackierungen und dein Meilenstein-Stand.\n\nDu bekommst: Generation ' + (info.generation + 1) + ', dauerhaft +2 % Verkaufspreise (max. +20 %)' + (info.naechsteDeko ? ' und die Deko „' + info.naechsteDeko + '“.' : ' und 5.000 € Ersatz.'))) return;
+    if (!confirm('👑 Hof wirklich übergeben?\n\nZurückgesetzt werden: Geld (Start 500 €), Felder, Maschinen (Stufe 1), Gebäude, Lager, Level (Start 1), Bodenqualität, Anbaugeräte, die Offline-Stufe und die Hof-Betriebe (Anlagen, Leiter, Betriebs-Upgrades).\n\nErhalten bleiben: Erfolge, Sammel-Album, Rekorde, Forschung, Deko, Lackierungen und dein Meilenstein-Stand.\n\nDu bekommst: Generation ' + (info.generation + 1) + ', dauerhaft +2 % Verkaufspreise (max. +20 %)' + (info.naechsteDeko ? ' und die Deko „' + info.naechsteDeko + '“.' : ' und 5.000 € Ersatz.'))) return;
     if (!confirm('Letzte Sicherheitsfrage: Wirklich übergeben? Vorher wird automatisch eine Sicherung deines aktuellen Hofs angelegt – über „Sicherungen“ in den Einstellungen kannst du notfalls zurück.')) return;
     backupErstellen(true); // v14: Sicherung VOR der Übergabe (v12-System)
     var r = L.prestigeAusfuehren(zustand, Date.now());
@@ -3844,6 +4023,7 @@ function start() {
     var produziertListe = Object.keys(b.produziert).map(function (w) { return b.produziert[w] + ' × ' + L.wareName(w); });
     if (produziertListe.length) zeilen.push('📦 Eingesammelt/produziert: ' + produziertListe.join(', ') + '.');
     if (b.automatikAktionen > 0) zeilen.push('🤖 Die Feld-Automatik hat ' + b.automatikAktionen + ' Aktion(en) ausgeführt.');
+    if (b.betriebeCent > 0) zeilen.push('🏭 Betriebe: +' + L.formatGeld(b.betriebeCent) + ' aus ' + b.betriebeZyklen + ' Zyklen (Direktverkauf an die Genossenschaft).'); // v15
     b.belloFunde.forEach(function (fu) { zeilen.push('🐕 Bello-Fund: ' + fu.name + ' – ' + fu.text); });
     b.besonderheiten.forEach(function (t) { zeilen.push('ℹ️ ' + esc(t)); });
     if (b.geldDeltaCent !== 0) zeilen.push('💶 Geld-Veränderung: ' + (b.geldDeltaCent > 0 ? '+' : '') + L.formatGeld(b.geldDeltaCent) + ' (Verkäufe minus Kosten für Helfer, Automatik & Co.)');
@@ -3976,6 +4156,10 @@ function start() {
     if (aktiveAnsicht === 'verarbeitung') {
       if (verarbeitungSignatur() !== letzteVerarbeitungSignatur) verarbeitungRendern();
       else verarbeitungAktualisieren();
+    }
+    if (aktiveAnsicht === 'betriebe') { // v15: Linien-Karten ticken wie die Verarbeitung
+      if (betriebeSignatur() !== letzteBetriebeSignatur) betriebeRendern();
+      else betriebeAktualisieren();
     }
     if (aktiveAnsicht === 'upgrades') {
       if (upgradesZustandSignatur() !== letzteUpgradeSignatur) upgradesRendern();

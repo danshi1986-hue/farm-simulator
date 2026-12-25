@@ -562,6 +562,7 @@
       geraete: { schneidwerk: false, frontlader: false, drillmaschine: false }, // v14 (Paket 8): Anbaugeräte
       offlineStufe: 1, // v14 (Paket 4): Offline-Cap-Stufe (1 = 8 Std., 2 = 12 Std., 3 = 24 Std.)
       autoVerkauf: {}, // v14 (Paket 3): wareId -> Schwellen-Faktor (0 = aus)
+      betriebe: neueBetriebe(), // v15: Hof-Betriebe (Adventure-Capitalist-System, eigene Schicht)
       tagesVerdienst: { datum: null, cent: 0 }, // v14 (Paket 15): Verkäufe heute (Berliner Tag)
       meilensteine: { bezahlt: {} }, // v14 (Paket 11): ausgezahlte Meilensteine
       freischaltungen: null, // v14 (Paket 10): gemerkte Freischaltungen (null = Basis noch nicht übernommen)
@@ -1114,6 +1115,10 @@
     autoVerarbeitungPruefen(s, jetzt, ereignisse);
     autoVerkaufPruefen(s, jetzt, ereignisse);
 
+    // v15: Hof-Betriebe – Zyklen abschließen und (mit Leiter) automatisch neu
+    // starten. Läuft im selben Tick wie alles andere, also auch offline.
+    betriebeVerarbeiten(s, jetzt, ereignisse);
+
     // Hofhund Bello (Runde 3, Paket 5): Fund-Prüfung (max. 1 Fund pro Tag).
     belloPruefen(s, jetzt, rng, ereignisse);
 
@@ -1150,11 +1155,23 @@
     var cap = offlineCapMs(s);
     var vergangen = jetzt - (s.zuletztGespeichert || s.zuletztAktualisiert);
     if (vergangen < 60 * 1000) { aktualisiere(s, jetzt); return { ms: Math.max(0, vergangen), gedeckelt: false, ereignisse: [], bericht: offlineBerichtBauen([], Math.max(0, vergangen), false, 0, 0) }; }
+    // v15: Leiter-Linien, die beim Schließen noch nicht angelaufen waren,
+    // gelten als seit dem letzten Speichern laufend – der Leiter arbeitet
+    // ja weiter. So holt die Zeitstempel-Kette die ganze Abwesenheit nach.
+    betriebeSicher(s);
+    BETRIEBE_IDS.forEach(function (bid) {
+      var z = s.betriebe.linien[bid];
+      if (z && z.leiter && z.anlagen > 0 && z.laeuftSeit <= 0) z.laeuftSeit = (s.zuletztGespeichert || s.zuletztAktualisiert);
+    });
     var geldVorher = s.geldCent;
     var verdientVorher = s.statistik.verdientGesamtCent || 0;
     var gedeckelt = vergangen > cap;
     var ziel = gedeckelt ? (s.zuletztGespeichert + cap) : jetzt;
+    // v15: Während des Offline-Nachholens gilt der Betriebs-Offline-Bonus
+    // (Upgrade „Rund-um-die-Uhr-Hof“) – Flag nur für diesen einen Aufruf.
+    betriebeOfflineBonusAktiv = true;
     var ereignisse = aktualisiere(s, ziel);
+    betriebeOfflineBonusAktiv = false;
     if (gedeckelt) {
       // Restzeit verfällt ehrlich: Zeitstempel auf jetzt setzen, ohne Wachstum dafür
       s.zuletztAktualisiert = jetzt;
@@ -2025,7 +2042,18 @@
     var upgradesBadge = 0;
     if (s.bienen && s.bienen.gekauft && s.bienen.menge >= 1) upgradesBadge++;
     if (s.huehner && s.huehner.gekauft && s.huehner.menge >= 1) upgradesBadge++;
-    return { felder: felderBadge, auftraege: auftraegeBadge, verarbeitung: verarbeitungBadge, upgrades: upgradesBadge };
+    // v15: Betriebe-Badge = Linien mit Anlagen, die OHNE Leiter auf einen
+    // manuellen Zyklus-Start warten (fertig gewordene Zyklen zahlen sich
+    // automatisch aus – es gibt nichts „abzuholen“).
+    var betriebeBadge = 0;
+    var lvlBadge = levelFuerXp(s.xp).level;
+    if (lvlBadge >= BETRIEBE_LEVEL) {
+      BETRIEBE_IDS.forEach(function (bid) {
+        var z = betriebZustand(s, bid);
+        if (lvlBadge >= BETRIEBE[bid].level && z.anlagen > 0 && !z.leiter && !z.laeuftSeit) betriebeBadge++;
+      });
+    }
+    return { felder: felderBadge, auftraege: auftraegeBadge, verarbeitung: verarbeitungBadge, upgrades: upgradesBadge, betriebe: betriebeBadge };
   }
 
   /* ---------- Runde 2, Paket 4: „Als Nächstes fertig“-Übersicht ---------- */
@@ -3327,7 +3355,8 @@
       dauerMs: dauerMs, gedeckelt: gedeckelt,
       geldDeltaCent: geldDeltaCent, verdientCent: Math.max(0, verdientDeltaCent),
       geerntet: {}, produziert: {}, belloFunde: [], automatikAktionen: 0,
-      autoVerkaufCent: 0, auftraegeAbgelaufen: 0, besonderheiten: []
+      autoVerkaufCent: 0, auftraegeAbgelaufen: 0, besonderheiten: [],
+      betriebeCent: 0, betriebeZyklen: 0 // v15: Verdienst der Hof-Betriebe in der Abwesenheit
     };
     (ereignisse || []).forEach(function (e) {
       if (e.typ === 'geerntet') bericht.geerntet[e.pflanze] = (bericht.geerntet[e.pflanze] || 0) + e.menge;
@@ -3335,6 +3364,7 @@
       else if (e.typ === 'bello-fund') bericht.belloFunde.push({ name: e.name, text: e.text });
       else if (e.typ === 'automatik-aktion') bericht.automatikAktionen++;
       else if (e.typ === 'auto-verkauf') bericht.autoVerkaufCent += e.umsatzCent || 0;
+      else if (e.typ === 'betrieb-auszahlung') { bericht.betriebeCent += e.betragCent || 0; bericht.betriebeZyklen += e.zyklen || 0; }
       else if (e.typ === 'automatik-pause' && e.grund === 'silo') bericht.besonderheiten.push('Ein Automatik-Feld pausiert: Silo voll.');
       else if (e.typ === 'automatik-pause' && e.grund === 'geld') bericht.besonderheiten.push('Ein Automatik-Feld pausiert: Geld reicht nicht für die Betriebskosten.');
       else if (e.typ === 'saeen-geld-fehlt') bericht.besonderheiten.push('Für ein Feld aus der Sä-Warteschlange hat das Geld nicht gereicht.');
@@ -3607,6 +3637,7 @@
     maehdrescher3: 'Schaltet danach frei: Breites Schneidwerk (+1 Ernte-Feld parallel)',
     gebaeude: 'Schaltet danach frei: Gebäude-Stufen 2–3',
     offline1: 'Schaltet danach frei: Offline-Stufe 3 (24 Std., ab Level 10)',
+    betriebe: 'Schaltet danach frei: Betriebs-Leiter (Automatik), Meilensteine und Premium-Upgrades je Linie',
     forschung: 'Jede Forschungs-Stufe macht die nächste zum Ziel'
   };
   function kettenText(id) { return FREISCHALT_KETTEN[id] || null; }
@@ -3710,6 +3741,27 @@
         levelZiel('automatik', 'Feld-Automatik 🤖 ab Level ' + AUTOMATIK_LEVEL, AUTOMATIK_LEVEL, 'felder');
       }
     }
+    // v15: Hof-Betriebe – je Linie höchstens EIN Ziel: erste Anlage, sonst der
+    // Leiter (Automatik), sonst die nächste Anlage auf dem Weg zum Meilenstein.
+    if (lvl >= BETRIEBE_LEVEL) {
+      BETRIEBE_IDS.forEach(function (bid) {
+        var b = BETRIEBE[bid];
+        if (lvl < b.level) return;
+        var z = betriebZustand(s, bid);
+        if (z.anlagen <= 0) {
+          geldZiel('betrieb-' + bid, 'Noch ' + formatGeld(Math.max(0, b.basisPreisCent - geld)) + ' bis erste Anlage: ' + b.name, b.basisPreisCent, 'betriebe');
+        } else if (!z.leiter) {
+          var lp = betriebLeiterPreisCent(bid);
+          geldZiel('betrieb-leiter-' + bid, 'Noch ' + formatGeld(Math.max(0, lp - geld)) + ' bis ' + b.leiterName + ' für ' + b.name + ' (läuft dann automatisch)', lp, 'betriebe');
+        } else {
+          var ms = betriebNaechsterMeilenstein(z.anlagen);
+          if (ms) {
+            var np = betriebPreisFuer(s, bid, z.anlagen);
+            geldZiel('betrieb-ms-' + bid, 'Noch ' + formatGeld(Math.max(0, np - geld)) + ' bis Anlage ' + (z.anlagen + 1) + ' für ' + b.name + ' (Meilenstein bei ' + ms.schwelle + ': ' + (ms.art === 'ertrag' ? 'Ertrag ×2' : 'Tempo ×2') + ')', np, 'betriebe');
+          }
+        }
+      });
+    }
     return liste;
   }
   // Das Ziel mit dem höchsten Fertig-Prozent („87 %-Gefühl“).
@@ -3735,6 +3787,7 @@
     { id: 'presse', name: 'Ölpresse', ok: function (s) { return levelFuerXp(s.xp).level >= VERARBEITUNG.presse.level; } },
     { id: 'kocher', name: 'Marmeladen-Kocher', ok: function (s) { return levelFuerXp(s.xp).level >= VERARBEITUNG.kocher.level; } },
     { id: 'lisa', name: 'Helferin Lisa', ok: function (s) { return levelFuerXp(s.xp).level >= LISA_LEVEL; } },
+    { id: 'betriebe', name: 'Hof-Betriebe 🏭', ok: function (s) { return levelFuerXp(s.xp).level >= BETRIEBE_LEVEL; } },
     { id: 'baeckerei', name: 'Bäckerei', ok: function (s) { return levelFuerXp(s.xp).level >= VERARBEITUNG.baeckerei.level; } },
     { id: 'offline2', name: 'Offline-Ausbau 12 Std.', ok: function (s) { return levelFuerXp(s.xp).level >= 7; } },
     { id: 'tom', name: 'Azubi Tom', ok: function (s) { return levelFuerXp(s.xp).level >= TOM_LEVEL; } },
@@ -3831,6 +3884,340 @@
     Object.keys(s).forEach(function (k) { delete s[k]; });
     Object.keys(neu).forEach(function (k) { s[k] = neu[k]; });
     return { ok: true, generation: neuGen, dekoName: dekoName, ersatzCent: ersatzCent, bonusProzent: Math.min(20, neuGen * 2) };
+  }
+
+  /* ---------- v15: Hof-Betriebe (Adventure Capitalist als Bauern-Spiel) ----------
+     Eine ZUSÄTZLICHE Schicht über dem Hof-Spiel: 8 Betriebs-Linien produzieren
+     in Zyklen DIREKT Geld (Direktverkauf an die Genossenschaft) – bewusst KEINE
+     Waren ins Silo, damit Markt/Felder das Waren-Spiel bleiben. Ohne Leiter
+     startet jeder Zyklus per Tipp; mit Leiter läuft die Linie endlos (auch
+     offline, im Rahmen des Offline-Caps). Meilensteine (10/25/50/100 Anlagen)
+     verdoppeln abwechselnd Ertrag und Tempo. Der Forschungs-Zweig „Handel“
+     wirkt NICHT auf Betriebe; Generationen-Bonus (Prestige) und der Top-
+     Glückstag (+5 %) wirken. Betriebs-Auszahlungen geben Geld und zählen für
+     Tages-Verdienst und Meilensteine (Gesamtverdienst = verdientGesamtCent),
+     aber KEINE XP und keinen Hof-Pass-Punkt (beides bleibt dem aktiven
+     Hof-Spiel vorbehalten) und keinen Verkaufs-Rekord. */
+
+  var BETRIEBE_LEVEL = 6; // Die Betriebe-Ansicht schaltet ab Spieler-Level 6 frei
+
+  // Linien-Staffel nach Spieler-Level: Weizen/Mais 6, Kartoffeln/Tomaten 7,
+  // Sonnenblumen/Imkerei/Eier 8, Kürbis 9 (die Betriebe starten bewusst später
+  // als die gleichnamigen Pflanzen – sie sind die Automatik-Schicht darüber).
+  // ÖKONOMIE (per Simulation gegen das Basis-Spiel geprüft, Abweichungen vom
+  // ersten Entwurf begründet):
+  //  - Preis-Faktoren 1,30–1,40 statt 1,55–1,75: Mit Faktor 1,70 kosteten
+  //    25 Weizen-Anlagen ~206 Mio. € (Lebenszeit-Verdienst für Prestige:
+  //    250.000 €) – Meilensteine 25/50/100 und die Premium-Upgrades wären
+  //    unerreichbar. Jetzt ist Meilenstein 10 ein Mid-Game-Ziel (~17.000 €
+  //    für Weizen), 25 ein Late-/Prestige-Ziel, 50/100 echte Fernziele.
+  //  - Basis-Erträge etwa halbiert (Weizen 2 € statt 4 € usw.): Bei 4 €/30 s
+  //    brächte eine Leiter-Linie mit 10 Anlagen 9.600 €/Std. passiv – mehr
+  //    als aktives Feld-Spiel (~2.000–3.000 €/Std.). Jetzt: ~4.800 €/Std. in
+  //    dieser Ausbaustufe, und Betriebe geben weiter KEINE XP – Leveln (und
+  //    damit alle Freischaltungen) bleibt ans aktive Spiel gebunden.
+  //  - Amortisation der 1. Anlage (reine Zykluszeit) steigt mit der Stufe:
+  //    ~1 Std. (Weizen) bis ~33 Std. (Kürbis) – spätere Linien zahlen sich
+  //    langsamer ab, bringen absolut aber mehr.
+  var BETRIEBE = {
+    weizen:       { id: 'weizen',       name: 'Weizen-Betrieb',       emoji: '🌾', level: 6, basisPreisCent: 25000,   faktor: 1.40, basisErtragCent: 200,  zyklusMs: 30 * 1000,       leiterName: 'Leiterin Anna',  leiterEmoji: '👩‍🌾' },
+    mais:         { id: 'mais',         name: 'Mais-Betrieb',         emoji: '🌽', level: 6, basisPreisCent: 60000,   faktor: 1.38, basisErtragCent: 500,  zyklusMs: 60 * 1000,       leiterName: 'Leiter Ben',     leiterEmoji: '👨‍🌾' },
+    kartoffeln:   { id: 'kartoffeln',   name: 'Kartoffel-Betrieb',    emoji: '🥔', level: 7, basisPreisCent: 140000,  faktor: 1.36, basisErtragCent: 800,  zyklusMs: 90 * 1000,       leiterName: 'Leiter Cem',     leiterEmoji: '👨‍🌾' },
+    tomaten:      { id: 'tomaten',      name: 'Tomaten-Betrieb',      emoji: '🍅', level: 7, basisPreisCent: 320000,  faktor: 1.34, basisErtragCent: 1200, zyklusMs: 2 * 60 * 1000,   leiterName: 'Leiterin Dora',  leiterEmoji: '👩‍🌾' },
+    sonnenblumen: { id: 'sonnenblumen', name: 'Sonnenblumen-Betrieb', emoji: '🌻', level: 8, basisPreisCent: 750000,  faktor: 1.32, basisErtragCent: 2200, zyklusMs: 3 * 60 * 1000,   leiterName: 'Leiter Emil',    leiterEmoji: '👨‍🌾' },
+    kuerbis:      { id: 'kuerbis',      name: 'Kürbis-Betrieb',       emoji: '🎃', level: 9, basisPreisCent: 1800000, faktor: 1.30, basisErtragCent: 4500, zyklusMs: 5 * 60 * 1000,   leiterName: 'Leiterin Frieda', leiterEmoji: '👩‍🌾' },
+    imkerei:      { id: 'imkerei',      name: 'Imkerei',              emoji: '🐝', level: 8, basisPreisCent: 500000,  faktor: 1.33, basisErtragCent: 4000, zyklusMs: 10 * 60 * 1000,  leiterName: 'Leiter Gustav',  leiterEmoji: '👨‍🌾' },
+    eier:         { id: 'eier',         name: 'Eier-Betrieb',         emoji: '🐔', level: 8, basisPreisCent: 280000,  faktor: 1.33, basisErtragCent: 1500, zyklusMs: 5 * 60 * 1000,   leiterName: 'Leiterin Hanna', leiterEmoji: '👩‍🌾' }
+  };
+  var BETRIEBE_IDS = ['weizen', 'mais', 'kartoffeln', 'tomaten', 'sonnenblumen', 'kuerbis', 'imkerei', 'eier'];
+  // Meilensteine je Linie (AdCap-Prinzip): bei 10/25/50/100 Anlagen verdoppelt
+  // sich abwechselnd ERTRAG und TEMPO – kumulativ (bei 100: Ertrag ×4, Tempo ×4).
+  var BETRIEB_MEILENSTEINE = [
+    { schwelle: 10, art: 'ertrag' },
+    { schwelle: 25, art: 'tempo' },
+    { schwelle: 50, art: 'ertrag' },
+    { schwelle: 100, art: 'tempo' }
+  ];
+  var BETRIEB_LEITER_FAKTOR = 40; // Leiter-Preis = Basis-Preis × 40 …
+  var BETRIEB_LEITER_MAX_CENT = 25000000; // … aber höchstens 250.000 €
+  var BETRIEB_OFFLINE_BONUS = 1.5; // Upgrade „Rund-um-die-Uhr-Hof“: Offline-Verdienst +50 %
+
+  function neueBetriebe() {
+    var linien = {}, premium = {};
+    BETRIEBE_IDS.forEach(function (id) {
+      linien[id] = { anlagen: 0, leiter: false, laeuftSeit: 0 };
+      premium[id] = false;
+    });
+    return {
+      linien: linien,
+      upgrades: { genossenschaft: false, flotte: false, rundum: false, premium: premium },
+      kaufMenge: 1 // Kauf-Mengen-Umschalter der Ansicht: 1 | 10 | 'max'
+    };
+  }
+  function betriebeSicher(s) {
+    if (!s.betriebe || typeof s.betriebe !== 'object') s.betriebe = neueBetriebe();
+    var b = s.betriebe;
+    if (!b.linien || typeof b.linien !== 'object') b.linien = {};
+    BETRIEBE_IDS.forEach(function (id) {
+      var z = b.linien[id];
+      if (!z || typeof z !== 'object') z = b.linien[id] = { anlagen: 0, leiter: false, laeuftSeit: 0 };
+      if (typeof z.anlagen !== 'number' || isNaN(z.anlagen) || z.anlagen < 0) z.anlagen = 0;
+      z.anlagen = Math.floor(z.anlagen);
+      z.leiter = !!z.leiter;
+      if (typeof z.laeuftSeit !== 'number' || isNaN(z.laeuftSeit) || z.laeuftSeit < 0) z.laeuftSeit = 0;
+    });
+    if (!b.upgrades || typeof b.upgrades !== 'object') b.upgrades = { genossenschaft: false, flotte: false, rundum: false, premium: {} };
+    ['genossenschaft', 'flotte', 'rundum'].forEach(function (uid) { b.upgrades[uid] = !!b.upgrades[uid]; });
+    if (!b.upgrades.premium || typeof b.upgrades.premium !== 'object') b.upgrades.premium = {};
+    BETRIEBE_IDS.forEach(function (id) { b.upgrades.premium[id] = !!b.upgrades.premium[id]; });
+    if (b.kaufMenge !== 1 && b.kaufMenge !== 10 && b.kaufMenge !== 'max') b.kaufMenge = 1;
+    return b;
+  }
+  function betriebZustand(s, linieId) {
+    betriebeSicher(s);
+    return s.betriebe.linien[linieId] || null;
+  }
+  function betriebeFreigeschaltet(s) { return levelFuerXp(s.xp).level >= BETRIEBE_LEVEL; }
+  function betriebLinieFrei(s, linieId) {
+    var def = BETRIEBE[linieId];
+    return !!def && levelFuerXp(s.xp).level >= def.level;
+  }
+  // Preis der NÄCHSTEN Anlage, wenn man schon `anzahl` Anlagen besitzt:
+  // exponentiell wie in AdCap (Basis × Faktor^Anzahl), auf Cent gerundet.
+  function betriebPreisFuer(s, linieId, anzahl) {
+    var def = BETRIEBE[linieId];
+    if (!def) return 0;
+    return Math.round(def.basisPreisCent * Math.pow(def.faktor, Math.max(0, Math.floor(anzahl))));
+  }
+  // Gesamtpreis für `anzahl` weitere Anlagen ab dem aktuellen Bestand.
+  function betriebKaufPreis(s, linieId, anzahl) {
+    var z = betriebZustand(s, linieId);
+    if (!z) return 0;
+    var summe = 0;
+    for (var i = 0; i < anzahl; i++) summe += betriebPreisFuer(s, linieId, z.anlagen + i);
+    return summe;
+  }
+  // Wie viele Anlagen sind mit dem aktuellen Geld höchstens kaufbar?
+  function betriebMaxKauf(s, linieId) {
+    var z = betriebZustand(s, linieId);
+    if (!z) return { anzahl: 0, kostenCent: 0 };
+    var anzahl = 0, kosten = 0;
+    while (anzahl < 500) {
+      var p = betriebPreisFuer(s, linieId, z.anlagen + anzahl);
+      if (kosten + p > s.geldCent) break;
+      kosten += p; anzahl++;
+    }
+    return { anzahl: anzahl, kostenCent: kosten };
+  }
+  function betriebKaufMengeSetzen(s, menge) {
+    var b = betriebeSicher(s);
+    if (menge !== 1 && menge !== 10 && menge !== 'max') return { ok: false, fehler: 'Unbekannte Kauf-Menge.' };
+    b.kaufMenge = menge;
+    return { ok: true, kaufMenge: menge };
+  }
+  // Anlagen kaufen. menge: 1 | 10 | 'max' (ohne Angabe gilt der gespeicherte
+  // Umschalter-Wert). Bei ×10 wird gekauft, was vom Wunsch erschwinglich ist –
+  // mindestens 1 Anlage, sonst ehrlich abgelehnt.
+  function betriebKaufen(s, linieId, menge) {
+    var def = BETRIEBE[linieId];
+    if (!def) return { ok: false, fehler: 'Unbekannter Betrieb.' };
+    if (!betriebLinieFrei(s, linieId)) return { ok: false, fehler: def.name + ' ist erst ab Level ' + def.level + ' freigeschaltet.' };
+    var b = betriebeSicher(s);
+    var wunsch = (menge === undefined || menge === null) ? b.kaufMenge : menge;
+    var z = b.linien[linieId];
+    var anzahl;
+    if (wunsch === 'max') {
+      anzahl = betriebMaxKauf(s, linieId).anzahl;
+      if (anzahl < 1) return { ok: false, fehler: 'Nicht genug Geld für eine Anlage (' + formatGeld(betriebPreisFuer(s, linieId, z.anlagen)) + ' nötig).' };
+    } else {
+      // 1, 10 oder eine beliebige exakte Anzahl – gekauft wird, was davon
+      // erschwinglich ist (mindestens 1, sonst ehrlich abgelehnt).
+      anzahl = (typeof wunsch === 'number' && wunsch > 1) ? Math.floor(wunsch) : 1;
+      var maxKauf = betriebMaxKauf(s, linieId).anzahl;
+      if (maxKauf < 1) return { ok: false, fehler: 'Nicht genug Geld für eine Anlage (' + formatGeld(betriebPreisFuer(s, linieId, z.anlagen)) + ' nötig).' };
+      anzahl = Math.min(anzahl, maxKauf);
+    }
+    var kosten = betriebKaufPreis(s, linieId, anzahl);
+    if (kosten > s.geldCent) return { ok: false, fehler: 'Nicht genug Geld.' };
+    s.geldCent -= kosten;
+    z.anlagen += anzahl;
+    return { ok: true, gekauft: anzahl, kostenCent: kosten, anlagen: z.anlagen };
+  }
+  // Meilenstein-Faktoren aus der Anlagen-Anzahl (kumulativ).
+  function betriebMeilensteinFaktoren(anzahl) {
+    var ertrag = 1, tempo = 1;
+    BETRIEB_MEILENSTEINE.forEach(function (m) {
+      if (anzahl >= m.schwelle) { if (m.art === 'ertrag') ertrag *= 2; else tempo *= 2; }
+    });
+    return { ertrag: ertrag, tempo: tempo };
+  }
+  function betriebNaechsterMeilenstein(anzahl) {
+    for (var i = 0; i < BETRIEB_MEILENSTEINE.length; i++) {
+      if (anzahl < BETRIEB_MEILENSTEINE[i].schwelle) {
+        var m = BETRIEB_MEILENSTEINE[i];
+        return { schwelle: m.schwelle, art: m.art, fehlt: m.schwelle - anzahl };
+      }
+    }
+    return null;
+  }
+  // Reine Linien-Multiplikatoren (ohne Zeit-abhängige Boni): Meilensteine,
+  // Genossenschafts-Vertrag (×2), Premium-Upgrade der Linie (×3).
+  function betriebErtragFaktor(s, linieId) {
+    var b = betriebeSicher(s);
+    var z = b.linien[linieId];
+    var f = betriebMeilensteinFaktoren(z ? z.anlagen : 0).ertrag;
+    if (b.upgrades.genossenschaft) f *= 2;
+    if (b.upgrades.premium[linieId]) f *= 3;
+    return f;
+  }
+  // Ertrag EINES Zyklus in Cent: Anlagen × Basis-Ertrag × alle Multiplikatoren
+  // (inkl. Generationen-Bonus und Top-Glückstag +5 %). Der Forschungs-Zweig
+  // „Handel“ wirkt hier bewusst NICHT (saubere Trennung der Systeme).
+  function betriebErtragProZyklusCent(s, linieId, jetzt) {
+    var def = BETRIEBE[linieId];
+    var z = betriebZustand(s, linieId);
+    if (!def || !z || z.anlagen <= 0) return 0;
+    var betrag = z.anlagen * def.basisErtragCent * betriebErtragFaktor(s, linieId);
+    betrag *= generationFaktor(s);
+    if (typeof jetzt === 'number') betrag *= tagesGlueck(jetzt).marktFaktor;
+    return Math.round(betrag);
+  }
+  // Effektive Zyklus-Dauer: Basis ÷ Meilenstein-Tempo ÷ Flotte-Maschinen (×2).
+  function betriebDauerMs(s, linieId) {
+    var def = BETRIEBE[linieId];
+    var b = betriebeSicher(s);
+    var z = b.linien[linieId];
+    if (!def || !z) return 0;
+    var tempo = betriebMeilensteinFaktoren(z.anlagen).tempo;
+    if (b.upgrades.flotte) tempo *= 2;
+    return Math.round(def.zyklusMs / tempo);
+  }
+  function betriebLeiterPreisCent(linieId) {
+    var def = BETRIEBE[linieId];
+    if (!def) return 0;
+    return Math.min(BETRIEB_LEITER_MAX_CENT, def.basisPreisCent * BETRIEB_LEITER_FAKTOR);
+  }
+  function betriebLeiterKaufen(s, linieId) {
+    var def = BETRIEBE[linieId];
+    if (!def) return { ok: false, fehler: 'Unbekannter Betrieb.' };
+    if (!betriebLinieFrei(s, linieId)) return { ok: false, fehler: def.name + ' ist erst ab Level ' + def.level + ' freigeschaltet.' };
+    var z = betriebZustand(s, linieId);
+    if (z.leiter) return { ok: false, fehler: def.leiterName + ' leitet diesen Betrieb schon.' };
+    var preis = betriebLeiterPreisCent(linieId);
+    if (s.geldCent < preis) return { ok: false, fehler: 'Nicht genug Geld (' + formatGeld(preis) + ' nötig).' };
+    s.geldCent -= preis;
+    z.leiter = true;
+    return { ok: true, preisCent: preis };
+  }
+  // Zyklus von Hand starten (nur ohne Leiter – mit Leiter läuft alles von selbst).
+  function betriebStarten(s, linieId, jetzt) {
+    var def = BETRIEBE[linieId];
+    if (!def) return { ok: false, fehler: 'Unbekannter Betrieb.' };
+    if (!betriebLinieFrei(s, linieId)) return { ok: false, fehler: def.name + ' ist erst ab Level ' + def.level + ' freigeschaltet.' };
+    var z = betriebZustand(s, linieId);
+    if (z.anlagen <= 0) return { ok: false, fehler: 'Kaufe erst eine Anlage, dann kann der Betrieb arbeiten.' };
+    if (z.leiter) return { ok: false, fehler: def.leiterName + ' startet die Zyklen automatisch.' };
+    if (z.laeuftSeit > 0) return { ok: false, fehler: 'Der Zyklus läuft schon.' };
+    z.laeuftSeit = jetzt;
+    return { ok: true };
+  }
+  // Die 11 Betriebs-Upgrades: 2 globale, 8 Linien-Premium, 1 Offline-Upgrade.
+  function betriebUpgradeListe() {
+    var defs = [
+      { id: 'genossenschaft', name: 'Genossenschafts-Vertrag', emoji: '🤝', text: 'Alle Betriebe: Ertrag ×2', preisCent: 2500000, level: 8 },
+      { id: 'flotte', name: 'Flotte Maschinen', emoji: '🚛', text: 'Alle Betriebe: Tempo ×2 (Zyklen dauern halb so lang)', preisCent: 6000000, level: 9 },
+      { id: 'rundum', name: 'Rund-um-die-Uhr-Hof', emoji: '🌙', text: 'Offline-Betriebs-Verdienst +50 % (gilt beim Nachholen deiner Abwesenheit)', preisCent: 4000000, level: 10 }
+    ];
+    BETRIEBE_IDS.forEach(function (id) {
+      var b = BETRIEBE[id];
+      defs.push({ id: 'premium-' + id, name: 'Premium-' + b.name, emoji: '⭐', text: b.name + ': Ertrag ×3', preisCent: b.basisPreisCent * 25, linie: id, anlagenMin: 25 });
+    });
+    return defs;
+  }
+  function betriebUpgradeGekauft(s, upgradeId) {
+    var b = betriebeSicher(s);
+    if (upgradeId.indexOf('premium-') === 0) return !!b.upgrades.premium[upgradeId.slice(8)];
+    return !!b.upgrades[upgradeId];
+  }
+  function betriebUpgradeKaufen(s, upgradeId) {
+    var def = null;
+    betriebUpgradeListe().forEach(function (d) { if (d.id === upgradeId) def = d; });
+    if (!def) return { ok: false, fehler: 'Unbekanntes Upgrade.' };
+    if (!betriebeFreigeschaltet(s)) return { ok: false, fehler: 'Die Hof-Betriebe sind erst ab Level ' + BETRIEBE_LEVEL + ' freigeschaltet.' };
+    if (betriebUpgradeGekauft(s, upgradeId)) return { ok: false, fehler: 'Dieses Upgrade gehört dir schon.' };
+    if (def.level && levelFuerXp(s.xp).level < def.level) return { ok: false, fehler: 'Erst ab Level ' + def.level + ' verfügbar.' };
+    if (def.linie) {
+      var z = betriebZustand(s, def.linie);
+      if (!z || z.anlagen < def.anlagenMin) return { ok: false, fehler: 'Dafür brauchst du ' + def.anlagenMin + ' Anlagen im ' + BETRIEBE[def.linie].name + ' (aktuell: ' + (z ? z.anlagen : 0) + ').' };
+    }
+    if (s.geldCent < def.preisCent) return { ok: false, fehler: 'Nicht genug Geld (' + formatGeld(def.preisCent) + ' nötig).' };
+    s.geldCent -= def.preisCent;
+    var b = betriebeSicher(s);
+    if (def.linie) b.upgrades.premium[def.linie] = true; else b.upgrades[def.id] = true;
+    return { ok: true, preisCent: def.preisCent };
+  }
+  // Alles, was die Ansicht über eine Linie wissen muss (Anzeige-Werte).
+  function betriebInfo(s, linieId, jetzt) {
+    var def = BETRIEBE[linieId];
+    var z = betriebZustand(s, linieId);
+    if (!def || !z) return null;
+    var dauer = betriebDauerMs(s, linieId);
+    var laeuft = z.laeuftSeit > 0 && z.anlagen > 0;
+    var vergangen = laeuft ? Math.max(0, jetzt - z.laeuftSeit) : 0;
+    var maxKauf = betriebMaxKauf(s, linieId);
+    return {
+      id: linieId, def: def, frei: betriebLinieFrei(s, linieId),
+      anlagen: z.anlagen, leiter: z.leiter, laeuftSeit: z.laeuftSeit, laeuft: laeuft,
+      dauerMs: dauer,
+      fortschrittProzent: laeuft && dauer > 0 ? Math.min(100, Math.floor(vergangen / dauer * 100)) : 0,
+      restMs: laeuft ? Math.max(0, dauer - vergangen) : 0,
+      ertragProZyklusCent: betriebErtragProZyklusCent(s, linieId, jetzt),
+      ertragFaktor: betriebErtragFaktor(s, linieId),
+      meilensteinErtrag: betriebMeilensteinFaktoren(z.anlagen).ertrag,
+      meilensteinTempo: betriebMeilensteinFaktoren(z.anlagen).tempo,
+      naechsterMeilenstein: betriebNaechsterMeilenstein(z.anlagen),
+      naechsterPreisCent: betriebPreisFuer(s, linieId, z.anlagen),
+      preis10Cent: betriebKaufPreis(s, linieId, 10),
+      maxAnzahl: maxKauf.anzahl, maxPreisCent: maxKauf.kostenCent,
+      leiterPreisCent: betriebLeiterPreisCent(linieId)
+    };
+  }
+  // Transient (wird NICHT gespeichert): nur während des Offline-Nachholens
+  // true – dann gilt für Betriebs-Auszahlungen der Offline-Bonus des
+  // Upgrades „Rund-um-die-Uhr-Hof“.
+  var betriebeOfflineBonusAktiv = false;
+  // Zyklen abschließen: Auszahlung bei Ablauf; mit Leiter startet der nächste
+  // Zyklus sofort (Zeitstempel-Kette, auch für lange Offline-Zeiten). Ohne
+  // Leiter wartet die Linie nach der Auszahlung auf den nächsten Tipp.
+  // Auszahlungen je Linie und Tick werden zu EINEM Ereignis gebündelt.
+  function betriebeVerarbeiten(s, jetzt, ereignisse) {
+    var b = betriebeSicher(s);
+    var offlineBonus = betriebeOfflineBonusAktiv && b.upgrades.rundum;
+    BETRIEBE_IDS.forEach(function (id) {
+      var z = b.linien[id];
+      if (!z || z.anlagen <= 0) return;
+      var dauer = betriebDauerMs(s, id);
+      if (dauer <= 0) return;
+      if (z.laeuftSeit > jetzt) z.laeuftSeit = jetzt; // Uhr-Korrektur ehrlich kappen
+      if (z.leiter && z.laeuftSeit <= 0) z.laeuftSeit = jetzt; // Leiter startet von selbst
+      if (z.laeuftSeit <= 0) return;
+      var summeCent = 0, zyklen = 0;
+      while (z.laeuftSeit + dauer <= jetzt) {
+        var ende = z.laeuftSeit + dauer;
+        var betrag = betriebErtragProZyklusCent(s, id, ende);
+        if (offlineBonus) betrag = Math.round(betrag * BETRIEB_OFFLINE_BONUS);
+        summeCent += betrag;
+        zyklen++;
+        if (z.leiter) z.laeuftSeit = ende;
+        else { z.laeuftSeit = 0; break; }
+      }
+      if (zyklen > 0) {
+        s.geldCent += summeCent;
+        s.statistik.verdientGesamtCent = (s.statistik.verdientGesamtCent || 0) + summeCent;
+        tagesVerdienstGeben(s, summeCent, jetzt);
+        if (ereignisse) ereignisse.push({ typ: 'betrieb-auszahlung', linie: id, betragCent: summeCent, zyklen: zyklen });
+      }
+    });
   }
 
   /* ---------- Export / Import ---------- */
@@ -3949,6 +4336,9 @@
       offlineStufeSicher(s);
       autoVerkaufSicher(s);
       tomSicher(s);
+      // v15: Hof-Betriebe additiv auffüllen (Anlagen/Leiter/Upgrades bleiben,
+      // wie sie sind – fehlende Linien starten bei 0).
+      betriebeSicher(s);
       meilensteineSicher(s);
       geheimSicher(s);
       prestigeSicher(s);
@@ -4126,6 +4516,20 @@
     autoVerkaufSetzen: autoVerkaufSetzen, autoVerkaufPruefen: autoVerkaufPruefen, preisFaktor: preisFaktor,
     verarbeitungAutoSetzen: verarbeitungAutoSetzen, autoVerarbeitungPruefen: autoVerarbeitungPruefen,
     OFFLINE_STUFEN: OFFLINE_STUFEN, offlineCapMs: offlineCapMs, offlineKaufen: offlineKaufen,
+    // v15: Hof-Betriebe
+    BETRIEBE_LEVEL: BETRIEBE_LEVEL, BETRIEBE: BETRIEBE, BETRIEBE_IDS: BETRIEBE_IDS,
+    BETRIEB_MEILENSTEINE: BETRIEB_MEILENSTEINE,
+    betriebeSicher: betriebeSicher, betriebZustand: betriebZustand,
+    betriebeFreigeschaltet: betriebeFreigeschaltet, betriebLinieFrei: betriebLinieFrei,
+    betriebPreisFuer: betriebPreisFuer, betriebKaufPreis: betriebKaufPreis, betriebMaxKauf: betriebMaxKauf,
+    betriebKaufMengeSetzen: betriebKaufMengeSetzen, betriebKaufen: betriebKaufen,
+    betriebMeilensteinFaktoren: betriebMeilensteinFaktoren, betriebNaechsterMeilenstein: betriebNaechsterMeilenstein,
+    betriebErtragFaktor: betriebErtragFaktor, betriebErtragProZyklusCent: betriebErtragProZyklusCent,
+    betriebDauerMs: betriebDauerMs,
+    betriebLeiterPreisCent: betriebLeiterPreisCent, betriebLeiterKaufen: betriebLeiterKaufen,
+    betriebStarten: betriebStarten,
+    betriebUpgradeListe: betriebUpgradeListe, betriebUpgradeGekauft: betriebUpgradeGekauft, betriebUpgradeKaufen: betriebUpgradeKaufen,
+    betriebInfo: betriebInfo, betriebeVerarbeiten: betriebeVerarbeiten,
     FORSCHUNG: FORSCHUNG, FORSCHUNG_IDS: FORSCHUNG_IDS, FORSCHUNG_PREISE_CENT: FORSCHUNG_PREISE_CENT,
     forschungKaufen: forschungKaufen, ertragFaktor: ertragFaktor, tempoFaktor: tempoFaktor,
     handelFaktor: handelFaktor, generationFaktor: generationFaktor, helferKostenFaktor: helferKostenFaktor,

@@ -253,7 +253,7 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
   /* --- Welle 3: Statistik mit Schatz-Zähler & Erfolgen (Runde 3: 16 mit Riesenjäger) --- */
   document.querySelector('.navi-knopf[data-ansicht="statistik"]').click();
   ok(document.getElementById('statistikKarte').textContent.includes('Gefundene Schätze'), 'Statistik zeigt den Schatz-Zähler');
-  ok(document.querySelectorAll('#erfolgeListe .erfolg').length === 16, 'Erfolgsliste hat jetzt 16 Erfolge (waren: ' + document.querySelectorAll('#erfolgeListe .erfolg').length + ')');
+  ok(document.querySelectorAll('#erfolgeListe .erfolg').length === 21, 'Erfolgsliste hat jetzt 21 Erfolge (v14: + 5 Geheim-Erfolge) (waren: ' + document.querySelectorAll('#erfolgeListe .erfolg').length + ')');
   ok(document.querySelectorAll('#albumListe .album-chip').length === 18, 'Sammel-Album zeigt alle 18 Waren (Runde 2)');
   ok(!!document.getElementById('tonSchalter'), 'Einstellungen haben den Ton-Schalter (Runde 2)');
   ok(!!document.getElementById('vibrationSchalter'), 'Einstellungen haben den Vibrations-Schalter (Runde 2)');
@@ -649,6 +649,133 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
     const weizen10 = doc10.querySelector('#autoNachsaatEinstellung [data-nachsaat-pflanze="weizen"]');
     ok(!!weizen10 && !weizen10.disabled, 'v13: Weizen ist auf Level 1 wählbar');
     d10.window.close();
+  }
+
+  // --- Szenario 11 (v14): Ziel-Leiste, Startkarte, Theme, neue Bereiche ---
+  {
+    const seed = L.neuesSpiel(jetzt0);
+    seed.xp = 100000; // Level 14
+    seed.geldCent = 5000000;
+    seed.maschinen.saemaschine = 3;
+    seed.lager.weizen = 25;
+    const d11 = baueDomV12(store => store.set('chantis-farm-v1', L.exportieren(seed)));
+    const doc11 = d11.document;
+    await warten(150);
+    const los11 = doc11.getElementById('willkommenLosKnopf');
+    if (los11 && !doc11.getElementById('willkommenRuecken').classList.contains('versteckt')) los11.click();
+    // Ziel-Leiste (Paket 9)
+    const leiste = doc11.getElementById('zielLeiste');
+    ok(!!leiste, 'v14: Ziel-Leiste existiert im DOM');
+    ok(!leiste.classList.contains('versteckt') && leiste.textContent.includes('🎯'), 'v14: Ziel-Leiste zeigt das nächste Ziel mit Prozent');
+    // Startkarte (Paket 15)
+    const karte = doc11.getElementById('startKarte');
+    ok(!!karte && karte.textContent.includes('Dein Hof auf einen Blick'), 'v14: Startkarte wird in der Felder-Ansicht gerendert');
+    ok(karte.textContent.includes('Tages-Verdienst'), 'v14: Startkarte zeigt den Tages-Verdienst');
+    ok(karte.querySelectorAll('[data-ziel-ansicht]').length >= 1, 'v14: Startkarte hat Ziel-Knöpfe');
+    // Feld-Menü: Automatik + Boden (Pakete 1 + 6)
+    doc11.querySelector('#feldRaster [data-feld="2"]').click();
+    await warten(30);
+    const blatt = doc11.getElementById('blattInhalt');
+    ok(blatt.textContent.includes('Feld-Automatik'), 'v14: Feld-Menü zeigt die Feld-Automatik');
+    ok(blatt.textContent.includes('Bodenqualität'), 'v14: Feld-Menü zeigt die Bodenqualität');
+    ok(!!blatt.querySelector('[data-automatik="an"]'), 'v14: Automatik-Einschalt-Knopf ist da (Level 14 + Sämaschine 3)');
+    doc11.getElementById('blattSchliessen').click();
+    // Markt: Auto-Verkauf-Auswahl (Paket 3)
+    doc11.querySelector('[data-ansicht="markt"]').click();
+    await warten(30);
+    ok(!!doc11.querySelector('#marktListe [data-auto-verkauf="weizen"]'), 'v14: Markt zeigt die Auto-Verkauf-Auswahl je Ware');
+    ok(doc11.getElementById('marktInfo').textContent.length > 0, 'v14: Markt-Info wird gerendert');
+    // Upgrades: Tom, Forschung, Offline (Pakete 2, 5, 4)
+    doc11.querySelector('[data-ansicht="upgrades"]').click();
+    await warten(30);
+    const upgrades = doc11.getElementById('upgradeListe');
+    ok(upgrades.textContent.includes('Azubi Tom'), 'v14: Upgrades zeigen die Tom-Karte');
+    ok(upgrades.textContent.includes('Hof-Labor'), 'v14: Upgrades zeigen den Forschungs-Bereich');
+    ok(upgrades.textContent.includes('Offline-Ausbau'), 'v14: Upgrades zeigen die Offline-Karte');
+    ok(upgrades.textContent.includes('Ernte-Chef') || upgrades.textContent.includes('Rolle'), 'v14: Karl-Karte zeigt die Rollen-Auswahl');
+    // Statistik: Meilensteine, Prestige, Theme-Schalter (Pakete 11, 12, 15)
+    doc11.querySelector('[data-ansicht="statistik"]').click();
+    await warten(30);
+    ok(doc11.getElementById('meilensteinListe').querySelectorAll('.erfolg').length === 30, 'v14: Meilenstein-Leiter zeigt 30 Stufen');
+    ok(doc11.getElementById('prestigeKarte').textContent.includes('Hof übergeben'), 'v14: Prestige-Karte wird gerendert');
+    const themeKnopf = doc11.getElementById('themeSchalter');
+    ok(!!themeKnopf, 'v14: Theme-Schalter existiert');
+    themeKnopf.click();
+    await warten(30);
+    ok(doc11.body.classList.contains('theme-tag'), 'v14: Theme „Tag-Hell“ wird angewendet');
+    const gespeichert = JSON.parse(d11.store.get('chantis-farm-v1'));
+    ok(gespeichert.einstellungen.theme === 'tag', 'v14: Theme-Auswahl wird gespeichert (persistiert)');
+    themeKnopf.click();
+    await warten(30);
+    ok(!doc11.body.classList.contains('theme-tag'), 'v14: Theme lässt sich zurück auf Nacht-Grün schalten');
+    // Ziel-Leiste ausblenden (Paket 9: in den Einstellungen ausblendbar)
+    doc11.getElementById('zielLeisteSchalter').click();
+    await warten(30);
+    ok(doc11.getElementById('zielLeiste').classList.contains('versteckt'), 'v14: Ziel-Leiste lässt sich ausblenden');
+    const gespeichert2 = JSON.parse(d11.store.get('chantis-farm-v1'));
+    ok(gespeichert2.einstellungen.zielLeiste === false, 'v14: Ziel-Leisten-Schalter wird gespeichert');
+    d11.window.close();
+  }
+
+  // --- Szenario 12 (v15): Hof-Betriebe – Nav (8 Punkte), Sperr-Vorschau,
+  // Linien-Karten, Kauf-Mengen-Umschalter, Kauf, Zyklus-Start, Leiter ---
+  {
+    // (a) Freigeschaltet: Level 14 mit viel Geld
+    const seed = L.neuesSpiel(jetzt0);
+    seed.xp = 100000; // Level 14
+    seed.geldCent = 50000000;
+    const d12 = baueDomV12(store => store.set('chantis-farm-v1', L.exportieren(seed)));
+    const doc12 = d12.document;
+    await warten(150);
+    const los12 = doc12.getElementById('willkommenLosKnopf');
+    if (los12 && !doc12.getElementById('willkommenRuecken').classList.contains('versteckt')) los12.click();
+    ok(doc12.querySelectorAll('.navi-knopf').length === 8, 'v15: Navigation hat 8 Punkte (Betriebe neu)');
+    ok(!!doc12.querySelector('[data-ansicht="betriebe"]'), 'v15: Nav-Punkt „Betriebe“ existiert');
+    ok(!!doc12.getElementById('ansicht-betriebe'), 'v15: Betriebe-Ansicht existiert im DOM');
+    doc12.querySelector('[data-ansicht="betriebe"]').click();
+    await warten(30);
+    const inhalt = doc12.getElementById('betriebInhalt');
+    ok(inhalt.textContent.includes('Betriebs-Shop'), 'v15: Betriebe-Ansicht zeigt den Betriebs-Shop');
+    ok(inhalt.textContent.includes('Weizen-Betrieb') && inhalt.textContent.includes('Kürbis-Betrieb'), 'v15: Linien-Karten werden gerendert');
+    ok(inhalt.textContent.includes('Genossenschafts-Vertrag'), 'v15: Shop zeigt die Betriebs-Upgrades');
+    ok(!!inhalt.querySelector('[data-kaufmenge="10"]') && !!inhalt.querySelector('[data-kaufmenge="max"]'), 'v15: Kauf-Mengen-Umschalter (×1/×10/Max) ist da');
+    // Umschalter auf ×10 → Kauf kauft 10 Weizen-Anlagen
+    inhalt.querySelector('[data-kaufmenge="10"]').click();
+    await warten(30);
+    inhalt.querySelector('[data-betrieb-kaufen="weizen"]').click();
+    await warten(30);
+    const gespeichert12 = JSON.parse(d12.store.get('chantis-farm-v1'));
+    ok(gespeichert12.betriebe.kaufMenge === 10, 'v15: Kauf-Menge ×10 wird gespeichert');
+    ok(gespeichert12.betriebe.linien.weizen.anlagen === 10, 'v15: ×10-Kauf legt 10 Weizen-Anlagen an');
+    ok(doc12.getElementById('betriebInhalt').textContent.includes('Ertrag ×2'), 'v15: Meilenstein-Abzeichen (10 Anlagen = Ertrag ×2) sichtbar');
+    // Zyklus von Hand starten
+    const startKnopf = doc12.querySelector('#betriebInhalt [data-betrieb-starten="weizen"]');
+    ok(!!startKnopf, 'v15: Start-Knopf für den manuellen Zyklus ist da');
+    startKnopf.click();
+    await warten(30);
+    const gespeichert12b = JSON.parse(d12.store.get('chantis-farm-v1'));
+    ok(gespeichert12b.betriebe.linien.weizen.laeuftSeit > 0, 'v15: Zyklus läuft nach dem Tipp (Zeitstempel gesetzt)');
+    // Leiter kaufen → Linie läuft automatisch
+    doc12.querySelector('#betriebInhalt [data-leiter-kaufen="weizen"]').click();
+    await warten(30);
+    const gespeichert12c = JSON.parse(d12.store.get('chantis-farm-v1'));
+    ok(gespeichert12c.betriebe.linien.weizen.leiter === true, 'v15: Leiter-Kauf wird gespeichert');
+    ok(doc12.getElementById('betriebInhalt').textContent.includes('läuft automatisch'), 'v15: Karte zeigt „läuft automatisch“ mit Leiter');
+    d12.window.close();
+
+    // (b) Gesperrt: frischer Spielstand (Level 1) zeigt nur die Vorschau
+    const seedLow = L.neuesSpiel(jetzt0);
+    const d12b = baueDomV12(store => store.set('chantis-farm-v1', L.exportieren(seedLow)));
+    const doc12b = d12b.document;
+    await warten(150);
+    const los12b = doc12b.getElementById('willkommenLosKnopf');
+    if (los12b && !doc12b.getElementById('willkommenRuecken').classList.contains('versteckt')) los12b.click();
+    doc12b.querySelector('[data-ansicht="betriebe"]').click();
+    await warten(30);
+    const inhaltLow = doc12b.getElementById('betriebInhalt');
+    ok(inhaltLow.textContent.includes('🔒') && inhaltLow.textContent.includes('Level 6'), 'v15: Unter Level 6 zeigt die Ansicht die Sperr-Vorschau');
+    ok(!inhaltLow.textContent.includes('Betriebs-Shop'), 'v15: Gesperrt kein Shop und keine Karten');
+    d12b.window.close();
   }
 
   console.log('---');

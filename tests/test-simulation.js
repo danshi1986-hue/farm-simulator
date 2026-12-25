@@ -143,6 +143,46 @@ ok(meilensteine.level7 !== undefined && meilensteine.level7 < 96 * 3600000, 'Lev
 ok(meilensteine.level9 !== undefined && meilensteine.level9 < 300 * 3600000, 'Level 9 in unter 300 Std. erreichbar');
 ok(meilensteine.stufe5 !== undefined && meilensteine.stufe5 < 500 * 3600000, 'Stufe-5-Maschine innerhalb der Simulationsgrenze erreichbar');
 
+/* ================= v15: Hof-Betriebe – Ökonomie-Gegenrechnung =================
+   Die Betriebe sind eine zusätzliche Einnahmequelle. Geprüft wird grob:
+   (1) Amortisation der 1. Anlage je Linie in einem sinnvollen Band,
+   (2) Meilenstein 10 ist im Mid-Game erreichbar (kein toter Inhalt),
+   (3) ein realistisches Mid-Game-Setup sprengt das bisherige Pacing nicht:
+       passives Leiter-Einkommen bleibt in einer Größenordnung, die erst nach
+       sechsstelliger Investition (Endgame/Prestige-Phase) entsteht. */
+console.log('--- v15: Hof-Betriebe (Adventure-Capitalist-Schicht) ---');
+{
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(9);
+  for (const id of L.BETRIEBE_IDS) {
+    const d = L.BETRIEBE[id];
+    const amortH = (d.basisPreisCent / d.basisErtragCent) * d.zyklusMs / 3600000;
+    console.log('  ' + d.emoji + ' ' + d.name + ': 1. Anlage ' + L.formatGeld(d.basisPreisCent) + ', Ertrag ' + L.formatGeld(d.basisErtragCent) + '/' + (d.zyklusMs / 1000) + ' s → Amortisation ' + amortH.toFixed(1) + ' Std. Zykluszeit');
+    ok(amortH >= 0.5 && amortH <= 40, 'v15-Simulation: Amortisation ' + d.name + ' im Band 0,5–40 Std. (' + amortH.toFixed(1) + ')');
+  }
+  const sigma10Weizen = L.betriebKaufPreis(L.neuesSpiel(T0), 'weizen', 10);
+  console.log('  Weizen Meilenstein 10 kostet gesamt: ' + L.formatGeld(sigma10Weizen));
+  ok(sigma10Weizen < 2500000, 'v15-Simulation: Meilenstein 10 (Weizen) im Mid-Game erreichbar (< 25.000 €)');
+  // Mid-Game-Setup: Weizen 10 + Leiter, Mais 10 + Leiter, Kartoffeln/Tomaten/Eier je 5
+  const setup = { weizen: 10, mais: 10, kartoffeln: 5, tomaten: 5, eier: 5 };
+  const leiterLinien = { weizen: true, mais: true };
+  let invest = 0, passivProStd = 0;
+  for (const id of Object.keys(setup)) {
+    const frisch = L.neuesSpiel(T0); frisch.xp = L.xpSchwelle(9);
+    invest += L.betriebKaufPreis(frisch, id, setup[id]);
+    if (leiterLinien[id]) invest += L.betriebLeiterPreisCent(id);
+    const z = L.betriebZustand(s, id);
+    z.anlagen = setup[id];
+    if (leiterLinien[id]) { z.leiter = true; passivProStd += L.betriebErtragProZyklusCent(s, id, T0) * 3600000 / L.betriebDauerMs(s, id); }
+  }
+  console.log('  Mid-Setup: Invest ' + L.formatGeld(invest) + ' → passiv ' + L.formatGeld(Math.round(passivProStd)) + '/Std. (nur Leiter-Linien), Amortisation ' + (invest / passivProStd).toFixed(1) + ' Std.');
+  ok(passivProStd > 0 && passivProStd < 1500000, 'v15-Simulation: Passives Betriebe-Einkommen im Mid-Setup < 15.000 €/Std.');
+  ok(invest / passivProStd > 5, 'v15-Simulation: Mid-Setup amortisiert sich erst nach > 5 Std. reinem Betriebe-Lauf');
+  console.log('  → Pacing: Betriebe sind bis Level ~9 ein Neben-Einkommen; die AdCap-Explosion');
+  console.log('    setzt erst nach sechsstelligen Investitionen ein (Endgame). XP gibt es keine –');
+  console.log('    Leveln und Freischaltungen bleiben ans aktive Hof-Spiel gebunden.');
+}
+
 console.log('---');
 console.log(checks + ' Checks, ' + fehler + ' Fehler');
 process.exit(fehler ? 1 : 0);

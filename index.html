@@ -154,6 +154,15 @@
     <div id="verarbeitungListe"></div>
   </section>
 
+  <!-- BETRIEBE (v15) -->
+  <section class="ansicht" id="ansicht-betriebe">
+    <div class="kopf-zeile">
+      <h2>Hof-Betriebe</h2>
+    </div>
+    <p class="fussnote">Deine Betriebe verkaufen direkt an die Genossenschaft und bringen <strong>sofort Geld</strong> – ganz ohne Silo und Markt. Ohne Leiter startest du jeden Zyklus per Tipp, mit Leiter läuft die Linie endlos von selbst. Der Forschungs-Zweig „Handel“ wirkt hier nicht – Generationen-Bonus und Glückstag zählen aber mit.</p>
+    <div id="betriebInhalt"></div>
+  </section>
+
   <!-- MASCHINEN -->
   <section class="ansicht" id="ansicht-maschinen">
     <h2>Maschinen</h2>
@@ -234,7 +243,7 @@
       <div class="knopf-reihe">
         <button class="knopf gefahr" id="neustartKnopf">Neues Spiel starten</button>
       </div>
-      <p class="fussnote">Chantis Farm · Version 14 · Erstellt für Chanti 💚<br>Ein Landwirtschafts-Simulator als Tycoon-Spiel – komplett offline, ohne Anmeldung, alle Daten bleiben lokal auf diesem Gerät. Vor jedem Neustart und Import wird automatisch eine Sicherung angelegt.</p>
+      <p class="fussnote">Chantis Farm · Version 15 · Erstellt für Chanti 💚<br>Ein Landwirtschafts-Simulator als Tycoon-Spiel – komplett offline, ohne Anmeldung, alle Daten bleiben lokal auf diesem Gerät. Vor jedem Neustart und Import wird automatisch eine Sicherung angelegt.</p>
     </div>
     <h2>Statistik</h2>
     <div class="karte" id="statistikKarte"></div>
@@ -307,6 +316,7 @@
         <li><strong>🧙 Wandernder Händler Kalle:</strong> Mittwochs und samstags steht Kalle am Hof (Karte im Markt). Er kauft <strong>eine</strong> Ware zum Festpreis von <strong>200 % des Basispreises</strong> (max. 30 Stück, aus allen Qualitäten – zuerst Normal). Er verkauft <strong>Kompost (40 €, max. 5)</strong> und <strong>Wunderdünger (60 €, max. 3)</strong>: Wunderdünger düngt ein Feld wie normal (+50 % Ertrag) und gibt <strong>+10 Prozentpunkte Gold-Chance</strong> für diese Ernte. Wunderdünger und Kompost haben eigene Knöpfe im Feld-Menü – der normale Düngen-Knopf nutzt immer zuerst Gratis-Düngung, dann Geld.</li>
         <li><strong>🏁 Ernte-Rennen:</strong> 1× pro Tag kannst du in der Felder-Ansicht ein Rennen starten: Ernte in <strong>10 Minuten</strong> eine Zielmenge (15 + 5 pro Level, max. 60 Stück). Es zählen nur <strong>deine eigenen</strong> Feld-Ernten – auch die Sammel-Ernte, aber <strong>nicht</strong> Karl oder Lisa. Geschafft gibt <strong>150 € + 25 € pro Level</strong> (max. 500 €) plus XP; Scheitern kostet nichts. Das Rennen läuft in Echtzeit weiter, auch wenn die App zu ist.</li>
         <li><strong>🤖 Feld-Automatik (ab Level 5 + Sämaschine Stufe 3):</strong> Im Feld-Menü schaltest du pro Feld die Automatik ein: Sie erntet, pflügt und sät die gewählte Pflanze <strong>endlos</strong> – auch offline. Jede Automatik-Aktion kostet <strong>2 € Betriebskosten</strong> (Forschung „Automatik“ macht es billiger), Saatgut kostet normal. Reicht das Geld nicht oder ist das Silo voll, <strong>pausiert</strong> das Feld mit Vermerk auf der Karte. <strong>Funde und Riesen-Ernten gibt es nur bei Hand-Ernte</strong>, Blattläuse bleiben unbehandelt (Malus läuft weiter). Wie viele Felder gleichzeitig laufen dürfen, steigt mit deinem Level (2 → 4 → 6 → alle 12).</li>
+        <li><strong>🏭 Hof-Betriebe (ab Level 6):</strong> In der neuen Ansicht „Betriebe“ baust du <strong>8 Betriebs-Linien</strong> auf (Weizen, Mais, Kartoffeln, Tomaten, Sonnenblumen, Kürbis, Imkerei, Eier – gestaffelt ab Level 6 bis 9). Jede Linie produziert in <strong>Zyklen</strong> und verkauft <strong>direkt an die Genossenschaft</strong> – das Geld landet sofort auf deinem Konto, <strong>ohne Silo und ohne Markt</strong>. Ohne Leiter startest du jeden Zyklus per Tipp auf die Linie; ein <strong>Betriebs-Leiter</strong> (je Linie einer, z. B. Leiterin Anna) lässt die Linie <strong>endlos automatisch</strong> laufen – auch offline, im Rahmen deiner Offline-Stufe. Oben in der Ansicht stellst du die <strong>Kauf-Menge (×1 / ×10 / Max)</strong> ein; jede weitere Anlage wird teurer (Preis wächst exponentiell). Bei <strong>10 / 25 / 50 / 100 Anlagen</strong> verdoppelt sich abwechselnd <strong>Ertrag und Tempo</strong> der Linie. Im Betriebs-Shop gibt es 11 einmalige Upgrades: <strong>Genossenschafts-Vertrag</strong> (alle Betriebe Ertrag ×2), <strong>Flotte Maschinen</strong> (alle Tempo ×2), je Linie ein <strong>Premium-Upgrade</strong> (Ertrag ×3, ab 25 Anlagen) und der <strong>Rund-um-die-Uhr-Hof</strong> (Offline-Betriebs-Verdienst +50 %). Der Forschungs-Zweig „Handel“ wirkt <strong>nicht</strong> auf Betriebe – Generationen-Bonus und Top-Glückstag zählen aber mit. Betriebs-Geld zählt für Tages-Verdienst und Meilensteine, gibt aber <strong>keine XP und keine Hof-Pass-Punkte</strong>. Bei einer Hof-Übergabe (Prestige) starten die Betriebe komplett neu.</li>
         <li><strong>🎭 Helfer-Rollen &amp; 🧢 Azubi Tom:</strong> Beim Anheuern wählst du Karls und Lisas <strong>Rolle</strong> (Wechsel nur bei Neu-Anheuern): Karl als <strong>Ernte-Chef</strong> startet pausierte Automatik-Felder neu, als <strong>Allrounder</strong> arbeitet er wie bisher. Lisa als <strong>Verarbeitungs-Chefin</strong> wie bisher – als <strong>Verkaufs-Profi</strong> verkauft sie zusätzlich Normal-Ware, wenn dein Silo zu <strong>95 % voll</strong> ist (Notverkauf-Schutz). <strong>Tom</strong> (ab Level 8, 80 €/30 Min.) ist der günstige Azubi: nur Honig &amp; Eier einsammeln und Blattläuse behandeln.</li>
         <li><strong>🤖 Auto-Verkauf &amp; Auto-Verarbeitung:</strong> Im Markt stellst du je Ware eine Auto-Verkauf-Schwelle ein (110/130/150 % des Basispreises) – nur <strong>Normal</strong>-Ware, nie Silber/Gold, und dein <strong>Glücksklee bleibt unberührt</strong>. In der Verarbeitung startet die <strong>Auto-Verarbeitung</strong> (1 € Strom je Lauf) neue Läufe von selbst, sobald der vorige abgeholt ist und genug Ware da ist; abgeholt wird weiter per Hand oder von Lisa.</li>
         <li><strong>🌙 Offline-Ausbau &amp; Willkommen-zurück:</strong> In den Upgrades kaufst du längere Offline-Zeiten: <strong>12 Std. (6.000 €, ab Level 7)</strong> und <strong>24 Std. (25.000 €, ab Level 10)</strong> statt der üblichen 8. Beim Öffnen zeigt dir eine <strong>„Willkommen zurück“-Karte</strong>, was in deiner Abwesenheit passiert ist (Verdienst, Ernten, Produktion, Bello-Funde, Automatik) – mit „👍 Einsammeln“ schließt du sie; alles ist schon im Spielstand, es gibt keinen Sammel-Zwang.</li>
@@ -320,7 +330,7 @@
         <li><strong>🎟️ Hof-Pass &amp; 🏅 Rekorde:</strong> In der Statistik füllt sich jeden Monat deine Hof-Pass-Leiter (10 Stufen, bis zur Gold-Lackierung) und deine Rekord-Tafel (größte Ernte, wertvollster Verkauf, schnellster Level-Aufstieg, meiste Aufträge in einer Woche, größte Riesen-Ernte – jeweils mit Datum, gezählt ab Version 10). Dein <strong>Hof-Titel</strong> oben neben dem Level (🌱 Kleinbauer → 🚜 Bauer → 🌾 Gutsbesitzer → 🏰 Gutsherr) wächst mit deinem Hof-Ausbau – reine Anzeige, keine Boni.</li>
       </ol>
     </div>
-    <p class="fussnote">Chantis Farm · Version 14 · Dein Hof. Deine Regeln. · Alle Daten bleiben lokal auf diesem Gerät.</p>
+    <p class="fussnote">Chantis Farm · Version 15 · Dein Hof. Deine Regeln. · Alle Daten bleiben lokal auf diesem Gerät.</p>
   </section>
 </main>
 
@@ -340,6 +350,7 @@
   <button class="navi-knopf" data-ansicht="auftraege"><span class="navi-symbol">📋</span>Aufträge</button>
   <button class="navi-knopf" data-ansicht="markt"><span class="navi-symbol">🏪</span>Markt</button>
   <button class="navi-knopf" data-ansicht="verarbeitung"><span class="navi-symbol">🏭</span>Verarbeitung</button>
+  <button class="navi-knopf" data-ansicht="betriebe"><span class="navi-symbol">🏭</span>Betriebe<span class="abzeichen versteckt" data-badge="betriebe">0</span></button>
   <button class="navi-knopf" data-ansicht="maschinen"><span class="navi-symbol">🚜</span>Maschinen</button>
   <button class="navi-knopf" data-ansicht="upgrades"><span class="navi-symbol">⬆️</span>Upgrades</button>
   <button class="navi-knopf" data-ansicht="statistik"><span class="navi-symbol">📊</span>Statistik</button>

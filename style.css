@@ -240,6 +240,9 @@ main { padding: 4px 12px 12px; }
 }
 .fortschritt > div { height: 100%; background: linear-gradient(90deg, var(--akzent-dunkel), var(--akzent-hell)); border-radius: 999px; transition: width 0.3s ease; }
 .feld-aktion .fortschritt > div { background: linear-gradient(90deg, var(--gold-dunkel), var(--gold)); }
+/* v15: Mini-Balken (Meilenstein-Fortschritt) + große Anlagen-Zahl der Betriebe */
+.fortschritt.mini { height: 5px; }
+.betrieb-zahl { font-size: 1.7rem; font-weight: 800; color: var(--text); line-height: 1; }
 .abzeichen {
   display: inline-block; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--rand-hell);
   color: var(--gedaempft); border-radius: 999px; padding: 2px 9px;
@@ -406,7 +409,7 @@ main { padding: 4px 12px 12px; }
 .navi-knopf {
   position: relative;
   flex: 1; background: none; border: none; color: var(--gedaempft);
-  padding: 7px 1px 8px; font-size: 0.68rem; font-weight: 600;
+  padding: 7px 1px 8px; font-size: 0.64rem; font-weight: 600; letter-spacing: -0.01em;
   display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 58px;
   white-space: nowrap; overflow: hidden; border-radius: 18px;
   transition: color var(--uebergang), background var(--uebergang);
@@ -552,10 +555,15 @@ body.anim-reduziert *, body.anim-reduziert *::before, body.anim-reduziert *::aft
 .backup-eintrag .waren-info { flex: 1; min-width: 150px; }
 .backup-eintrag .knopf { min-height: 44px; padding: 9px 14px; }
 
-/* Kleine Bildschirme: Navigation bleibt lesbar und ohne Überlauf */
+/* Kleine Bildschirme: Navigation bleibt lesbar und ohne Überlauf.
+   v15: 8 Nav-Punkte – deshalb ab 480 px schon enger, bei 360 px kompakt. */
+@media (max-width: 480px) {
+  .navi-knopf { font-size: 0.6rem; }
+  .navi-symbol { font-size: 1.26rem; }
+}
 @media (max-width: 380px) {
-  .navi-knopf { font-size: 0.62rem; padding: 7px 0 8px; letter-spacing: -0.01em; }
-  .navi-symbol { font-size: 1.22rem; }
+  .navi-knopf { font-size: 0.55rem; padding: 7px 0 8px; letter-spacing: -0.02em; }
+  .navi-symbol { font-size: 1.1rem; }
   .felder-kopf .knopf { padding: 12px 10px; font-size: 0.92rem; }
   .kopf-werte { gap: 6px; }
   .wert { padding: 8px 9px; }
