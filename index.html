@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#1a2413">
+<title>Chantis Farm</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="kopf">
+  <div class="kopf-zeile">
+    <div class="titel">🌾 Chantis Farm</div>
+    <div class="wetter" id="wetterAnzeige" title="Wetter"></div>
+  </div>
+  <div class="kopf-werte">
+    <div class="wert">
+      <div class="wert-label">Geld</div>
+      <div class="wert-zahl" id="geldAnzeige">500 €</div>
+    </div>
+    <div class="wert wert-level">
+      <div class="wert-label">Level <span id="levelAnzeige">1</span></div>
+      <div class="xp-balken"><div class="xp-fuellung" id="xpFuellung"></div></div>
+      <div class="wert-klein" id="xpText">0 / 100 XP</div>
+    </div>
+    <div class="wert">
+      <div class="wert-label">Silo</div>
+      <div class="wert-zahl" id="siloAnzeige">0 / 200</div>
+      <div class="silo-balken"><div class="silo-fuellung" id="siloFuellung"></div></div>
+    </div>
+  </div>
+</header>
+
+<div class="hinweis versteckt" id="offlineHinweis"></div>
+<div class="toast versteckt" id="toast"></div>
+
+<main>
+  <!-- FELDER -->
+  <section class="ansicht aktiv" id="ansicht-felder">
+    <div class="feld-raster" id="feldRaster"></div>
+    <p class="fussnote">Tippe auf ein Feld, um es zu bearbeiten. Neue Felder kaufst du direkt im Raster.</p>
+  </section>
+
+  <!-- MARKT -->
+  <section class="ansicht" id="ansicht-markt">
+    <div class="markt-kopf">
+      <h2>Markt &amp; Silo</h2>
+      <button class="knopf sekundaer" id="allesVerkaufenKnopf">Alles verkaufen</button>
+    </div>
+    <p class="fussnote">Die Preise schwanken alle 2 Minuten zwischen 60 % und 160 % des Basispreises. ▲ = Preis steigt, ▼ = Preis fällt. Bei schlechten Preisen lohnt es sich, die Ernte im Silo zu lagern.</p>
+    <div id="marktListe"></div>
+  </section>
+
+  <!-- MASCHINEN -->
+  <section class="ansicht" id="ansicht-maschinen">
+    <h2>Maschinen</h2>
+    <p class="fussnote">Bessere Maschinen arbeiten schneller und besser. Beim Kauf einer neuen Stufe wird die alte Maschine mit 50 % ihres Kaufpreises angerechnet.</p>
+    <div id="maschinenListe"></div>
+  </section>
+
+  <!-- UPGRADES -->
+  <section class="ansicht" id="ansicht-upgrades">
+    <h2>Upgrades</h2>
+    <div id="upgradeListe"></div>
+    <div class="karte">
+      <div class="karte-titel">🧪 Dünger <span class="abzeichen">pro Feld</span></div>
+      <p>Düngen kostet <strong>15 € pro Feld</strong> und gibt <strong>+50 % Ertrag</strong>. Du düngst direkt im Feld-Menü, solange die Pflanze wächst (einmal pro Wachstumsrunde).</p>
+    </div>
+    <div class="karte">
+      <div class="karte-titel">💧 Bewässerung <span class="abzeichen">pro Feld</span></div>
+      <p>Bewässerung kostet <strong>400 € pro Feld</strong> (einmalig) und lässt die Pflanzen dort dauerhaft <strong>25 % schneller</strong> wachsen. Kaufbar im Feld-Menü jedes eigenen Felds.</p>
+    </div>
+  </section>
+
+  <!-- STATISTIK -->
+  <section class="ansicht" id="ansicht-statistik">
+    <h2>Statistik</h2>
+    <div class="karte" id="statistikKarte"></div>
+    <h2>Erfolge</h2>
+    <div id="erfolgeListe"></div>
+    <h2>Einstellungen</h2>
+    <div class="karte">
+      <div class="knopf-reihe">
+        <button class="knopf sekundaer" id="exportKnopf">Spielstand exportieren</button>
+        <button class="knopf sekundaer" id="importKnopf">Spielstand importieren</button>
+      </div>
+      <textarea id="exportFeld" class="textfeld versteckt" rows="5" readonly></textarea>
+      <input type="file" id="importDatei" accept=".json,application/json" class="versteckt">
+      <div class="knopf-reihe">
+        <button class="knopf gefahr" id="neustartKnopf">Neues Spiel starten</button>
+      </div>
+    </div>
+    <div class="karte">
+      <div class="karte-titel">📖 So spielst du</div>
+      <ol class="anleitung">
+        <li><strong>Feld antippen:</strong> Brache Felder pflügst du, gepflügte Felder besäst du mit einer Pflanze.</li>
+        <li><strong>Warten &amp; düngen:</strong> Die Pflanze wächst in Echtzeit – auch wenn die App zu ist (bis zu 8 Stunden werden nachgeholt). Düngen gibt +50 % Ertrag.</li>
+        <li><strong>Ernten:</strong> Ist ein Feld gold, tippe es an und ernte. Die Ware landet im Silo.</li>
+        <li><strong>Verkaufen:</strong> Im Markt verkaufst du zum aktuellen Preis. Preise schwanken – bei Tiefpreisen lieber lagern.</li>
+        <li><strong>Wachsen:</strong> Mit dem Gewinn kaufst du neue Felder, bessere Maschinen und ein größeres Silo. Ernten und Verkaufen geben XP – neue Level schalten bessere Pflanzen und Maschinen-Stufen frei.</li>
+        <li><strong>Tomaten</strong> sind besonders: Nach der ersten Ernte wächst eine zweite Ernte (halber Ertrag) nach.</li>
+      </ol>
+    </div>
+    <p class="fussnote">Chantis Farm · Version 1 · Alle Daten bleiben lokal auf diesem Gerät.</p>
+  </section>
+</main>
+
+<!-- Feld-Aktionsmenü -->
+<div class="blatt-ruecken versteckt" id="blattRuecken">
+  <div class="blatt" id="blatt">
+    <div class="blatt-kopf">
+      <div class="blatt-titel" id="blattTitel">Feld</div>
+      <button class="blatt-schliessen" id="blattSchliessen" aria-label="Schließen">✕</button>
+    </div>
+    <div id="blattInhalt"></div>
+  </div>
+</div>
+
+<nav class="navi">
+  <button class="navi-knopf aktiv" data-ansicht="felder"><span class="navi-symbol">🌱</span>Felder</button>
+  <button class="navi-knopf" data-ansicht="markt"><span class="navi-symbol">🏪</span>Markt</button>
+  <button class="navi-knopf" data-ansicht="maschinen"><span class="navi-symbol">🚜</span>Maschinen</button>
+  <button class="navi-knopf" data-ansicht="upgrades"><span class="navi-symbol">⬆️</span>Upgrades</button>
+  <button class="navi-knopf" data-ansicht="statistik"><span class="navi-symbol">📊</span>Statistik</button>
+</nav>
+
+<script src="logik.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+/* Chantis Farm – dunkles, klares Design in Erdtönen mit Grün-Akzent. */
+:root {
+  --bg: #141a10;
+  --flaeche: #1f2817;
+  --flaeche-2: #2a3620;
+  --rand: #3d4c2e;
+  --text: #eef3e4;
+  --gedaempft: #a9b896;
+  --akzent: #8bc34a;
+  --akzent-dunkel: #558b2f;
+  --gold: #e3b341;
+  --rot: #e5534b;
+  --braun: #8d6e63;
+  --braun-dunkel: #5d4037;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding-bottom: 92px;
+  max-width: 640px;
+  margin: 0 auto;
+}
+h2 { font-size: 1.15rem; margin: 18px 0 8px; }
+button { font: inherit; cursor: pointer; }
+.versteckt { display: none !important; }
+.fussnote { color: var(--gedaempft); font-size: 0.85rem; line-height: 1.45; margin: 10px 2px; }
+
+/* Kopfzeile */
+.kopf {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--flaeche);
+  border-bottom: 2px solid var(--rand);
+  padding: 10px 14px 12px;
+}
+.kopf-zeile { display: flex; justify-content: space-between; align-items: center; }
+.titel { font-size: 1.3rem; font-weight: 800; }
+.wetter { font-size: 0.95rem; color: var(--gedaempft); font-weight: 600; }
+.kopf-werte { display: flex; gap: 14px; margin-top: 8px; }
+.wert { min-width: 0; }
+.wert-level { flex: 1; }
+.wert-label { font-size: 0.75rem; color: var(--gedaempft); text-transform: uppercase; letter-spacing: 0.04em; }
+.wert-zahl { font-size: 1.15rem; font-weight: 800; white-space: nowrap; }
+.wert-klein { font-size: 0.75rem; color: var(--gedaempft); margin-top: 2px; }
+.xp-balken, .silo-balken { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+.xp-fuellung { height: 100%; background: var(--akzent); width: 0%; transition: width 0.4s; }
+.silo-balken { width: 92px; }
+.silo-fuellung { height: 100%; background: var(--gold); width: 0%; transition: width 0.4s; }
+.silo-fuellung.voll { background: var(--rot); }
+
+/* Hinweise */
+.hinweis {
+  margin: 12px 12px 0; padding: 12px 14px;
+  background: #3a2f14; border: 1px solid var(--gold); border-radius: 12px;
+  font-size: 0.95rem; line-height: 1.45;
+}
+.toast {
+  position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%);
+  background: var(--flaeche-2); border: 1px solid var(--akzent);
+  color: var(--text); padding: 10px 18px; border-radius: 999px;
+  font-weight: 600; z-index: 60; max-width: 92vw; text-align: center;
+  box-shadow: 0 6px 24px rgba(0,0,0,0.5);
+}
+.toast.fehler { border-color: var(--rot); }
+
+main { padding: 4px 12px 12px; }
+.ansicht { display: none; }
+.ansicht.aktiv { display: block; }
+
+/* Feld-Raster */
+.feld-raster { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.feld {
+  border: 2px solid var(--rand); border-radius: 14px;
+  min-height: 118px; padding: 10px 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; text-align: center; background: var(--flaeche);
+  color: var(--text); width: 100%;
+}
+.feld:active { transform: scale(0.98); }
+.feld-emoji { font-size: 1.9rem; line-height: 1; }
+.feld-name { font-weight: 700; font-size: 0.9rem; }
+.feld-status { font-size: 0.78rem; color: var(--gedaempft); line-height: 1.3; }
+.feld-brach { background: #2e2119; border-color: #4a3524; }
+.feld-gepfluegt { background: #3a2a1a; border-color: var(--braun-dunkel); }
+.feld-wachsend { background: var(--flaeche); border-color: var(--akzent-dunkel); }
+.feld-erntereif { background: #3d3410; border-color: var(--gold); animation: puls 1.6s infinite; }
+.feld-aktion { background: var(--flaeche-2); border-color: var(--rand); }
+.feld-kaufbar { background: var(--bg); border-style: dashed; border-color: var(--rand); }
+.feld-kaufbar .feld-name { color: var(--akzent); }
+@keyframes puls { 0%,100% { box-shadow: 0 0 0 0 rgba(227,179,65,0.0); } 50% { box-shadow: 0 0 0 4px rgba(227,179,65,0.25); } }
+.fortschritt { width: 100%; height: 7px; background: var(--bg); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+.fortschritt > div { height: 100%; background: var(--akzent); }
+.feld-aktion .fortschritt > div { background: var(--gold); }
+.abzeichen {
+  display: inline-block; background: var(--flaeche-2); border: 1px solid var(--rand);
+  color: var(--gedaempft); border-radius: 999px; padding: 1px 8px;
+  font-size: 0.72rem; font-weight: 600; vertical-align: middle;
+}
+.abzeichen.gruen { color: var(--akzent); border-color: var(--akzent-dunkel); }
+.abzeichen.gold { color: var(--gold); border-color: var(--gold); }
+
+/* Karten & Listen */
+.karte {
+  background: var(--flaeche); border: 1px solid var(--rand); border-radius: 14px;
+  padding: 14px; margin: 10px 0; line-height: 1.5;
+}
+.karte-titel { font-size: 1.05rem; font-weight: 800; margin-bottom: 6px; }
+.karte p { color: var(--gedaempft); font-size: 0.92rem; }
+.karte p strong { color: var(--text); }
+.markt-kopf { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.markt-kopf h2 { margin: 18px 0 8px; }
+.waren-zeile { display: flex; align-items: center; gap: 10px; }
+.waren-emoji { font-size: 1.8rem; }
+.waren-info { flex: 1; min-width: 0; }
+.waren-name { font-weight: 700; }
+.waren-details { color: var(--gedaempft); font-size: 0.85rem; }
+.preis { font-weight: 800; font-size: 1.05rem; white-space: nowrap; }
+.preis.hoch { color: var(--akzent); }
+.preis.tief { color: var(--rot); }
+.trend { font-size: 0.9rem; }
+.verkauf-reihe { display: flex; gap: 8px; margin-top: 10px; }
+.verkauf-reihe .knopf { flex: 1; }
+.menge-eingabe {
+  width: 76px; padding: 10px; border-radius: 10px; border: 1px solid var(--rand);
+  background: var(--bg); color: var(--text); font: inherit; text-align: center;
+}
+
+/* Knöpfe */
+.knopf {
+  background: var(--akzent-dunkel); color: #fff; border: none; border-radius: 12px;
+  padding: 12px 16px; font-weight: 700; font-size: 0.98rem; min-height: 48px;
+}
+.knopf:active { filter: brightness(1.2); }
+.knopf.sekundaer { background: var(--flaeche-2); border: 1px solid var(--rand); color: var(--text); }
+.knopf.gefahr { background: #6e2a26; border: 1px solid var(--rot); color: #ffd9d6; }
+.knopf:disabled { opacity: 0.45; cursor: not-allowed; }
+.knopf.gross { width: 100%; margin-top: 8px; }
+.knopf-reihe { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.knopf-reihe .knopf { flex: 1; }
+
+/* Aktionsblatt */
+.blatt-ruecken {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 50;
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.blatt {
+  background: var(--flaeche); width: 100%; max-width: 640px; max-height: 82vh; overflow-y: auto;
+  border-radius: 18px 18px 0 0; border-top: 2px solid var(--rand); padding: 16px;
+}
+.blatt-kopf { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.blatt-titel { font-size: 1.2rem; font-weight: 800; }
+.blatt-schliessen {
+  background: var(--flaeche-2); border: 1px solid var(--rand); color: var(--text);
+  width: 42px; height: 42px; border-radius: 50%; font-size: 1.05rem;
+}
+.pflanzen-liste { display: flex; flex-direction: column; gap: 8px; }
+.pflanze-knopf {
+  display: flex; align-items: center; gap: 10px; text-align: left;
+  background: var(--flaeche-2); border: 1px solid var(--rand); border-radius: 12px;
+  padding: 10px 12px; color: var(--text); min-height: 56px; width: 100%;
+}
+.pflanze-knopf:disabled { opacity: 0.45; }
+.pflanze-knopf .waren-info { flex: 1; }
+
+/* Statistik & Erfolge */
+.stat-zeile { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--rand); }
+.stat-zeile:last-child { border-bottom: none; }
+.stat-zeile span:first-child { color: var(--gedaempft); }
+.stat-zeile span:last-child { font-weight: 700; }
+.erfolg { display: flex; gap: 10px; align-items: flex-start; }
+.erfolg-symbol { font-size: 1.4rem; }
+.erfolg.offen { opacity: 0.55; }
+.anleitung { padding-left: 20px; color: var(--gedaempft); font-size: 0.92rem; }
+.anleitung li { margin: 6px 0; }
+.anleitung strong { color: var(--text); }
+.textfeld {
+  width: 100%; margin-top: 8px; background: var(--bg); color: var(--text);
+  border: 1px solid var(--rand); border-radius: 10px; padding: 10px; font-size: 0.8rem;
+}
+
+/* Bottom-Navigation */
+.navi {
+  position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+  width: 100%; max-width: 640px; z-index: 30;
+  background: var(--flaeche); border-top: 2px solid var(--rand);
+  display: flex; padding-bottom: env(safe-area-inset-bottom);
+}
+.navi-knopf {
+  flex: 1; background: none; border: none; color: var(--gedaempft);
+  padding: 9px 2px 11px; font-size: 0.78rem; font-weight: 600;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 62px;
+}
+.navi-symbol { font-size: 1.35rem; }
+.navi-knopf.aktiv { color: var(--akzent); }
