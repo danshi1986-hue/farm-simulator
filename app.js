@@ -95,25 +95,24 @@ function feldKarteHtml(f) {
       '<div class="feld-name">Feld kaufen</div>' +
       '<div class="feld-status">' + L.formatGeld(preis) + '</div></button>';
   }
-  var klasse = 'feld', emoji = '🟫', name = 'Feld ' + f.id, status = '', balken = '';
+  var leinwand = '<canvas class="feld-leinwand" data-leinwand="' + f.id + '" width="264" height="176"></canvas>';
+  var klasse = 'feld', name = 'Feld ' + f.id, status = '', balken = '';
   if (f.aktion) {
     klasse += ' feld-aktion';
     var aktionName = { pfluegen: 'Pflügen', saeen: 'Säen', ernten: 'Ernten' }[f.aktion.typ];
-    emoji = { pfluegen: '🚜', saeen: '🌱', ernten: '🚜' }[f.aktion.typ];
-    if (f.aktion.typ === 'ernten') emoji = '🌾';
     name = aktionName + ' …';
     var gesamt = f.aktion.ende - f.aktion.start;
     var anteil = gesamt > 0 ? Math.min(100, (jetzt - f.aktion.start) / gesamt * 100) : 100;
     status = '<span data-zeit="' + f.id + '">' + sekundenText(f.aktion.ende - jetzt) + '</span>';
     balken = '<div class="fortschritt"><div data-balken="' + f.id + '" style="width:' + anteil + '%"></div></div>';
   } else if (f.zustand === 'brach') {
-    klasse += ' feld-brach'; emoji = '🟫'; status = 'Brach – pflügen';
+    klasse += ' feld-brach'; status = 'Brach – pflügen';
   } else if (f.zustand === 'gepfluegt') {
-    klasse += ' feld-gepfluegt'; emoji = '🟤'; status = 'Gepflügt – säen';
+    klasse += ' feld-gepfluegt'; status = 'Gepflügt – säen';
   } else if (f.zustand === 'wachsend') {
     klasse += ' feld-wachsend';
     var p = L.PFLANZEN[f.pflanze];
-    emoji = p.emoji; name = p.name + (f.nachwuchs ? ' (2. Ernte)' : '');
+    name = p.name + (f.nachwuchs ? ' (2. Ernte)' : '');
     var prozent = Math.floor(f.fortschrittMs / f.gesamtMs * 100);
     var rest = f.gesamtMs - f.fortschrittMs;
     status = prozent + ' % · noch <span data-zeit="' + f.id + '">' + sekundenText(rest) + '</span>' +
@@ -122,11 +121,11 @@ function feldKarteHtml(f) {
   } else if (f.zustand === 'erntereif') {
     klasse += ' feld-erntereif';
     var p2 = L.PFLANZEN[f.pflanze];
-    emoji = p2.emoji; name = p2.name;
+    name = p2.name;
     status = 'Erntereif! Ertrag: ' + L.erwarteterErtrag(zustand, f) + ' Stück';
   }
   return '<button class="' + klasse + '" data-feld="' + f.id + '">' +
-    '<div class="feld-emoji">' + emoji + '</div>' +
+    leinwand +
     '<div class="feld-name">' + esc(name) + '</div>' +
     '<div class="feld-status">' + status + '</div>' + balken + '</button>';
 }
@@ -136,6 +135,8 @@ function felderRendern() {
   zustand.felder.forEach(function (f) { html += feldKarteHtml(f); });
   document.getElementById('feldRaster').innerHTML = html;
   letzteSignatur = feldSignatur();
+  alleFelderZeichnen();
+  traktorSchleifePruefen();
 }
 
 // Nur Fortschrittsbalken + Restzeiten nachziehen (kein Neuaufbau → keine verlorenen Taps)
@@ -151,6 +152,7 @@ function felderFortschrittAktualisieren() {
     } else if (f.zustand === 'wachsend') {
       if (balken) balken.style.width = Math.floor(f.fortschrittMs / f.gesamtMs * 100) + '%';
       if (zeit) zeit.textContent = sekundenText(f.gesamtMs - f.fortschrittMs);
+      feldLeinwandZeichnen(f); // Wachstumsstufe auf der 2D-Parzelle nachziehen
     }
   });
   // Blatt-Fortschritt mitziehen
@@ -166,6 +168,376 @@ function felderFortschrittAktualisieren() {
       }
     }
   }
+}
+
+/* ---------- 2D-Feldansicht (Canvas, Draufsicht) ----------
+   Reine Darstellung: gelesen werden nur Zustand + Zeitstempel aus logik.js.
+   Der Traktor fährt in Serpentinen (Bahn für Bahn), seine Position und die
+   bereits bearbeitete Fläche folgen exakt dem Aktions-Fortschritt 0–100 %. */
+
+var BAHNEN = 5;          // Fahrbahnen / Pflanzenreihen pro Feld
+var PFLANZEN_PRO_BAHN = 8;
+
+// Deterministischer Zufall je Feld, damit Texturen nicht flackern
+function feldZufall(samen) {
+  var a = (samen * 2654435761) >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+var PFLANZEN_FARBEN = {
+  weizen:       { blatt: '#7fae4c', blattDunkel: '#5d8a36', reif: '#d9a92c' },
+  mais:         { blatt: '#3e7d32', blattDunkel: '#2c5c24', reif: '#c9971f' },
+  kartoffeln:   { blatt: '#5d9242', blattDunkel: '#47702f', reif: '#6d9c4a' },
+  tomaten:      { blatt: '#4e8d3a', blattDunkel: '#3a6d2b', reif: '#4e8d3a', frucht: '#d23c2a' },
+  sonnenblumen: { blatt: '#5d9242', blattDunkel: '#47702f', reif: '#5d9242', frucht: '#f2c618' },
+  kuerbis:      { blatt: '#4e7d32', blattDunkel: '#3a5f24', reif: '#4e7d32', frucht: '#e07b24' }
+};
+
+function rr(ctx, x, y, b, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) { ctx.roundRect(x, y, b, h, r); return; }
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + b, y, x + b, y + h, r);
+  ctx.arcTo(x + b, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + b, y, r);
+  ctx.closePath();
+}
+
+/* --- Boden-Texturen --- */
+
+function bodenBrach(ctx, b, h, samen) {
+  ctx.fillStyle = '#8a6d46';
+  ctx.fillRect(0, 0, b, h);
+  var rng = feldZufall(samen);
+  var i, x, y;
+  for (i = 0; i < 90; i++) { // Erd-Tupfer hell/dunkel
+    x = rng() * b; y = rng() * h;
+    ctx.fillStyle = rng() > 0.5 ? 'rgba(0,0,0,0.10)' : 'rgba(255,240,200,0.08)';
+    ctx.beginPath(); ctx.arc(x, y, 2 + rng() * 4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(96,124,52,0.55)'; // wilde Grasbüschel
+  ctx.lineWidth = 1.4;
+  for (i = 0; i < 26; i++) {
+    x = rng() * b; y = rng() * h;
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x - 2, y - 4 - rng() * 3);
+    ctx.moveTo(x, y); ctx.lineTo(x + 2, y - 3 - rng() * 3);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(160,160,160,0.5)'; // Steine
+  for (i = 0; i < 7; i++) {
+    x = rng() * b; y = rng() * h;
+    ctx.beginPath(); ctx.arc(x, y, 1.6 + rng() * 1.6, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// Ein Furchen-Streifen (eine Bahn). y = Oberkante, lh = Bahnhöhe.
+function furchenStreifen(ctx, b, y, lh, hell) {
+  ctx.fillStyle = hell ? '#6d4c33' : '#63452c';
+  ctx.fillRect(0, y, b, lh);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; // Furche (dunkle Rinne oben)
+  ctx.fillRect(0, y, b, 3);
+  ctx.fillStyle = 'rgba(255,225,170,0.13)'; // Damm-Lichtkante
+  ctx.fillRect(0, y + lh * 0.52, b, 2);
+}
+
+function bodenFurchen(ctx, b, h, hell) {
+  var lh = h / BAHNEN;
+  for (var i = 0; i < BAHNEN; i++) furchenStreifen(ctx, b, i * lh, lh, hell);
+}
+
+/* --- Pflanzen --- */
+
+// Wachstumsstufe 0–3 aus dem echten Fortschritt (Zeitstempel-basiert)
+function wachstumsStufe(f) {
+  var p = f.gesamtMs > 0 ? f.fortschrittMs / f.gesamtMs : 0;
+  if (p < 0.25) return 0;
+  if (p < 0.55) return 1;
+  if (p < 0.85) return 2;
+  return 3;
+}
+
+function zeichnePflanze(ctx, x, y, stufe, farben, reif, pflanzeId) {
+  var blattFarbe = reif && farben.reif ? farben.reif : farben.blatt;
+  if (stufe === 0) { // Keimling: zwei winzige Blätter
+    ctx.strokeStyle = blattFarbe; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x - 3, y - 3);
+    ctx.moveTo(x, y); ctx.lineTo(x + 3, y - 3);
+    ctx.stroke();
+    return;
+  }
+  var r = [0, 4.5, 7.5, 10.5][stufe];
+  if (pflanzeId === 'mais') r *= 1.25; // Mais wächst höher/breiter
+  // 5 Blatt-Ellipsen sternförmig aus der Mitte
+  ctx.fillStyle = blattFarbe;
+  for (var k = 0; k < 5; k++) {
+    var winkel = (k / 5) * Math.PI * 2 + 0.5;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(winkel);
+    ctx.beginPath(); ctx.ellipse(r * 0.55, 0, r * 0.62, r * 0.30, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = farben.blattDunkel; // Herz
+  ctx.beginPath(); ctx.arc(x, y, r * 0.34, 0, Math.PI * 2); ctx.fill();
+  if (reif && farben.frucht) { // Früchte / Blütenköpfe
+    if (pflanzeId === 'sonnenblumen') {
+      ctx.fillStyle = farben.frucht;
+      ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#5d4037';
+      ctx.beginPath(); ctx.arc(x, y, r * 0.28, 0, Math.PI * 2); ctx.fill();
+    } else if (pflanzeId === 'kuerbis') {
+      ctx.fillStyle = farben.frucht;
+      ctx.beginPath(); ctx.arc(x + r * 0.5, y + r * 0.45, r * 0.48, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x - r * 0.55, y + r * 0.3, r * 0.36, 0, Math.PI * 2); ctx.fill();
+    } else { // Tomaten: rote Punkte in der Pflanze
+      ctx.fillStyle = farben.frucht;
+      ctx.beginPath(); ctx.arc(x - r * 0.4, y - r * 0.2, r * 0.26, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + r * 0.35, y + r * 0.3, r * 0.26, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + r * 0.1, y - r * 0.5, r * 0.22, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+function pflanzenFeld(ctx, b, h, f, stufe, reif) {
+  var farben = PFLANZEN_FARBEN[f.pflanze] || PFLANZEN_FARBEN.weizen;
+  var rng = feldZufall(f.id * 7 + 3);
+  var lh = h / BAHNEN;
+  for (var bahn = 0; bahn < BAHNEN; bahn++) {
+    for (var spalte = 0; spalte < PFLANZEN_PRO_BAHN; spalte++) {
+      var x = (spalte + 0.5) * (b / PFLANZEN_PRO_BAHN) + (rng() - 0.5) * 7;
+      var y = (bahn + 0.58) * lh + (rng() - 0.5) * 4;
+      zeichnePflanze(ctx, x, y, stufe, farben, reif, f.pflanze);
+    }
+  }
+}
+
+// Sä-Gut / Keimlinge auf der schon befahrenen Fläche
+function saatFeld(ctx, b, h, f) {
+  var rng = feldZufall(f.id * 13 + 5);
+  var lh = h / BAHNEN;
+  for (var bahn = 0; bahn < BAHNEN; bahn++) {
+    for (var spalte = 0; spalte < PFLANZEN_PRO_BAHN; spalte++) {
+      var x = (spalte + 0.5) * (b / PFLANZEN_PRO_BAHN) + (rng() - 0.5) * 7;
+      var y = (bahn + 0.58) * lh + (rng() - 0.5) * 4;
+      ctx.fillStyle = '#2e1f14'; // Saatkorn
+      ctx.beginPath(); ctx.arc(x, y, 1.7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#8bc34a'; // erster grüner Punkt
+      ctx.beginPath(); ctx.arc(x, y - 2, 1.3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+// Stoppel-Streifen nach der Ernte (eine Bahn)
+function stoppelStreifen(ctx, b, y, lh, samen) {
+  furchenStreifen(ctx, b, y, lh, true);
+  var rng = feldZufall(samen + Math.round(y));
+  ctx.strokeStyle = 'rgba(196,164,110,0.8)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  for (var x = 5; x < b; x += 8) {
+    var yy = y + lh * (0.3 + rng() * 0.5);
+    ctx.moveTo(x, yy); ctx.lineTo(x, yy - 3.5);
+  }
+  ctx.stroke();
+}
+
+/* --- Traktor / Mähdrescher (Draufsicht, Fahrtrichtung = +x) --- */
+
+function zeichneFahrzeug(ctx, x, y, richtung, istDrescher) {
+  var laenge = istDrescher ? 56 : 48;
+  var breite = istDrescher ? 34 : 27;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(richtung, 1);
+  // Räder (dunkel, mit Nabe) – hinten größer
+  function rad(rx, ry, rl, rb) {
+    ctx.fillStyle = '#263238';
+    rr(ctx, rx - rl / 2, ry - rb / 2, rl, rb, 3); ctx.fill();
+    ctx.fillStyle = '#90a4ae';
+    rr(ctx, rx - rl / 5, ry - rb / 5, rl / 2.5, rb / 2.5, 2); ctx.fill();
+  }
+  rad(-laenge * 0.30, -breite * 0.52, 13, 8);
+  rad(-laenge * 0.30, breite * 0.52, 13, 8);
+  rad(laenge * 0.34, -breite * 0.50, 9, 6.5);
+  rad(laenge * 0.34, breite * 0.50, 9, 6.5);
+  if (istDrescher) {
+    // Schneidwerk vorne (breiter als der Körper)
+    ctx.fillStyle = '#78909c';
+    rr(ctx, laenge * 0.44, -breite * 0.72, 7, breite * 1.44, 2); ctx.fill();
+    ctx.strokeStyle = '#455a64'; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (var z = -breite * 0.66; z <= breite * 0.66; z += 5) {
+      ctx.moveTo(laenge * 0.44 + 7, z); ctx.lineTo(laenge * 0.44 + 11, z + 2.5);
+    }
+    ctx.stroke();
+    // Körper goldgelb
+    ctx.fillStyle = '#e3b341';
+    rr(ctx, -laenge / 2, -breite / 2, laenge, breite, 5); ctx.fill();
+    ctx.fillStyle = '#c9971f'; // Heckteil
+    rr(ctx, -laenge / 2, -breite / 2, laenge * 0.34, breite, 5); ctx.fill();
+    // Kabine vorne
+    ctx.fillStyle = '#37474f';
+    rr(ctx, laenge * 0.08, -breite * 0.32, laenge * 0.30, breite * 0.64, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(179,229,252,0.75)';
+    rr(ctx, laenge * 0.24, -breite * 0.32, laenge * 0.14, breite * 0.64, 3); ctx.fill();
+  } else {
+    // Traktor-Körper grün
+    ctx.fillStyle = '#558b2f';
+    rr(ctx, -laenge / 2, -breite / 2, laenge, breite, 5); ctx.fill();
+    ctx.fillStyle = '#689f38'; // Motorhaube vorne
+    rr(ctx, laenge * 0.10, -breite * 0.36, laenge * 0.40, breite * 0.72, 4); ctx.fill();
+    // Kabine hinten
+    ctx.fillStyle = '#37474f';
+    rr(ctx, -laenge * 0.34, -breite * 0.34, laenge * 0.36, breite * 0.68, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(179,229,252,0.75)';
+    rr(ctx, -laenge * 0.30, -breite * 0.34, laenge * 0.16, breite * 0.68, 3); ctx.fill();
+    // Auspuff
+    ctx.fillStyle = '#263238';
+    ctx.beginPath(); ctx.arc(laenge * 0.16, -breite * 0.30, 2.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* --- Aktions-Fortschritt → Serpentinen-Position & Bahn-Deckung --- */
+
+function aktionsAnteil(f, jetzt) {
+  var gesamt = f.aktion.ende - f.aktion.start;
+  if (gesamt <= 0) return 1;
+  return Math.max(0, Math.min(1, (jetzt - f.aktion.start) / gesamt));
+}
+// Anteil (0–1), der von einer Bahn schon abgefahren ist
+function bahnDeckung(anteil, bahn) {
+  var pos = anteil * BAHNEN;
+  if (bahn < Math.floor(pos)) return 1;
+  if (bahn > Math.floor(pos)) return 0;
+  return pos - Math.floor(pos);
+}
+function bahnRichtung(bahn) { return bahn % 2 === 0 ? 1 : -1; }
+
+function traktorPosition(anteil, b, h) {
+  var pos = Math.min(anteil, 0.9999) * BAHNEN;
+  var bahn = Math.floor(pos);
+  var bruch = pos - bahn;
+  var lh = h / BAHNEN;
+  var x = bahnRichtung(bahn) === 1 ? bruch * b : (1 - bruch) * b;
+  x = Math.max(30, Math.min(b - 30, x)); // Fahrzeug bleibt ganz im Feld
+  return { x: x, y: (bahn + 0.5) * lh, richtung: bahnRichtung(bahn) };
+}
+
+// Bearbeiteten Teil einer Bahn einzeichnen (Clip auf den abgefahrenen Bereich)
+function bahnClip(ctx, b, h, bahn, deckung, malen) {
+  if (deckung <= 0) return;
+  var lh = h / BAHNEN;
+  var breite = b * deckung;
+  var x0 = bahnRichtung(bahn) === 1 ? 0 : b - breite;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, bahn * lh, breite, lh); ctx.clip();
+  malen(bahn);
+  ctx.restore();
+}
+
+/* --- Haupt-Zeichenfunktion je Feld --- */
+
+function zeichneFeld2D(ctx, b, h, f, jetzt) {
+  ctx.clearRect(0, 0, b, h);
+  if (f.aktion) {
+    var anteil = aktionsAnteil(f, jetzt);
+    var lh = h / BAHNEN;
+    if (f.aktion.typ === 'pfluegen') {
+      bodenBrach(ctx, b, h, f.id);
+      for (var i1 = 0; i1 < BAHNEN; i1++) {
+        (function (bahn) {
+          bahnClip(ctx, b, h, bahn, bahnDeckung(anteil, bahn), function () {
+            furchenStreifen(ctx, b, bahn * lh, lh, false);
+          });
+        })(i1);
+      }
+    } else if (f.aktion.typ === 'saeen') {
+      bodenFurchen(ctx, b, h, false);
+      for (var i2 = 0; i2 < BAHNEN; i2++) {
+        (function (bahn) {
+          bahnClip(ctx, b, h, bahn, bahnDeckung(anteil, bahn), function () {
+            saatFeld(ctx, b, h, f);
+          });
+        })(i2);
+      }
+    } else if (f.aktion.typ === 'ernten') {
+      bodenFurchen(ctx, b, h, false);
+      pflanzenFeld(ctx, b, h, f, 3, true);
+      for (var i3 = 0; i3 < BAHNEN; i3++) {
+        (function (bahn) {
+          bahnClip(ctx, b, h, bahn, bahnDeckung(anteil, bahn), function () {
+            stoppelStreifen(ctx, b, bahn * lh, lh, f.id * 31);
+          });
+        })(i3);
+      }
+    }
+    var pos = traktorPosition(anteil, b, h);
+    zeichneFahrzeug(ctx, pos.x, pos.y, pos.richtung, f.aktion.typ === 'ernten');
+  } else if (f.zustand === 'brach') {
+    bodenBrach(ctx, b, h, f.id);
+  } else if (f.zustand === 'gepfluegt') {
+    bodenFurchen(ctx, b, h, false);
+  } else if (f.zustand === 'wachsend') {
+    bodenFurchen(ctx, b, h, false);
+    pflanzenFeld(ctx, b, h, f, wachstumsStufe(f), false);
+  } else if (f.zustand === 'erntereif') {
+    bodenFurchen(ctx, b, h, false);
+    pflanzenFeld(ctx, b, h, f, 3, true);
+  }
+  // dezenter Innenrahmen
+  ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, b - 2, h - 2);
+}
+
+function feldLeinwandZeichnen(f) {
+  if (f.id > zustand.felderBesitz) return;
+  var leinwand = document.querySelector('[data-leinwand="' + f.id + '"]');
+  if (!leinwand || !leinwand.getContext) return;
+  var ctx = leinwand.getContext('2d');
+  if (!ctx) return; // kein Canvas-Support → Kachel bleibt ohne Bild nutzbar
+  zeichneFeld2D(ctx, leinwand.width, leinwand.height, f, Date.now());
+}
+
+function alleFelderZeichnen() {
+  zustand.felder.forEach(function (f) { feldLeinwandZeichnen(f); });
+}
+
+/* --- Animationsschleife: läuft nur, solange eine Aktion aktiv ist --- */
+
+var traktorSchleifeAktiv = false;
+var letzterTraktorRahmen = 0;
+
+function traktorSchleifePruefen() {
+  if (traktorSchleifeAktiv || !zustand) return;
+  if (aktiveAnsicht !== 'felder') return;
+  var hatAktion = zustand.felder.some(function (f) { return !!f.aktion; });
+  if (!hatAktion) return;
+  traktorSchleifeAktiv = true;
+  letzterTraktorRahmen = 0;
+  requestAnimationFrame(traktorRahmen);
+}
+
+function traktorRahmen(zeitstempel) {
+  if (aktiveAnsicht !== 'felder' || !zustand) { traktorSchleifeAktiv = false; return; }
+  if (zeitstempel - letzterTraktorRahmen >= 33) { // auf ~30 Bilder/Sek. gedrosselt
+    letzterTraktorRahmen = zeitstempel;
+    var nochAktiv = false;
+    zustand.felder.forEach(function (f) {
+      if (f.aktion) { nochAktiv = true; feldLeinwandZeichnen(f); }
+    });
+    if (!nochAktiv) { traktorSchleifeAktiv = false; alleFelderZeichnen(); return; }
+  }
+  requestAnimationFrame(traktorRahmen);
 }
 
 /* ---------- Feld-Aktionsblatt ---------- */
@@ -569,6 +941,7 @@ function start() {
       if (ernte) toast('🌾 ' + L.PFLANZEN[ernte.pflanze].name + ' geerntet: +' + ernte.menge + ' Stück ins Silo');
     } else {
       felderFortschrittAktualisieren();
+      traktorSchleifePruefen();
     }
     if (aktiveAnsicht === 'markt') marktPreiseAktualisieren();
   }, 1000);

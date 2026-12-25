@@ -80,6 +80,7 @@ main { padding: 4px 12px 12px; }
 }
 .feld:active { transform: scale(0.98); }
 .feld-emoji { font-size: 1.9rem; line-height: 1; }
+.feld-leinwand { width: 100%; height: auto; display: block; border-radius: 8px; background: #4a3524; }
 .feld-name { font-weight: 700; font-size: 0.9rem; }
 .feld-status { font-size: 0.78rem; color: var(--gedaempft); line-height: 1.3; }
 .feld-brach { background: #2e2119; border-color: #4a3524; }
