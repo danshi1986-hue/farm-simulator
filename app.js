@@ -75,7 +75,10 @@ function kopfAktualisieren() {
   var wText = w.emoji + ' ' + w.name;
   if (w.id === 'regen') wText += ' (+20 %)';
   if (w.id === 'duerre') wText += ' (−20 %)';
-  document.getElementById('wetterAnzeige').textContent = wText;
+  var wn = L.wetterNaechstes(jetzt);
+  var uhrzeit = new Date(wn.abMs).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('wetterAnzeige').innerHTML = esc(wText) +
+    '<span class="wetter-vorschau">Als Nächstes: ' + wn.wetter.emoji + ' ' + esc(wn.wetter.name) + ' ab ' + uhrzeit + ' Uhr</span>';
   // Markttag-Banner mit Countdown (nur sichtbar, solange der Markttag läuft)
   var mt = L.markttagInfo(jetzt);
   var banner = document.getElementById('markttagBanner');
@@ -92,7 +95,9 @@ function kopfAktualisieren() {
 function feldSignatur() {
   return zustand.felder.map(function (f) {
     return [f.zustand, f.pflanze || '', f.aktion ? f.aktion.typ : '', f.geduengt ? 1 : 0, f.bewaessert ? 1 : 0, f.nachwuchs ? 1 : 0, f.befall ? 1 : 0].join(',');
-  }).join('|') + '#' + zustand.felderBesitz;
+  }).join('|') + '#' + zustand.felderBesitz +
+  // Wetter-Slot in die Signatur: bei Wetterwechsel Karten neu zeichnen (Regen-Boost-Hinweis)
+  '@' + Math.floor(Date.now() / L.WETTER_SLOT_MS);
 }
 
 function feldKarteHtml(f) {
@@ -127,6 +132,9 @@ function feldKarteHtml(f) {
     status = prozent + ' % · noch <span data-zeit="' + f.id + '">' + sekundenText(rest) + '</span>' +
       (f.geduengt ? '<br>🧪 gedüngt' : '') + (f.bewaessert ? ' · 💧' : '') +
       (f.befall ? '<br>🐛 Blattläuse! Ertrag −30 %' : '');
+    var wetterId = L.wetterJetzt(jetzt).id;
+    if (wetterId === 'regen') status += '<br>🌧️ Regen-Boost: +20 % Wachstum';
+    else if (wetterId === 'duerre') status += '<br>🌡️ Dürre: −20 % Wachstum';
     balken = '<div class="fortschritt"><div data-balken="' + f.id + '" style="width:' + prozent + '%"></div></div>';
   } else if (f.zustand === 'erntereif') {
     klasse += ' feld-erntereif';
@@ -642,6 +650,12 @@ function blattRendern() {
     html += '<p>' + pw.emoji + ' <strong>' + pw.name + '</strong>' + (f.nachwuchs ? ' (Nachwuchs – 2. Ernte)' : '') + ' wächst: ' + prozent + ' %</p>' +
       '<div class="fortschritt" style="margin:12px 0"><div data-balken style="width:' + prozent + '%"></div></div>' +
       '<p class="fussnote">Noch etwa ' + sekundenText(f.gesamtMs - f.fortschrittMs) + ' · Erwarteter Ertrag: ' + L.erwarteterErtrag(zustand, f) + ' Stück' + (f.geduengt ? ' (inkl. Dünger +50 %)' : '') + (f.befall ? ' (inkl. Blattläuse −30 %)' : '') + '</p>';
+    var wAkt = L.wetterJetzt(jetzt);
+    var wNae = L.wetterNaechstes(jetzt);
+    var wUhr = new Date(wNae.abMs).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    html += '<p class="fussnote">' + wAkt.emoji + ' Wetter jetzt: <strong>' + wAkt.name + '</strong>' +
+      (wAkt.id === 'regen' ? ' – Regen-Boost: dieses Feld wächst gerade <strong>+20 % schneller</strong>.' : wAkt.id === 'duerre' ? ' – Dürre: dieses Feld wächst gerade <strong>−20 % langsamer</strong>.' : ' – normales Wachstum.') +
+      '<br>Als Nächstes: ' + wNae.wetter.emoji + ' ' + wNae.wetter.name + ' ab ' + wUhr + ' Uhr.</p>';
     if (f.befall) {
       html += '<p style="color:var(--rot)">🐛 <strong>Blattlaus-Befall!</strong> Ohne Behandlung gibt es 30 % weniger Ertrag.</p>' +
         '<button class="knopf gross" data-aktion="behandeln">🐛 Blattläuse behandeln – ' + L.formatGeld(L.SCHAEDLING_BEHANDLUNG_CENT) + ' (wieder voller Ertrag)</button>';
@@ -716,17 +730,86 @@ function marktRendern() {
       '<button class="knopf sekundaer" data-verkauf-alles="' + pid + '"' + (bestand <= 0 ? ' disabled' : '') + '>Alles (' + bestand + ')</button>' +
       '</div></div>';
   });
+  L.WAREN_IDS.forEach(function (wid) {
+    var w = L.WAREN[wid];
+    var bestandW = zustand.lager[wid] || 0;
+    var preisW = L.marktPreisCent(zustand, wid, jetzt);
+    var faktorW = zustand.markt.faktoren[wid];
+    html += '<div class="karte"><div class="waren-zeile">' +
+      '<span class="waren-emoji">' + w.emoji + '</span>' +
+      '<span class="waren-info"><span class="waren-name">' + w.name + '</span><br>' +
+      '<span class="waren-details">Im Silo: <span data-bestand="' + wid + '">' + bestandW + '</span> Stück · Basispreis ' + L.formatGeld(w.basisCent) + ' · Tier-Produkt (keine Wochen-/Markttag-Boni)</span></span>' +
+      '<span class="' + preisKlasse(faktorW) + '"><span data-preis="' + wid + '">' + L.formatGeld(preisW) + '</span> <span class="trend">' + trendSymbol(zustand.markt.trends[wid]) + '</span></span></div>' +
+      '<div class="verkauf-reihe">' +
+      '<input class="menge-eingabe" type="number" min="1" inputmode="numeric" placeholder="Menge" id="menge-' + wid + '">' +
+      '<button class="knopf" data-verkauf="' + wid + '"' + (bestandW <= 0 ? ' disabled' : '') + '>Verkaufen</button>' +
+      '<button class="knopf sekundaer" data-verkauf-alles="' + wid + '"' + (bestandW <= 0 ? ' disabled' : '') + '>Alles (' + bestandW + ')</button>' +
+      '</div></div>';
+  });
   document.getElementById('marktListe').innerHTML = html;
   document.getElementById('allesVerkaufenKnopf').disabled = L.siloBestand(zustand) <= 0;
 }
 
 function marktPreiseAktualisieren() {
   var jetzt = Date.now();
-  L.PFLANZEN_IDS.forEach(function (pid) {
+  L.ALLE_WAREN_IDS.forEach(function (pid) {
     var preisEl = document.querySelector('[data-preis="' + pid + '"]');
     if (preisEl) preisEl.textContent = L.formatGeld(L.marktPreisCent(zustand, pid, jetzt));
     var bestandEl = document.querySelector('[data-bestand="' + pid + '"]');
     if (bestandEl) bestandEl.textContent = zustand.lager[pid] || 0;
+  });
+}
+
+/* ---------- Aufträge-Ansicht ---------- */
+
+var letzteAuftragSignatur = '';
+
+function auftragSignatur() {
+  return zustand.auftraege.map(function (a) {
+    var bestand = zustand.lager[a.pflanze] || 0;
+    return a.id + ':' + (bestand >= a.menge ? 1 : 0);
+  }).join('|');
+}
+
+function auftragKarteHtml(a, jetzt) {
+  var p = L.PFLANZEN[a.pflanze];
+  var bestand = zustand.lager[a.pflanze] || 0;
+  var b = L.auftragBelohnung(zustand, a, jetzt);
+  var restMs = Math.max(0, a.ablaufAm - jetzt);
+  var lieferbar = bestand >= a.menge;
+  return '<div class="karte">' +
+    '<div class="waren-zeile">' +
+    '<span class="waren-emoji">' + p.emoji + '</span>' +
+    '<span class="waren-info"><span class="waren-name">' + esc(a.auftraggeber) + '</span><br>' +
+    '<span class="waren-details">Will <strong>' + a.menge + ' × ' + p.name + '</strong> · Im Silo: <span data-auftrag-bestand="' + a.id + '">' + bestand + '</span> Stück</span></span>' +
+    '<span class="preis">' + L.formatGeld(b.belohnungCent) + '</span></div>' +
+    '<p class="waren-details" style="margin-top:6px">Belohnung: Warenwert ' + L.formatGeld(b.warenwertCent) + ' + 50 % Bonus (' + L.formatGeld(b.bonusCent) + ') + ' + b.xp + ' XP · ' +
+    '⏳ Noch <span data-auftrag-zeit="' + a.id + '">' + sekundenText(restMs) + '</span> Zeit</p>' +
+    '<div class="verkauf-reihe">' +
+    '<button class="knopf" data-liefern="' + a.id + '"' + (lieferbar ? '' : ' disabled') + '>Liefern (' + a.menge + ' Stück)</button>' +
+    '<button class="knopf sekundaer" data-ablehnen="' + a.id + '">Ablehnen</button>' +
+    '</div></div>';
+}
+
+function auftraegeRendern() {
+  var jetzt = Date.now();
+  var liste = document.getElementById('auftragListe');
+  if (!zustand.auftraege.length) {
+    liste.innerHTML = '<div class="karte"><p>Gerade keine Aufträge da – gleich kommen neue aus dem Dorf.</p></div>';
+  } else {
+    liste.innerHTML = zustand.auftraege.map(function (a) { return auftragKarteHtml(a, jetzt); }).join('');
+  }
+  letzteAuftragSignatur = auftragSignatur();
+}
+
+// Nur Countdowns + Bestände nachziehen (kein Neuaufbau → keine verlorenen Taps)
+function auftraegeAktualisieren() {
+  var jetzt = Date.now();
+  zustand.auftraege.forEach(function (a) {
+    var zeit = document.querySelector('[data-auftrag-zeit="' + a.id + '"]');
+    if (zeit) zeit.textContent = sekundenText(Math.max(0, a.ablaufAm - jetzt));
+    var bestandEl = document.querySelector('[data-auftrag-bestand="' + a.id + '"]');
+    if (bestandEl) bestandEl.textContent = zustand.lager[a.pflanze] || 0;
   });
 }
 
@@ -765,6 +848,45 @@ function maschinenRendern() {
 
 /* ---------- Upgrades-Ansicht ---------- */
 
+// Karte für Bienenstock / Hühnerstall: Kauf (mit Level- & Geld-Sperre) oder
+// Produktions-Stand mit Fortschrittsbalken und Sammel-Knopf (ins Silo).
+function tierKarteHtml(art) {
+  var istBienen = art === 'bienen';
+  var prod = zustand[art];
+  var emoji = istBienen ? '🐝' : '🐔';
+  var name = istBienen ? 'Bienenstock' : 'Hühnerstall';
+  var ware = istBienen ? L.WAREN.honig : L.WAREN.eier;
+  var preis = istBienen ? L.BIENEN_PREIS_CENT : L.HUEHNER_PREIS_CENT;
+  var levelNoetig = istBienen ? L.BIENEN_LEVEL : L.HUEHNER_LEVEL;
+  var intervall = istBienen ? L.BIENEN_INTERVALL_MS : L.HUEHNER_INTERVALL_MS;
+  var max = istBienen ? L.BIENEN_MAX : L.HUEHNER_MAX;
+  var einheit = istBienen ? 'Glas' : 'Ei';
+  var einheitMehrzahl = istBienen ? 'Gläser' : 'Eier';
+  var html = '<div class="karte"><div class="karte-titel">' + emoji + ' ' + name;
+  if (!prod.gekauft) {
+    var lvl = L.levelFuerXp(zustand.xp).level;
+    html += ' <span class="abzeichen">ab Level ' + levelNoetig + '</span></div>' +
+      '<p>' + (istBienen
+        ? 'Die Bienen produzieren passiv Honig: <strong>1 Glas alle 10 Min.</strong>, bis zu <strong>6 Gläser</strong> Vorrat – auch wenn die App zu ist. Honig erntest du hier ins Silo und verkaufst ihn im Markt für <strong>25 € pro Glas</strong>.'
+        : '6 Hühner legen passiv Eier: <strong>1 Ei alle 5 Min.</strong>, bis zu <strong>12 Eier</strong> im Stall – ganz <strong>ohne Füttern oder Pflege</strong>, auch wenn die App zu ist. Eier sammelst du hier ins Silo und verkaufst sie im Markt für <strong>8 € pro Ei</strong>.') + '</p>' +
+      '<button class="knopf gross" data-tier-kaufen="' + art + '"' + (lvl < levelNoetig || zustand.geldCent < preis ? ' disabled' : '') + '>' +
+      name + ' kaufen – ' + L.formatGeld(preis) + (lvl < levelNoetig ? ' (ab Level ' + levelNoetig + ')' : '') + '</button></div>';
+    return html;
+  }
+  var voll = prod.menge >= max;
+  var prozent = voll ? 100 : Math.floor((prod.fortschrittMs || 0) / intervall * 100);
+  var frei = L.siloFrei(zustand);
+  html += ' <span class="abzeichen gruen">gehört dir</span></div>' +
+    '<p>' + ware.emoji + ' <strong><span data-tier-menge="' + art + '">' + prod.menge + '</span> / ' + max + ' ' + einheitMehrzahl + '</strong> ' + (istBienen ? 'Honig' : 'Eier') + ' bereit' +
+    (voll ? ' – Lager voll, bitte einsammeln!' : ' · nächstes ' + einheit + ' in <span data-tier-zeit="' + art + '">' + sekundenText(intervall - (prod.fortschrittMs || 0)) + '</span>') + '</p>' +
+    '<div class="fortschritt"><div data-tier-balken="' + art + '" style="width:' + prozent + '%"></div></div>' +
+    '<button class="knopf gross" data-tier-sammeln="' + art + '"' + (prod.menge <= 0 || frei < prod.menge ? ' disabled' : '') + '>' +
+    ware.emoji + ' ' + (istBienen ? 'Honig ernten' : 'Eier einsammeln') + ' (<span data-tier-menge-knopf="' + art + '">' + prod.menge + '</span> ins Silo)</button>' +
+    (prod.menge > 0 && frei < prod.menge ? '<p style="color:var(--rot); margin-top:6px">⚠️ Das Silo ist zu voll dafür. Verkaufe erst Ware oder baue das Silo aus.</p>' : '') +
+    '</div>';
+  return html;
+}
+
 function upgradesRendern() {
   var stufe = zustand.siloStufe;
   var aktuell = L.SILO_STUFEN[stufe - 1];
@@ -778,11 +900,31 @@ function upgradesRendern() {
     html += '<p style="margin-top:8px">✅ Das Silo ist maximal ausgebaut.</p>';
   }
   html += '</div>';
+  html += tierKarteHtml('bienen');
+  html += tierKarteHtml('huehner');
   document.getElementById('upgradeListe').innerHTML = html;
   var knopf = document.getElementById('siloKaufenKnopf');
   if (knopf) knopf.addEventListener('click', function () {
     if (ergebnisAnzeigen(L.siloKaufen(zustand))) toast('Silo ausgebaut: jetzt ' + L.siloKapazitaet(zustand) + ' Stück Platz');
     nachAktion();
+  });
+}
+
+// Produktions-Anzeigen in der Upgrades-Ansicht jede Sekunde nachziehen
+function upgradesAktualisieren() {
+  ['bienen', 'huehner'].forEach(function (art) {
+    var prod = zustand[art];
+    if (!prod || !prod.gekauft) return;
+    var intervall = art === 'bienen' ? L.BIENEN_INTERVALL_MS : L.HUEHNER_INTERVALL_MS;
+    var max = art === 'bienen' ? L.BIENEN_MAX : L.HUEHNER_MAX;
+    var mengeEl = document.querySelector('[data-tier-menge="' + art + '"]');
+    if (!mengeEl) return;
+    var mengeAlt = parseInt(mengeEl.textContent, 10);
+    if (mengeAlt !== prod.menge) { upgradesRendern(); return; } // neue Einheit fertig → Karte frisch (Knopf-Zustand)
+    var balken = document.querySelector('[data-tier-balken="' + art + '"]');
+    if (balken) balken.style.width = (prod.menge >= max ? 100 : Math.floor((prod.fortschrittMs || 0) / intervall * 100)) + '%';
+    var zeit = document.querySelector('[data-tier-zeit="' + art + '"]');
+    if (zeit) zeit.textContent = sekundenText(intervall - (prod.fortschrittMs || 0));
   });
 }
 
@@ -798,6 +940,7 @@ function statistikRendern() {
     ['Level', L.levelFuerXp(zustand.xp).level + ' (' + zustand.xp + ' XP)'],
     ['Felder', zustand.felderBesitz + ' von 12'],
     ['Ernten gesamt', st.ernten],
+    ['Erfüllte Aufträge', st.auftraegeErfuellt || 0],
     ['Verkäufe gesamt', st.verkaeufe],
     ['Verdient gesamt (Verkäufe)', L.formatGeld(st.verdientGesamtCent)],
     ['Größter Einzelverkauf', L.formatGeld(st.groessterVerkaufCent)],
@@ -823,6 +966,7 @@ function ansichtZeigen(name) {
     el.classList.toggle('aktiv', el.dataset.ansicht === name);
   });
   if (name === 'felder') felderRendern();
+  if (name === 'auftraege') auftraegeRendern();
   if (name === 'markt') marktRendern();
   if (name === 'maschinen') maschinenRendern();
   if (name === 'upgrades') upgradesRendern();
@@ -833,6 +977,7 @@ function nachAktion() {
   speichern();
   kopfAktualisieren();
   if (aktiveAnsicht === 'felder') felderRendern();
+  if (aktiveAnsicht === 'auftraege') auftraegeRendern();
   if (aktiveAnsicht === 'markt') marktRendern();
   if (aktiveAnsicht === 'maschinen') maschinenRendern();
   if (aktiveAnsicht === 'upgrades') upgradesRendern();
@@ -909,7 +1054,7 @@ function verdrahten() {
 
   document.getElementById('allesVerkaufenKnopf').addEventListener('click', function () {
     var gesamt = 0, etwas = false;
-    L.PFLANZEN_IDS.forEach(function (pid) {
+    L.ALLE_WAREN_IDS.forEach(function (pid) {
       if ((zustand.lager[pid] || 0) > 0) {
         var r = L.verkaufen(zustand, pid, 'alles', Date.now());
         if (r.ok) { gesamt += r.umsatzCent; etwas = true; }
@@ -926,6 +1071,36 @@ function verdrahten() {
     var r = L.maschineKaufen(zustand, knopf.dataset.maschine);
     if (ergebnisAnzeigen(r)) toast('Maschine verbessert!');
     nachAktion();
+  });
+
+  document.getElementById('auftragListe').addEventListener('click', function (ev) {
+    var liefern = ev.target.closest('[data-liefern]');
+    var ablehnen = ev.target.closest('[data-ablehnen]');
+    if (liefern) {
+      var r = L.auftragLiefern(zustand, parseInt(liefern.dataset.liefern, 10), Date.now());
+      if (ergebnisAnzeigen(r)) toast('📋 Auftrag erfüllt! +' + L.formatGeld(r.belohnungCent) + ' (inkl. 50 % Bonus)');
+      nachAktion();
+    } else if (ablehnen) {
+      var r2 = L.auftragAblehnen(zustand, parseInt(ablehnen.dataset.ablehnen, 10), Date.now());
+      if (ergebnisAnzeigen(r2)) toast('Auftrag abgelehnt – ein neuer ist da.');
+      nachAktion();
+    }
+  });
+
+  document.getElementById('upgradeListe').addEventListener('click', function (ev) {
+    var kaufen = ev.target.closest('[data-tier-kaufen]');
+    var sammeln = ev.target.closest('[data-tier-sammeln]');
+    if (kaufen) {
+      var art = kaufen.dataset.tierKaufen;
+      var r = art === 'bienen' ? L.bienenKaufen(zustand) : L.huehnerKaufen(zustand);
+      if (ergebnisAnzeigen(r)) toast(art === 'bienen' ? '🐝 Bienenstock gekauft – die Bienen arbeiten ab jetzt für dich!' : '🐔 Hühnerstall gekauft – 6 Hühner legen ab jetzt Eier!');
+      nachAktion();
+    } else if (sammeln) {
+      var art2 = sammeln.dataset.tierSammeln;
+      var r2 = art2 === 'bienen' ? L.honigErnten(zustand) : L.eierSammeln(zustand);
+      if (ergebnisAnzeigen(r2)) toast(art2 === 'bienen' ? '🍯 ' + r2.menge + ' Gläser Honig ins Silo geerntet' : '🥚 ' + r2.menge + ' Eier ins Silo gesammelt');
+      nachAktion();
+    }
   });
 
   // Einstellungen: Export / Import / Neustart
@@ -980,6 +1155,8 @@ function start() {
   zustand = laden();
   var jetzt = Date.now();
   var warGespeichert = !!localStorage.getItem(SCHLUESSEL);
+  var honigVorher = zustand.bienen ? zustand.bienen.menge : 0;
+  var eierVorher = zustand.huehner ? zustand.huehner.menge : 0;
   var offline = L.offlineFortschritt(zustand, jetzt);
   speichern();
   verdrahten();
@@ -992,6 +1169,10 @@ function start() {
     var geerntet = offline.ereignisse.filter(function (e) { return e.typ === 'geerntet'; }).length;
     if (reif) teile.push(reif + ' Feld(er) sind erntereif geworden');
     if (geerntet) teile.push(geerntet + ' Ernte(n) wurden eingelagert');
+    var honigNeu = (zustand.bienen ? zustand.bienen.menge : 0) - honigVorher;
+    var eierNeu = (zustand.huehner ? zustand.huehner.menge : 0) - eierVorher;
+    if (honigNeu > 0) teile.push('die Bienen haben ' + honigNeu + (honigNeu === 1 ? ' Glas' : ' Gläser') + ' Honig produziert');
+    if (eierNeu > 0) teile.push('die Hühner haben ' + eierNeu + ' Eier gelegt');
     var text = '⏰ Während du weg warst (' + L.formatDauer(offline.ms) + (offline.gedeckelt ? ', auf 8 Std. begrenzt' : '') + '), ist deine Farm weitergewachsen.' +
       (teile.length ? ' ' + teile.join(' · ') + '.' : '');
     var hinweis = document.getElementById('offlineHinweis');
@@ -1016,6 +1197,11 @@ function start() {
       felderFortschrittAktualisieren();
       traktorSchleifePruefen();
     }
+    if (aktiveAnsicht === 'auftraege') {
+      if (auftragSignatur() !== letzteAuftragSignatur) auftraegeRendern();
+      else auftraegeAktualisieren();
+    }
+    if (aktiveAnsicht === 'upgrades') upgradesAktualisieren();
     if (aktiveAnsicht === 'markt') marktPreiseAktualisieren();
   }, 1000);
 

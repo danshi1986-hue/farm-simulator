@@ -46,13 +46,20 @@
     <p class="fussnote">Tippe auf ein Feld, um es zu bearbeiten. Neue Felder kaufst du direkt im Raster.</p>
   </section>
 
+  <!-- AUFTRÄGE -->
+  <section class="ansicht" id="ansicht-auftraege">
+    <h2>Aufträge vom Dorf</h2>
+    <p class="fussnote">Das Dorf bestellt Ware bei dir: Liefere die gewünschte Menge aus deinem Silo, bevor die Zeit abläuft. Als Belohnung gibt es den aktuellen Warenwert <strong>+ 50 % Bonus</strong> und XP. Abgelaufene Aufträge verfallen ohne Strafe und werden ersetzt – ablehnen geht auch jederzeit.</p>
+    <div id="auftragListe"></div>
+  </section>
+
   <!-- MARKT -->
   <section class="ansicht" id="ansicht-markt">
     <div class="markt-kopf">
       <h2>Markt &amp; Silo</h2>
       <button class="knopf sekundaer" id="allesVerkaufenKnopf">Alles verkaufen</button>
     </div>
-    <p class="fussnote">Die Preise schwanken alle 2 Minuten zwischen 60 % und 160 % des Basispreises. ▲ = Preis steigt, ▼ = Preis fällt. Bei schlechten Preisen lohnt es sich, die Ernte im Silo zu lagern. Dazu kommen Boni: Die ⭐ Pflanze der Woche bringt +30 %, am 🏪 Markttag (alle 3 Stunden, 30 Minuten lang) gibt es +25 % auf alles.</p>
+    <p class="fussnote">Die Preise schwanken alle 2 Minuten zwischen 60 % und 160 % des Basispreises. ▲ = Preis steigt, ▼ = Preis fällt. Bei schlechten Preisen lohnt es sich, die Ernte im Silo zu lagern. Dazu kommen Boni für Pflanzen: Die ⭐ Pflanze der Woche bringt +30 %, am 🏪 Markttag (alle 3 Stunden, 30 Minuten lang) gibt es +25 % auf alle Pflanzen. Für Honig und Eier gelten nur die normalen Marktpreise (keine Boni).</p>
     <div class="hinweis" id="marktInfo"></div>
     <div id="marktListe"></div>
   </section>
@@ -108,9 +115,13 @@
         <li><strong>⭐ Pflanze der Woche:</strong> Jede Woche ist eine andere Pflanze mit einem Stern markiert – sie verkauft sich für +30 % mehr. Es lohnt sich, sie anzubauen.</li>
         <li><strong>🏪 Markttag:</strong> Alle 3 Stunden ist 30 Minuten lang Markttag – dann gibt es +25 % auf alle Preise. Oben erscheint ein Banner mit Countdown.</li>
         <li><strong>🐛 Blattläuse:</strong> Manchmal wird ein frisch gesätes Feld von Blattläusen befallen (dunkle Punkte auf dem Feld). Dann gibt es 30 % weniger Ertrag – tippe das Feld an und behandle es für 10 €, dann ist der Ertrag wieder voll da.</li>
+        <li><strong>🌦️ Wetter planen:</strong> Oben rechts siehst du das aktuelle Wetter und darunter, welches Wetter als Nächstes kommt. Bei Regen wachsen alle Felder 20 % schneller (steht auch am Feld) – säe am besten kurz vor dem Regen. Bei Dürre wächst alles 20 % langsamer.</li>
+        <li><strong>📋 Aufträge vom Dorf:</strong> In der Ansicht „Aufträge“ bestellt das Dorf Ware bei dir. Liefere die Menge aus dem Silo vor Ablauf der Zeit und kassiere Warenwert + 50 % Bonus + XP.</li>
+        <li><strong>🐝 Bienenstock (ab Level 4, 1.500 €):</strong> Produziert passiv Honig – 1 Glas alle 10 Minuten, bis zu 6 Gläser. In der Upgrades-Ansicht erntest du den Honig ins Silo und verkaufst ihn im Markt (25 € pro Glas).</li>
+        <li><strong>🐔 Hühnerstall (ab Level 5, 2.500 €):</strong> 6 Hühner legen 1 Ei alle 5 Minuten, bis zu 12 Eier – ganz ohne Füttern. Eier sammelst du in der Upgrades-Ansicht ins Silo und verkaufst sie im Markt (8 € pro Ei). Honig und Eier wachsen auch weiter, wenn die App zu ist (bis 8 Stunden).</li>
       </ol>
     </div>
-    <p class="fussnote">Chantis Farm · Version 3 · Alle Daten bleiben lokal auf diesem Gerät.</p>
+    <p class="fussnote">Chantis Farm · Version 4 · Alle Daten bleiben lokal auf diesem Gerät.</p>
   </section>
 </main>
 
@@ -127,6 +138,7 @@
 
 <nav class="navi">
   <button class="navi-knopf aktiv" data-ansicht="felder"><span class="navi-symbol">🌱</span>Felder</button>
+  <button class="navi-knopf" data-ansicht="auftraege"><span class="navi-symbol">📋</span>Aufträge</button>
   <button class="navi-knopf" data-ansicht="markt"><span class="navi-symbol">🏪</span>Markt</button>
   <button class="navi-knopf" data-ansicht="maschinen"><span class="navi-symbol">🚜</span>Maschinen</button>
   <button class="navi-knopf" data-ansicht="upgrades"><span class="navi-symbol">⬆️</span>Upgrades</button>

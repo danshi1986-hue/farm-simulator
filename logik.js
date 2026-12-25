@@ -81,6 +81,26 @@
   var SCHAEDLING_FAKTOR = 0.7; // Blattläuse: Ertrag × 0,7 (−30 %)
   var SCHAEDLING_BEHANDLUNG_CENT = 1000; // Behandlung kostet 10 €
 
+  /* ---------- Welle 2: Aufträge, Bienenstock, Hühnerstall, Extra-Waren ---------- */
+  var AUFTRAG_ANZAHL = 2; // immer bis zu 2 aktive Aufträge
+  var AUFTRAG_BONUS_FAKTOR = 1.5; // Belohnung = aktueller Warenwert + 50 % Bonus
+  var AUFTRAG_MENGE_MIN = 10, AUFTRAG_MENGE_MAX = 30; // Stück je Auftrag
+  var AUFTRAG_MIN_ZEIT_MS = 20 * 60 * 1000; // Zeitlimit mindestens 20 Minuten
+  var AUFTRAGGEBER = ['Der Bäcker', 'Die Bäckerin', 'Das Gasthaus „Zur Linde“', 'Der Gemüseladen', 'Die Schulkantine', 'Das Café am Markt', 'Der Hofladen'];
+  var BIENEN_PREIS_CENT = 150000, BIENEN_LEVEL = 4; // Bienenstock: 1.500 €, ab Level 4
+  var BIENEN_INTERVALL_MS = 10 * 60 * 1000, BIENEN_MAX = 6; // 1 Glas Honig / 10 Min., max. 6 Gläser
+  var HUEHNER_PREIS_CENT = 250000, HUEHNER_LEVEL = 5; // Hühnerstall: 2.500 €, ab Level 5, 6 Hühner
+  var HUEHNER_INTERVALL_MS = 5 * 60 * 1000, HUEHNER_MAX = 12; // 1 Ei / 5 Min., max. 12 Eier
+
+  // Extra-Waren (keine Pflanzen): Honig & Eier. Sie schwanken am Markt mit,
+  // bekommen aber KEINE Pflanze-der-Woche- und KEINE Markttag-Boni.
+  var WAREN = {
+    honig: { id: 'honig', name: 'Honig', emoji: '🍯', basisCent: 2500 },
+    eier:  { id: 'eier',  name: 'Eier',  emoji: '🥚', basisCent: 800 }
+  };
+  var WAREN_IDS = ['honig', 'eier'];
+  var ALLE_WAREN_IDS = PFLANZEN_IDS.concat(WAREN_IDS);
+
   var ERFOLGE = [
     { id: 'erste-ernte',   name: 'Erste Ernte',          beschreibung: 'Ernte dein erstes Feld ab.',        pruefe: function (s) { return s.statistik.ernten >= 1; } },
     { id: 'ernten-25',     name: 'Fleißiger Bauer',      beschreibung: '25 Ernten gesamt.',                  pruefe: function (s) { return s.statistik.ernten >= 25; } },
@@ -125,6 +145,13 @@
   function wetterJetzt(jetzt) {
     return wetterFuerSlot(Math.floor(jetzt / WETTER_SLOT_MS));
   }
+  // Wetter-Vorschau: das nächste Wetter und der Zeitpunkt, ab dem es gilt.
+  // Rein deterministisch aus dem Folge-Slot – auch nach Offline-Zeit korrekt.
+  function wetterNaechstes(jetzt) {
+    var slot = Math.floor(jetzt / WETTER_SLOT_MS);
+    var abMs = (slot + 1) * WETTER_SLOT_MS;
+    return { wetter: wetterFuerSlot(slot + 1), abMs: abMs, wechselInMs: abMs - jetzt };
+  }
 
   /* ---------- Neues Spiel ---------- */
 
@@ -146,9 +173,9 @@
     felder[2].pflanze = 'weizen';
     felder[2].gesamtMs = PFLANZEN.weizen.wachstumMs;
     var lager = {};
-    PFLANZEN_IDS.forEach(function (id) { lager[id] = 0; });
+    ALLE_WAREN_IDS.forEach(function (id) { lager[id] = 0; });
     var faktoren = {}, trends = {};
-    PFLANZEN_IDS.forEach(function (id) { faktoren[id] = 1.0; trends[id] = 0; });
+    ALLE_WAREN_IDS.forEach(function (id) { faktoren[id] = 1.0; trends[id] = 0; });
     return {
       version: 1,
       geldCent: STARTGELD_CENT,
@@ -159,7 +186,11 @@
       maschinen: { traktor: 1, saemaschine: 1, maehdrescher: 1 },
       siloStufe: 1,
       markt: { slot: Math.floor(jetzt / MARKT_SLOT_MS), faktoren: faktoren, trends: trends },
-      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0 },
+      auftraege: [], // wird beim ersten Aktualisieren zeitgesteuert gefüllt
+      naechsteAuftragId: 1,
+      bienen: { gekauft: false, menge: 0, fortschrittMs: 0 },
+      huehner: { gekauft: false, menge: 0, fortschrittMs: 0 },
+      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0 },
       erstelltAm: jetzt,
       zuletztAktualisiert: jetzt,
       zuletztGespeichert: jetzt
@@ -172,7 +203,7 @@
   function siloKapazitaet(s) { return SILO_STUFEN[s.siloStufe - 1].kapazitaet; }
   function siloBestand(s) {
     var n = 0;
-    PFLANZEN_IDS.forEach(function (id) { n += s.lager[id] || 0; });
+    ALLE_WAREN_IDS.forEach(function (id) { n += s.lager[id] || 0; });
     return n;
   }
   function siloFrei(s) { return siloKapazitaet(s) - siloBestand(s); }
@@ -225,12 +256,16 @@
   // Aktueller Verkaufspreis: Basispreis × Marktfaktor, plus Boni (Pflanze der Woche
   // +30 %, Markttag +25 %). Die Boni schlagen auf den Basispreis auf und kombinieren
   // sich multiplikativ: Basis × Faktor × 1,3 × 1,25.
-  function marktPreisCent(s, pflanzeId, jetzt) {
-    var p = PFLANZEN[pflanzeId];
+  // Für Extra-Waren (Honig, Eier) gilt nur der Marktfaktor – keine Boni.
+  function marktPreisCent(s, wareId, jetzt) {
+    var p = PFLANZEN[wareId] || WAREN[wareId];
+    if (!p) return 0;
     if (typeof jetzt !== 'number') jetzt = s.zuletztAktualisiert || 0;
-    var preis = p.basisCent * (s.markt.faktoren[pflanzeId] || 1);
-    if (pflanzeDerWoche(jetzt) === pflanzeId) preis *= WOCHEN_BONUS_FAKTOR;
-    if (markttagAktiv(jetzt)) preis *= MARKTTAG_BONUS_FAKTOR;
+    var preis = p.basisCent * (s.markt.faktoren[wareId] || 1);
+    if (PFLANZEN[wareId]) {
+      if (pflanzeDerWoche(jetzt) === wareId) preis *= WOCHEN_BONUS_FAKTOR;
+      if (markttagAktiv(jetzt)) preis *= MARKTTAG_BONUS_FAKTOR;
+    }
     return Math.max(1, Math.round(preis));
   }
 
@@ -239,7 +274,7 @@
     var slot = Math.floor(jetzt / MARKT_SLOT_MS);
     if (slot <= s.markt.slot) return false;
     // Mehrere Slots übersprungen (offline): trotzdem nur ein Schritt, ehrlich & ruhig
-    PFLANZEN_IDS.forEach(function (id) {
+    ALLE_WAREN_IDS.forEach(function (id) {
       var alt = s.markt.faktoren[id];
       var neu = alt + (rng() * 0.5 - 0.25);
       neu = Math.max(MARKT_MIN, Math.min(MARKT_MAX, neu));
@@ -342,6 +377,12 @@
       }
     });
 
+    // Produktion von Bienenstock & Hühnerstall (passiv, über die verstrichene Zeit)
+    produktionAktualisieren(s, dt);
+
+    // Aufträge pflegen: abgelaufene ersetzen, auf 2 aktive auffüllen (zeitgesteuert)
+    auftraegePflegen(s, jetzt, rng);
+
     aktualisiereMarkt(s, jetzt);
     s.zuletztAktualisiert = jetzt;
     return ereignisse;
@@ -362,6 +403,143 @@
       });
     }
     return { ms: Math.min(vergangen, OFFLINE_CAP_MS), gedeckelt: gedeckelt, ereignisse: ereignisse };
+  }
+
+  /* ---------- Welle 2: Aufträge vom Dorf ---------- */
+
+  // Neuer Auftrag: nur Pflanzen, die der Spieler auf seinem Level anbauen kann.
+  // Menge 10–30 Stück, Zeitlimit passend zur Wachstumszeit (mind. 20 Min.).
+  function neuerAuftrag(s, jetzt, rng) {
+    rng = rng || Math.random;
+    var lvl = levelFuerXp(s.xp).level;
+    var pool = PFLANZEN_IDS.filter(function (id) { return PFLANZEN[id].level <= lvl; });
+    var pflanzeId = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
+    var p = PFLANZEN[pflanzeId];
+    var menge = AUFTRAG_MENGE_MIN + Math.floor(rng() * (AUFTRAG_MENGE_MAX - AUFTRAG_MENGE_MIN + 1));
+    var zeitMs = Math.max(AUFTRAG_MIN_ZEIT_MS, p.wachstumMs * 3 + 10 * 60 * 1000);
+    var auftraggeber = AUFTRAGGEBER[Math.min(AUFTRAGGEBER.length - 1, Math.floor(rng() * AUFTRAGGEBER.length))];
+    return {
+      id: s.naechsteAuftragId++,
+      auftraggeber: auftraggeber,
+      pflanze: pflanzeId,
+      menge: menge,
+      erstelltAm: jetzt,
+      ablaufAm: jetzt + zeitMs
+    };
+  }
+
+  // Abgelaufene Aufträge verfallen ohne Strafe und werden ersetzt; das Brett wird
+  // auf 2 aktive Aufträge aufgefüllt. Ein aktiver Auftrag bleibt stabil, bis er
+  // erfüllt oder abgelaufen ist – kein Neu-Würfeln beim Laden.
+  function auftraegePflegen(s, jetzt, rng) {
+    if (!Array.isArray(s.auftraege)) s.auftraege = [];
+    if (typeof s.naechsteAuftragId !== 'number') s.naechsteAuftragId = 1;
+    s.auftraege = s.auftraege.filter(function (a) { return a && a.ablaufAm > jetzt; });
+    while (s.auftraege.length < AUFTRAG_ANZAHL) s.auftraege.push(neuerAuftrag(s, jetzt, rng));
+  }
+
+  // Belohnung eines Auftrags zum Zeitpunkt `jetzt`: aktueller Warenwert (Marktpreis
+  // inkl. Schwankung/Boni) + 50 % Bonus; XP wie beim Verkaufen (Belohnung ÷ 10 in €).
+  function auftragBelohnung(s, a, jetzt) {
+    var warenwert = a.menge * marktPreisCent(s, a.pflanze, jetzt);
+    var belohnung = Math.round(warenwert * AUFTRAG_BONUS_FAKTOR);
+    return { warenwertCent: warenwert, belohnungCent: belohnung, bonusCent: belohnung - warenwert, xp: Math.floor(belohnung / 1000) };
+  }
+
+  // Liefern nur komplett aus dem Silo-Bestand (keine Teillieferung).
+  function auftragLiefern(s, auftragId, jetzt) {
+    if (!Array.isArray(s.auftraege)) s.auftraege = [];
+    var idx = -1;
+    for (var i = 0; i < s.auftraege.length; i++) if (s.auftraege[i].id === auftragId) idx = i;
+    if (idx < 0) return { ok: false, fehler: 'Diesen Auftrag gibt es nicht mehr.' };
+    var a = s.auftraege[idx];
+    if (jetzt >= a.ablaufAm) {
+      s.auftraege.splice(idx, 1);
+      return { ok: false, fehler: 'Der Auftrag ist leider abgelaufen.' };
+    }
+    if ((s.lager[a.pflanze] || 0) < a.menge)
+      return { ok: false, fehler: 'Nicht genug ' + PFLANZEN[a.pflanze].name + ' im Silo (du hast ' + (s.lager[a.pflanze] || 0) + ' von ' + a.menge + ').' };
+    var b = auftragBelohnung(s, a, jetzt);
+    s.lager[a.pflanze] -= a.menge;
+    s.geldCent += b.belohnungCent;
+    s.xp += b.xp;
+    s.statistik.auftraegeErfuellt = (s.statistik.auftraegeErfuellt || 0) + 1;
+    s.auftraege.splice(idx, 1);
+    return { ok: true, belohnungCent: b.belohnungCent, warenwertCent: b.warenwertCent, bonusCent: b.bonusCent, xp: b.xp, pflanze: a.pflanze, menge: a.menge };
+  }
+
+  // Ablehnen ersetzt den Auftrag sofort durch einen neuen (ohne Strafe).
+  function auftragAblehnen(s, auftragId, jetzt, rng) {
+    if (!Array.isArray(s.auftraege)) s.auftraege = [];
+    var idx = -1;
+    for (var i = 0; i < s.auftraege.length; i++) if (s.auftraege[i].id === auftragId) idx = i;
+    if (idx < 0) return { ok: false, fehler: 'Diesen Auftrag gibt es nicht mehr.' };
+    s.auftraege.splice(idx, 1);
+    var neu = neuerAuftrag(s, jetzt, rng);
+    s.auftraege.push(neu);
+    return { ok: true, auftrag: neu };
+  }
+
+  /* ---------- Welle 2: Bienenstock & Hühnerstall (passive Produktion) ---------- */
+
+  // Produktion läuft über die verstrichene Zeit (dt) – online in Sekunden-Schritten,
+  // offline über den (auf 8 Std. gedeckelten) Fortschritt in aktualisiere().
+  // Ist das Lager voll, pausiert die Produktion ehrlich (Fortschritt startet nach
+  // dem Einsammeln wieder bei 0).
+  function produktionSchritt(p, dt, intervallMs, max) {
+    if (!p || !p.gekauft) return;
+    if (p.menge >= max) { p.fortschrittMs = 0; return; }
+    p.fortschrittMs = (p.fortschrittMs || 0) + dt;
+    while (p.fortschrittMs >= intervallMs && p.menge < max) {
+      p.menge++;
+      p.fortschrittMs -= intervallMs;
+    }
+    if (p.menge >= max) p.fortschrittMs = 0;
+  }
+  function produktionAktualisieren(s, dt) {
+    produktionSchritt(s.bienen, dt, BIENEN_INTERVALL_MS, BIENEN_MAX);
+    produktionSchritt(s.huehner, dt, HUEHNER_INTERVALL_MS, HUEHNER_MAX);
+  }
+
+  function bienenKaufen(s) {
+    if (s.bienen && s.bienen.gekauft) return { ok: false, fehler: 'Du hast schon einen Bienenstock.' };
+    if (levelFuerXp(s.xp).level < BIENEN_LEVEL) return { ok: false, fehler: 'Den Bienenstock gibt es erst ab Level ' + BIENEN_LEVEL + '.' };
+    if (s.geldCent < BIENEN_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für den Bienenstock (1.500 €).' };
+    s.geldCent -= BIENEN_PREIS_CENT;
+    s.bienen = { gekauft: true, menge: 0, fortschrittMs: 0 };
+    return { ok: true, preisCent: BIENEN_PREIS_CENT };
+  }
+
+  function huehnerKaufen(s) {
+    if (s.huehner && s.huehner.gekauft) return { ok: false, fehler: 'Du hast schon einen Hühnerstall.' };
+    if (levelFuerXp(s.xp).level < HUEHNER_LEVEL) return { ok: false, fehler: 'Den Hühnerstall gibt es erst ab Level ' + HUEHNER_LEVEL + '.' };
+    if (s.geldCent < HUEHNER_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für den Hühnerstall (2.500 €).' };
+    s.geldCent -= HUEHNER_PREIS_CENT;
+    s.huehner = { gekauft: true, menge: 0, fortschrittMs: 0 };
+    return { ok: true, preisCent: HUEHNER_PREIS_CENT };
+  }
+
+  // Honig ernten: überträgt alle Gläser aus dem Bienenstock ins Silo (normale
+  // Silo-Ware, zählt zur Silo-Kapazität – bei vollem Silo erst verkaufen/ausbauen).
+  function honigErnten(s) {
+    if (!s.bienen || !s.bienen.gekauft) return { ok: false, fehler: 'Du hast noch keinen Bienenstock.' };
+    if (s.bienen.menge <= 0) return { ok: false, fehler: 'Noch kein Honig da – die Bienen arbeiten noch.' };
+    if (siloFrei(s) < s.bienen.menge) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
+    var menge = s.bienen.menge;
+    s.lager.honig = (s.lager.honig || 0) + menge;
+    s.bienen.menge = 0;
+    return { ok: true, menge: menge };
+  }
+
+  // Eier einsammeln: wie Honig – alle Eier aus dem Stall ins Silo.
+  function eierSammeln(s) {
+    if (!s.huehner || !s.huehner.gekauft) return { ok: false, fehler: 'Du hast noch keinen Hühnerstall.' };
+    if (s.huehner.menge <= 0) return { ok: false, fehler: 'Noch keine Eier da – die Hühner legen noch.' };
+    if (siloFrei(s) < s.huehner.menge) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
+    var menge = s.huehner.menge;
+    s.lager.eier = (s.lager.eier || 0) + menge;
+    s.huehner.menge = 0;
+    return { ok: true, menge: menge };
   }
 
   /* ---------- Spieler-Aktionen (geben {ok} oder {ok:false, fehler} zurück) ---------- */
@@ -484,17 +662,17 @@
     return { ok: true };
   }
 
-  function verkaufen(s, pflanzeId, menge, jetzt) {
-    var p = PFLANZEN[pflanzeId];
+  function verkaufen(s, wareId, menge, jetzt) {
+    var p = PFLANZEN[wareId] || WAREN[wareId];
     if (!p) return { ok: false, fehler: 'Unbekannte Ware.' };
-    var bestand = s.lager[pflanzeId] || 0;
+    var bestand = s.lager[wareId] || 0;
     if (menge === 'alles') menge = bestand;
     menge = Math.floor(menge);
     if (!menge || menge <= 0) return { ok: false, fehler: 'Nichts zu verkaufen da.' };
     if (menge > bestand) return { ok: false, fehler: 'So viel ist nicht im Silo.' };
-    var preis = marktPreisCent(s, pflanzeId, jetzt);
+    var preis = marktPreisCent(s, wareId, jetzt);
     var umsatz = preis * menge;
-    s.lager[pflanzeId] -= menge;
+    s.lager[wareId] -= menge;
     s.geldCent += umsatz;
     s.xp += Math.floor(umsatz / 1000); // XP je Verkauf = Umsatz ÷ 10 (in €)
     s.statistik.verdientGesamtCent += umsatz;
@@ -524,11 +702,11 @@
       if (typeof s.geldCent !== 'number' || !Array.isArray(s.felder) || s.felder.length !== MAX_FELDER) return null;
       if (!s.lager || !s.maschinen || !s.markt || !s.statistik) return null;
       if (typeof s.felderBesitz !== 'number' || s.felderBesitz < 3 || s.felderBesitz > MAX_FELDER) return null;
-      // Migration älterer Spielstände (z. B. v2): neue Pflanzen und neue Feld-Werte
-      // mit Standardwerten auffüllen – nichts wird zurückgesetzt.
+      // Migration älterer Spielstände (z. B. v2/v3): neue Pflanzen, neue Waren und
+      // neue Feld-Werte mit Standardwerten auffüllen – nichts wird zurückgesetzt.
       if (!s.markt.faktoren) s.markt.faktoren = {};
       if (!s.markt.trends) s.markt.trends = {};
-      PFLANZEN_IDS.forEach(function (id) {
+      ALLE_WAREN_IDS.forEach(function (id) {
         if (typeof s.lager[id] !== 'number') s.lager[id] = 0;
         if (typeof s.markt.faktoren[id] !== 'number') s.markt.faktoren[id] = 1.0;
         if (typeof s.markt.trends[id] !== 'number') s.markt.trends[id] = 0;
@@ -536,6 +714,24 @@
       s.felder.forEach(function (f) {
         if (typeof f.befall !== 'boolean') f.befall = false;
       });
+      // Welle 2: Aufträge, Bienenstock, Hühnerstall, Auftrags-Statistik
+      if (!Array.isArray(s.auftraege)) s.auftraege = [];
+      s.auftraege = s.auftraege.filter(function (a) {
+        return a && PFLANZEN[a.pflanze] && typeof a.menge === 'number' && typeof a.ablaufAm === 'number' && typeof a.id === 'number';
+      });
+      if (typeof s.naechsteAuftragId !== 'number' || s.naechsteAuftragId < 1) {
+        s.naechsteAuftragId = s.auftraege.reduce(function (m, a) { return Math.max(m, a.id); }, 0) + 1;
+      }
+      ['bienen', 'huehner'].forEach(function (schluessel) {
+        var p = s[schluessel];
+        if (!p || typeof p !== 'object') s[schluessel] = { gekauft: false, menge: 0, fortschrittMs: 0 };
+        else {
+          if (typeof p.gekauft !== 'boolean') p.gekauft = false;
+          if (typeof p.menge !== 'number') p.menge = 0;
+          if (typeof p.fortschrittMs !== 'number') p.fortschrittMs = 0;
+        }
+      });
+      if (typeof s.statistik.auftraegeErfuellt !== 'number') s.statistik.auftraegeErfuellt = 0;
       // Zeitstempel auffrischen, damit importierte Aktions-Enden nicht rückwärts laufen
       var jetzt = Date.now();
       s.zuletztAktualisiert = jetzt;
@@ -578,6 +774,18 @@
     SCHAEDLING_BEHANDLUNG_CENT: SCHAEDLING_BEHANDLUNG_CENT,
     pflanzeDerWoche: pflanzeDerWoche, markttagInfo: markttagInfo, markttagAktiv: markttagAktiv,
     schaedlingBehandeln: schaedlingBehandeln,
+    WAREN: WAREN, WAREN_IDS: WAREN_IDS, ALLE_WAREN_IDS: ALLE_WAREN_IDS,
+    AUFTRAG_ANZAHL: AUFTRAG_ANZAHL, AUFTRAG_BONUS_FAKTOR: AUFTRAG_BONUS_FAKTOR,
+    AUFTRAGGEBER: AUFTRAGGEBER,
+    BIENEN_PREIS_CENT: BIENEN_PREIS_CENT, BIENEN_LEVEL: BIENEN_LEVEL,
+    BIENEN_INTERVALL_MS: BIENEN_INTERVALL_MS, BIENEN_MAX: BIENEN_MAX,
+    HUEHNER_PREIS_CENT: HUEHNER_PREIS_CENT, HUEHNER_LEVEL: HUEHNER_LEVEL,
+    HUEHNER_INTERVALL_MS: HUEHNER_INTERVALL_MS, HUEHNER_MAX: HUEHNER_MAX,
+    wetterNaechstes: wetterNaechstes,
+    auftraegePflegen: auftraegePflegen, auftragBelohnung: auftragBelohnung,
+    auftragLiefern: auftragLiefern, auftragAblehnen: auftragAblehnen,
+    bienenKaufen: bienenKaufen, huehnerKaufen: huehnerKaufen,
+    honigErnten: honigErnten, eierSammeln: eierSammeln,
     neuesSpiel: neuesSpiel, levelFuerXp: levelFuerXp, xpSchritt: xpSchritt, xpSchwelle: xpSchwelle,
     wetterFuerSlot: wetterFuerSlot, wetterJetzt: wetterJetzt,
     siloKapazitaet: siloKapazitaet, siloBestand: siloBestand, siloFrei: siloFrei,

@@ -37,7 +37,8 @@ button { font: inherit; cursor: pointer; }
 }
 .kopf-zeile { display: flex; justify-content: space-between; align-items: center; }
 .titel { font-size: 1.3rem; font-weight: 800; }
-.wetter { font-size: 0.95rem; color: var(--gedaempft); font-weight: 600; }
+.wetter { font-size: 0.95rem; color: var(--gedaempft); font-weight: 600; text-align: right; }
+.wetter-vorschau { display: block; font-size: 0.78rem; font-weight: 500; margin-top: 2px; }
 .kopf-werte { display: flex; gap: 14px; margin-top: 8px; }
 .wert { min-width: 0; }
 .wert-level { flex: 1; }
