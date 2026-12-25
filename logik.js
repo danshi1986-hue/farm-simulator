@@ -92,14 +92,41 @@
   var HUEHNER_PREIS_CENT = 250000, HUEHNER_LEVEL = 5; // Hühnerstall: 2.500 €, ab Level 5, 6 Hühner
   var HUEHNER_INTERVALL_MS = 5 * 60 * 1000, HUEHNER_MAX = 12; // 1 Ei / 5 Min., max. 12 Eier
 
-  // Extra-Waren (keine Pflanzen): Honig & Eier. Sie schwanken am Markt mit,
-  // bekommen aber KEINE Pflanze-der-Woche- und KEINE Markttag-Boni.
+  // Extra-Waren (keine Pflanzen): Honig & Eier aus Welle 2, Mehl, Öl & Äpfel
+  // aus Welle 3. Sie schwanken am Markt mit, bekommen aber KEINE
+  // Pflanze-der-Woche- und KEINE Markttag-Boni.
   var WAREN = {
-    honig: { id: 'honig', name: 'Honig', emoji: '🍯', basisCent: 2500 },
-    eier:  { id: 'eier',  name: 'Eier',  emoji: '🥚', basisCent: 800 }
+    honig:  { id: 'honig',  name: 'Honig',  emoji: '🍯', basisCent: 2500 },
+    eier:   { id: 'eier',   name: 'Eier',   emoji: '🥚', basisCent: 800 },
+    mehl:   { id: 'mehl',   name: 'Mehl',   emoji: '🥣', basisCent: 1200 },
+    oel:    { id: 'oel',    name: 'Öl',     emoji: '🛢️', basisCent: 5500 },
+    aepfel: { id: 'aepfel', name: 'Äpfel',  emoji: '🍎', basisCent: 900 }
   };
-  var WAREN_IDS = ['honig', 'eier'];
+  var WAREN_IDS = ['honig', 'eier', 'mehl', 'oel', 'aepfel'];
   var ALLE_WAREN_IDS = PFLANZEN_IDS.concat(WAREN_IDS);
+
+  /* ---------- Welle 3: Mühle, Ölpresse, Obstbaum, Gewächshaus, Zufalls-Funde ---------- */
+  var VERARBEITUNG = {
+    muehle: { id: 'muehle', name: 'Mühle',    emoji: '🏭', preisCent: 400000, level: 5,
+              von: 'weizen',       vonMenge: 10, zu: 'mehl', zuMenge: 5, dauerMs: 3 * 60 * 1000 },
+    presse: { id: 'presse', name: 'Ölpresse', emoji: '🛢️', preisCent: 600000, level: 6,
+              von: 'sonnenblumen', vonMenge: 10, zu: 'oel',  zuMenge: 4, dauerMs: 5 * 60 * 1000 }
+  };
+  var BAUM_PREIS_CENT = 300000; // Apfelbaum: 3.000 € (Datei nennt kein Level → keine Level-Sperre)
+  var BAUM_WACHSEN_MS = 30 * 60 * 1000; // Baum wächst einmalig 30 Min.
+  var BAUM_REIFEN_MS = 15 * 60 * 1000; // danach reifen alle 15 Min. neue Äpfel
+  var BAUM_ERTRAG = 6; // 6 Äpfel je Satz – mehr hängt nie gleichzeitig am Baum
+  var BAUM_MAX = 2; // maximal 2 Apfelbäume pro Hof
+  var GEWAECHSHAUS_PREIS_CENT = 500000; // 5.000 € pro Feld
+  var GEWAECHSHAUS_FAKTOR = 1.3; // +30 % Wachstum, Wetter (Regen & Dürre) wirkungslos
+  var FUND_CHANCE = 0.05; // 5 % Chance auf einen Zufalls-Fund je Feld-Ernte
+  var FUND_MUENZE_CENT = 5000; // Alte Münze: +50 €
+  var FUND_VERKAUF_BONUS = 0.10; // Glücksklee: nächster Verkauf +10 %
+  var FUNDE = [
+    { id: 'muenze',       name: 'Alte Münze',  text: '+50 € sofort' },
+    { id: 'vogelscheuche', name: 'Vogelscheuche', text: 'Dein nächstes Säen ist gratis' },
+    { id: 'gluecksklee',  name: 'Glücksklee',  text: 'Dein nächster Verkauf bringt +10 %' }
+  ];
 
   var ERFOLGE = [
     { id: 'erste-ernte',   name: 'Erste Ernte',          beschreibung: 'Ernte dein erstes Feld ab.',        pruefe: function (s) { return s.statistik.ernten >= 1; } },
@@ -111,7 +138,12 @@
     { id: 'felder-12',     name: 'Großgrundbesitzer',    beschreibung: 'Besitze alle 12 Felder.',            pruefe: function (s) { return felderAnzahl(s) >= 12; } },
     { id: 'maschine-3',    name: 'Vollausstattung',      beschreibung: 'Eine Maschine auf Stufe 3.',         pruefe: function (s) { return s.maschinen.traktor >= 3 || s.maschinen.saemaschine >= 3 || s.maschinen.maehdrescher >= 3; } },
     { id: 'level-5',       name: 'Profi-Landwirt',       beschreibung: 'Erreiche Level 5.',                  pruefe: function (s) { return levelFuerXp(s.xp).level >= 5; } },
-    { id: 'silo-max',      name: 'Riesensilo',           beschreibung: 'Baue das Silo auf Stufe 4 aus.',     pruefe: function (s) { return s.siloStufe >= 4; } }
+    { id: 'silo-max',      name: 'Riesensilo',           beschreibung: 'Baue das Silo auf Stufe 4 aus.',     pruefe: function (s) { return s.siloStufe >= 4; } },
+    { id: 'auftrag-1',     name: 'Dorfliebling',         beschreibung: 'Erfülle deinen ersten Auftrag.',     pruefe: function (s) { return (s.statistik.auftraegeErfuellt || 0) >= 1; } },
+    { id: 'auftrag-10',    name: 'Stamm-Lieferant',      beschreibung: 'Erfülle 10 Aufträge.',               pruefe: function (s) { return (s.statistik.auftraegeErfuellt || 0) >= 10; } },
+    { id: 'honig-verkauf', name: 'Süßes Geschäft',       beschreibung: 'Verkaufe dein erstes Glas Honig.',   pruefe: function (s) { return (s.statistik.honigVerkauft || 0) >= 1; } },
+    { id: 'muehle-gebaut', name: 'Müller',               beschreibung: 'Baue die Mühle.',                    pruefe: function (s) { return !!(s.verarbeitung && s.verarbeitung.muehle.gekauft); } },
+    { id: 'baum-1',        name: 'Obstbauer',            beschreibung: 'Pflanze deinen ersten Apfelbaum.',   pruefe: function (s) { return s.felder.some(function (f) { return !!f.baum; }); } }
   ];
 
   /* ---------- Level / XP ---------- */
@@ -160,6 +192,8 @@
       id: id, zustand: 'brach', pflanze: null,
       fortschrittMs: 0, gesamtMs: 0,
       geduengt: false, bewaessert: false, nachwuchs: false, befall: false,
+      baum: null, // Welle 3: { gepflanztAm, naechsteAm, reif } – dauerhaftes Apfelbaum-Feld
+      gewaechshaus: false, // Welle 3: Gewächshaus-Upgrade (dauerhaft)
       aktion: null // { typ: 'pfluegen'|'saeen'|'ernten', start, ende, pflanze }
     };
   }
@@ -190,7 +224,12 @@
       naechsteAuftragId: 1,
       bienen: { gekauft: false, menge: 0, fortschrittMs: 0 },
       huehner: { gekauft: false, menge: 0, fortschrittMs: 0 },
-      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0 },
+      verarbeitung: { // Welle 3: Mühle & Ölpresse (laeuftBis = Zeitstempel, 0 = frei)
+        muehle: { gekauft: false, laeuftBis: 0 },
+        presse: { gekauft: false, laeuftBis: 0 }
+      },
+      funde: { naechstesSaenGratis: false, naechsterVerkaufBonus: false }, // Welle 3: aktive Fund-Boni
+      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0, schaetze: 0, honigVerkauft: 0 },
       erstelltAm: jetzt,
       zuletztAktualisiert: jetzt,
       zuletztGespeichert: jetzt
@@ -316,6 +355,15 @@
       s.xp += menge; // XP je Ernte = Ertrag des Felds
       s.statistik.ernten += 1;
       ereignisse.push({ typ: 'geerntet', feldId: f.id, pflanze: pflanzeId, menge: menge });
+      // Zufalls-Fund (Paket 14): 5 % Chance bei JEDER Feld-Ernte – auch bei der
+      // Nachwuchs-Ernte und bei Äpfeln gibt es KEINE Funde (Äpfel laufen nicht
+      // über diese Ernte-Aktion). Fund wirkt sofort und wird gezählt.
+      if (rng() < FUND_CHANCE) {
+        var fund = FUNDE[Math.min(FUNDE.length - 1, Math.floor(rng() * FUNDE.length))];
+        fundAnwenden(s, fund);
+        s.statistik.schaetze = (s.statistik.schaetze || 0) + 1;
+        ereignisse.push({ typ: 'fund', feldId: f.id, fundId: fund.id, name: fund.name, text: fund.text });
+      }
       // Tomaten-Nachwuchs: nach der 1. Ernte wächst eine 2. Ernte (halber Ertrag) nach
       var p = PFLANZEN[pflanzeId];
       if (p && p.nachwuchsMs && !warNachwuchs) {
@@ -367,13 +415,28 @@
     var faktor = dt > 10 * 60 * 1000 ? 1.0 : wetterJetzt(jetzt).faktor;
     s.felder.forEach(function (f) {
       if (f.zustand === 'wachsend' && !f.aktion) {
-        var tempo = faktor * (f.bewaessert ? BEWAESSERUNG_FAKTOR : 1);
+        // Gewächshaus-Felder: konstant +30 % – das Klima im Haus ist immer gleich,
+        // Regen-Boost und Dürre wirken dort NICHT (bewusste Entscheidung, Paket 13).
+        var tempo = (f.gewaechshaus ? GEWAECHSHAUS_FAKTOR : faktor) * (f.bewaessert ? BEWAESSERUNG_FAKTOR : 1);
         f.fortschrittMs += dt * tempo;
         if (f.fortschrittMs >= f.gesamtMs) {
           f.fortschrittMs = f.gesamtMs;
           f.zustand = 'erntereif';
           ereignisse.push({ typ: 'erntereif', feldId: f.id, pflanze: f.pflanze });
         }
+      }
+    });
+
+    // Apfelbäume: nach dem Wachsen (30 Min.) reifen alle 15 Min. 6 Äpfel.
+    // Reine Zeitstempel-Logik – läuft auch offline (8-h-Cap des Aufrufers gilt).
+    // Es hängt immer nur ein Satz (6 Stück): kein Verderben, kein Weiterreifen darüber.
+    s.felder.forEach(function (f) {
+      if (!f.baum) return;
+      var baum = f.baum;
+      if (baum.reif <= 0 && jetzt >= baum.naechsteAm) {
+        baum.reif = BAUM_ERTRAG;
+        while (baum.naechsteAm <= jetzt) baum.naechsteAm += BAUM_REIFEN_MS;
+        ereignisse.push({ typ: 'aepfel-reif', feldId: f.id });
       }
     });
 
@@ -542,6 +605,156 @@
     return { ok: true, menge: menge };
   }
 
+  /* ---------- Welle 3: Zufalls-Funde ---------- */
+
+  function fundeSicher(s) {
+    if (!s.funde || typeof s.funde !== 'object')
+      s.funde = { naechstesSaenGratis: false, naechsterVerkaufBonus: false };
+    if (typeof s.funde.naechstesSaenGratis !== 'boolean') s.funde.naechstesSaenGratis = false;
+    if (typeof s.funde.naechsterVerkaufBonus !== 'boolean') s.funde.naechsterVerkaufBonus = false;
+    return s.funde;
+  }
+
+  // Fund sofort anwenden: Münze = Geld, Vogelscheuche/Glücksklee = aktiver Bonus,
+  // der bei der nächsten passenden Aktion verbraucht wird.
+  function fundAnwenden(s, fund) {
+    var funde = fundeSicher(s);
+    if (fund.id === 'muenze') s.geldCent += FUND_MUENZE_CENT;
+    else if (fund.id === 'vogelscheuche') funde.naechstesSaenGratis = true;
+    else if (fund.id === 'gluecksklee') funde.naechsterVerkaufBonus = true;
+  }
+
+  /* ---------- Welle 3: Mühle & Ölpresse (Verarbeitung) ---------- */
+
+  function verarbeitungSicher(s) {
+    if (!s.verarbeitung || typeof s.verarbeitung !== 'object') s.verarbeitung = {};
+    ['muehle', 'presse'].forEach(function (gid) {
+      var v = s.verarbeitung[gid];
+      if (!v || typeof v !== 'object') s.verarbeitung[gid] = { gekauft: false, laeuftBis: 0 };
+      else {
+        if (typeof v.gekauft !== 'boolean') v.gekauft = false;
+        if (typeof v.laeuftBis !== 'number') v.laeuftBis = 0;
+      }
+    });
+    return s.verarbeitung;
+  }
+
+  function gebaeudeKaufen(s, gebaeudeId) {
+    var g = VERARBEITUNG[gebaeudeId];
+    if (!g) return { ok: false, fehler: 'Unbekanntes Gebäude.' };
+    var v = verarbeitungSicher(s)[gebaeudeId];
+    if (v.gekauft) return { ok: false, fehler: 'Du hast die ' + g.name + ' schon.' };
+    if (levelFuerXp(s.xp).level < g.level) return { ok: false, fehler: 'Die ' + g.name + ' gibt es erst ab Level ' + g.level + '.' };
+    if (s.geldCent < g.preisCent) return { ok: false, fehler: 'Nicht genug Geld für die ' + g.name + ' (' + formatGeld(g.preisCent) + ').' };
+    s.geldCent -= g.preisCent;
+    v.gekauft = true;
+    v.laeuftBis = 0;
+    return { ok: true, preisCent: g.preisCent };
+  }
+
+  // Status eines Gebäudes: 'nicht-gekauft' | 'frei' | 'laeuft' (mit Restzeit) | 'fertig'
+  function verarbeitungStatus(s, gebaeudeId, jetzt) {
+    var g = VERARBEITUNG[gebaeudeId];
+    if (!g) return { zustand: 'unbekannt' };
+    var v = verarbeitungSicher(s)[gebaeudeId];
+    if (!v.gekauft) return { zustand: 'nicht-gekauft' };
+    if (!v.laeuftBis) return { zustand: 'frei' };
+    if (jetzt < v.laeuftBis) return { zustand: 'laeuft', restMs: v.laeuftBis - jetzt, endeAm: v.laeuftBis };
+    return { zustand: 'fertig' };
+  }
+
+  // Verarbeitung starten: verbraucht die Eingangs-Ware sofort. Nur eine
+  // Verarbeitung je Gebäude; das Ergebnis muss absehbar ins Silo passen
+  // (freier Platz nach Abzug der Eingangs-Ware ≥ Ergebnis-Menge).
+  function verarbeitungStarten(s, gebaeudeId, jetzt) {
+    var g = VERARBEITUNG[gebaeudeId];
+    if (!g) return { ok: false, fehler: 'Unbekanntes Gebäude.' };
+    var v = verarbeitungSicher(s)[gebaeudeId];
+    if (!v.gekauft) return { ok: false, fehler: 'Du hast die ' + g.name + ' noch nicht gebaut.' };
+    if (v.laeuftBis && jetzt < v.laeuftBis) return { ok: false, fehler: 'Die ' + g.name + ' arbeitet noch.' };
+    if (v.laeuftBis) return { ok: false, fehler: 'Die Ware in der ' + g.name + ' ist fertig – hol sie erst ab.' };
+    if ((s.lager[g.von] || 0) < g.vonMenge)
+      return { ok: false, fehler: 'Nicht genug ' + PFLANZEN[g.von].name + ' im Silo (du hast ' + (s.lager[g.von] || 0) + ' von ' + g.vonMenge + ').' };
+    if (siloFrei(s) + g.vonMenge < g.zuMenge)
+      return { ok: false, fehler: 'Das Silo ist zu voll – das Ergebnis hätte keinen Platz. Erst verkaufen oder Silo ausbauen.' };
+    s.lager[g.von] -= g.vonMenge;
+    v.laeuftBis = jetzt + g.dauerMs;
+    return { ok: true, endeAm: v.laeuftBis };
+  }
+
+  // Fertige Ware abholen: erst nach Ablauf des Timers, mit Silo-Kapazitätsprüfung.
+  function verarbeitungAbholen(s, gebaeudeId, jetzt) {
+    var g = VERARBEITUNG[gebaeudeId];
+    if (!g) return { ok: false, fehler: 'Unbekanntes Gebäude.' };
+    var v = verarbeitungSicher(s)[gebaeudeId];
+    if (!v.gekauft) return { ok: false, fehler: 'Du hast die ' + g.name + ' noch nicht gebaut.' };
+    if (!v.laeuftBis) return { ok: false, fehler: 'In der ' + g.name + ' läuft gerade nichts.' };
+    if (jetzt < v.laeuftBis) return { ok: false, fehler: 'Noch nicht fertig – die ' + g.name + ' arbeitet noch.' };
+    if (siloFrei(s) < g.zuMenge) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
+    s.lager[g.zu] = (s.lager[g.zu] || 0) + g.zuMenge;
+    v.laeuftBis = 0;
+    return { ok: true, menge: g.zuMenge, ware: g.zu };
+  }
+
+  /* ---------- Welle 3: Obstbaum ---------- */
+
+  function baumAnzahl(s) {
+    return s.felder.filter(function (f) { return !!f.baum; }).length;
+  }
+  function baumGewachsen(f, jetzt) {
+    return !!f.baum && jetzt - f.baum.gepflanztAm >= BAUM_WACHSEN_MS;
+  }
+
+  // Ein eigenes, freies (braches) Feld wird DAUERHAFT zum Apfelbaum-Feld:
+  // kein Pflügen/Säen mehr, keine Rückwandlung, max. 2 Bäume pro Hof.
+  function baumPflanzen(s, feldId, jetzt) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (f.baum) return { ok: false, fehler: 'Hier steht schon ein Apfelbaum.' };
+    if (baumAnzahl(s) >= BAUM_MAX) return { ok: false, fehler: 'Du hast schon ' + BAUM_MAX + ' Apfelbäume (Maximum).' };
+    if (f.aktion) return { ok: false, fehler: 'Hier läuft schon eine Aktion.' };
+    if (f.zustand !== 'brach') return { ok: false, fehler: 'Der Baum kann nur auf einem freien (brachen) Feld gepflanzt werden.' };
+    if (s.geldCent < BAUM_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für den Apfelbaum (3.000 €).' };
+    s.geldCent -= BAUM_PREIS_CENT;
+    f.zustand = 'baum';
+    f.pflanze = null;
+    f.fortschrittMs = 0;
+    f.gesamtMs = 0;
+    f.geduengt = false;
+    f.nachwuchs = false;
+    f.befall = false;
+    f.baum = { gepflanztAm: jetzt, naechsteAm: jetzt + BAUM_WACHSEN_MS + BAUM_REIFEN_MS, reif: 0 };
+    return { ok: true, preisCent: BAUM_PREIS_CENT };
+  }
+
+  // Reife Äpfel vom Baum ins Silo ernten (Kapazitätsprüfung wie überall).
+  function aepfelErnten(s, feldId) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (!f.baum) return { ok: false, fehler: 'Hier steht kein Apfelbaum.' };
+    if (f.baum.reif <= 0) return { ok: false, fehler: 'Noch keine reifen Äpfel am Baum.' };
+    if (siloFrei(s) < f.baum.reif) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
+    var menge = f.baum.reif;
+    s.lager.aepfel = (s.lager.aepfel || 0) + menge;
+    f.baum.reif = 0;
+    return { ok: true, menge: menge };
+  }
+
+  /* ---------- Welle 3: Gewächshaus-Feld ---------- */
+
+  // Dauerhaftes Upgrade pro Feld: +30 % Wachstum, Wetter wirkt nicht mehr.
+  // Nicht für Baum-Felder, nicht umkehrbar.
+  function gewaechshausKaufen(s, feldId) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (f.baum) return { ok: false, fehler: 'Auf einem Apfelbaum-Feld geht kein Gewächshaus.' };
+    if (f.gewaechshaus) return { ok: false, fehler: 'Dieses Feld hat schon ein Gewächshaus.' };
+    if (s.geldCent < GEWAECHSHAUS_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für das Gewächshaus (5.000 €).' };
+    s.geldCent -= GEWAECHSHAUS_PREIS_CENT;
+    f.gewaechshaus = true;
+    return { ok: true, preisCent: GEWAECHSHAUS_PREIS_CENT };
+  }
+
   /* ---------- Spieler-Aktionen (geben {ok} oder {ok:false, fehler} zurück) ---------- */
 
   function pfluegenStarten(s, feldId, jetzt) {
@@ -565,10 +778,14 @@
     if (f.zustand !== 'gepfluegt') return { ok: false, fehler: 'Das Feld muss erst gepflügt sein.' };
     if (levelFuerXp(s.xp).level < p.level) return { ok: false, fehler: p.name + ' gibt es erst ab Level ' + p.level + '.' };
     if (aktiveAktionen(s, 'saeen') >= 1) return { ok: false, fehler: 'Die Sämaschine ist gerade unterwegs.' };
-    if (s.geldCent < p.saatCent) return { ok: false, fehler: 'Nicht genug Geld für das Saatgut.' };
-    s.geldCent -= p.saatCent;
+    // Fund-Bonus „Vogelscheuche": das nächste (manuelle) Säen ist gratis –
+    // der Bonus wird nur bei einem erfolgreichen Start verbraucht.
+    var gratis = fundeSicher(s).naechstesSaenGratis;
+    if (!gratis && s.geldCent < p.saatCent) return { ok: false, fehler: 'Nicht genug Geld für das Saatgut.' };
+    if (gratis) s.funde.naechstesSaenGratis = false;
+    else s.geldCent -= p.saatCent;
     f.aktion = { typ: 'saeen', start: jetzt, ende: jetzt + saeDaten(s).saeenMs, pflanze: pflanzeId };
-    return { ok: true };
+    return { ok: true, gratis: gratis };
   }
 
   function duengen(s, feldId) {
@@ -672,13 +889,21 @@
     if (menge > bestand) return { ok: false, fehler: 'So viel ist nicht im Silo.' };
     var preis = marktPreisCent(s, wareId, jetzt);
     var umsatz = preis * menge;
+    // Fund-Bonus „Glücksklee": der nächste Verkauf bringt +10 % (wird verbraucht).
+    var fundBonusCent = 0;
+    if (fundeSicher(s).naechsterVerkaufBonus) {
+      fundBonusCent = Math.round(umsatz * FUND_VERKAUF_BONUS);
+      umsatz += fundBonusCent;
+      s.funde.naechsterVerkaufBonus = false;
+    }
     s.lager[wareId] -= menge;
     s.geldCent += umsatz;
     s.xp += Math.floor(umsatz / 1000); // XP je Verkauf = Umsatz ÷ 10 (in €)
     s.statistik.verdientGesamtCent += umsatz;
     s.statistik.verkaeufe += 1;
+    if (wareId === 'honig') s.statistik.honigVerkauft = (s.statistik.honigVerkauft || 0) + menge;
     if (umsatz > s.statistik.groessterVerkaufCent) s.statistik.groessterVerkaufCent = umsatz;
-    return { ok: true, umsatzCent: umsatz, preisCent: preis, menge: menge };
+    return { ok: true, umsatzCent: umsatz, preisCent: preis, menge: menge, fundBonusCent: fundBonusCent };
   }
 
   function erfolgePruefen(s) {
@@ -732,6 +957,18 @@
         }
       });
       if (typeof s.statistik.auftraegeErfuellt !== 'number') s.statistik.auftraegeErfuellt = 0;
+      // Welle 3: Verarbeitung, Funde, Baum-/Gewächshaus-Felder, neue Statistik-Werte.
+      // (Lager/Markt für Mehl, Öl & Äpfel füllt die ALLE_WAREN_IDS-Schleife oben schon auf.)
+      verarbeitungSicher(s);
+      fundeSicher(s);
+      s.felder.forEach(function (f) {
+        if (typeof f.baum === 'undefined') f.baum = null;
+        if (f.baum && (typeof f.baum.gepflanztAm !== 'number' || typeof f.baum.naechsteAm !== 'number' || typeof f.baum.reif !== 'number')) f.baum = null;
+        if (f.baum && f.zustand !== 'baum') f.zustand = 'baum';
+        if (typeof f.gewaechshaus !== 'boolean') f.gewaechshaus = false;
+      });
+      if (typeof s.statistik.schaetze !== 'number') s.statistik.schaetze = 0;
+      if (typeof s.statistik.honigVerkauft !== 'number') s.statistik.honigVerkauft = 0;
       // Zeitstempel auffrischen, damit importierte Aktions-Enden nicht rückwärts laufen
       var jetzt = Date.now();
       s.zuletztAktualisiert = jetzt;
@@ -786,6 +1023,17 @@
     auftragLiefern: auftragLiefern, auftragAblehnen: auftragAblehnen,
     bienenKaufen: bienenKaufen, huehnerKaufen: huehnerKaufen,
     honigErnten: honigErnten, eierSammeln: eierSammeln,
+    VERARBEITUNG: VERARBEITUNG,
+    BAUM_PREIS_CENT: BAUM_PREIS_CENT, BAUM_WACHSEN_MS: BAUM_WACHSEN_MS,
+    BAUM_REIFEN_MS: BAUM_REIFEN_MS, BAUM_ERTRAG: BAUM_ERTRAG, BAUM_MAX: BAUM_MAX,
+    GEWAECHSHAUS_PREIS_CENT: GEWAECHSHAUS_PREIS_CENT, GEWAECHSHAUS_FAKTOR: GEWAECHSHAUS_FAKTOR,
+    FUND_CHANCE: FUND_CHANCE, FUNDE: FUNDE, FUND_MUENZE_CENT: FUND_MUENZE_CENT,
+    FUND_VERKAUF_BONUS: FUND_VERKAUF_BONUS,
+    gebaeudeKaufen: gebaeudeKaufen, verarbeitungStatus: verarbeitungStatus,
+    verarbeitungStarten: verarbeitungStarten, verarbeitungAbholen: verarbeitungAbholen,
+    baumAnzahl: baumAnzahl, baumGewachsen: baumGewachsen,
+    baumPflanzen: baumPflanzen, aepfelErnten: aepfelErnten,
+    gewaechshausKaufen: gewaechshausKaufen,
     neuesSpiel: neuesSpiel, levelFuerXp: levelFuerXp, xpSchritt: xpSchritt, xpSchwelle: xpSchwelle,
     wetterFuerSlot: wetterFuerSlot, wetterJetzt: wetterJetzt,
     siloKapazitaet: siloKapazitaet, siloBestand: siloBestand, siloFrei: siloFrei,

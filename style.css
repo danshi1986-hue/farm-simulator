@@ -93,6 +93,7 @@ main { padding: 4px 12px 12px; }
 .feld-gepfluegt { background: #3a2a1a; border-color: var(--braun-dunkel); }
 .feld-wachsend { background: var(--flaeche); border-color: var(--akzent-dunkel); }
 .feld-erntereif { background: #3d3410; border-color: var(--gold); animation: puls 1.6s infinite; }
+.feld-baum { background: #22331a; border-color: #4e7d32; }
 .feld-aktion { background: var(--flaeche-2); border-color: var(--rand); }
 .feld-kaufbar { background: var(--bg); border-style: dashed; border-color: var(--rand); }
 .feld-kaufbar .feld-name { color: var(--akzent); }
@@ -196,8 +197,9 @@ main { padding: 4px 12px 12px; }
 }
 .navi-knopf {
   flex: 1; background: none; border: none; color: var(--gedaempft);
-  padding: 9px 2px 11px; font-size: 0.78rem; font-weight: 600;
+  padding: 9px 1px 11px; font-size: 0.68rem; font-weight: 600;
   display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 62px;
+  white-space: nowrap; overflow: hidden;
 }
 .navi-symbol { font-size: 1.35rem; }
 .navi-knopf.aktiv { color: var(--akzent); }

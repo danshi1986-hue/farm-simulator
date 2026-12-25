@@ -59,9 +59,16 @@
       <h2>Markt &amp; Silo</h2>
       <button class="knopf sekundaer" id="allesVerkaufenKnopf">Alles verkaufen</button>
     </div>
-    <p class="fussnote">Die Preise schwanken alle 2 Minuten zwischen 60 % und 160 % des Basispreises. ▲ = Preis steigt, ▼ = Preis fällt. Bei schlechten Preisen lohnt es sich, die Ernte im Silo zu lagern. Dazu kommen Boni für Pflanzen: Die ⭐ Pflanze der Woche bringt +30 %, am 🏪 Markttag (alle 3 Stunden, 30 Minuten lang) gibt es +25 % auf alle Pflanzen. Für Honig und Eier gelten nur die normalen Marktpreise (keine Boni).</p>
+    <p class="fussnote">Die Preise schwanken alle 2 Minuten zwischen 60 % und 160 % des Basispreises. ▲ = Preis steigt, ▼ = Preis fällt. Bei schlechten Preisen lohnt es sich, die Ernte im Silo zu lagern. Dazu kommen Boni für Pflanzen: Die ⭐ Pflanze der Woche bringt +30 %, am 🏪 Markttag (alle 3 Stunden, 30 Minuten lang) gibt es +25 % auf alle Pflanzen. Für Honig, Eier, Mehl, Öl und Äpfel gelten nur die normalen Marktpreise (keine Boni).</p>
     <div class="hinweis" id="marktInfo"></div>
     <div id="marktListe"></div>
+  </section>
+
+  <!-- VERARBEITUNG -->
+  <section class="ansicht" id="ansicht-verarbeitung">
+    <h2>Verarbeitung</h2>
+    <p class="fussnote">In der Mühle und der Ölpresse veredelst du deine Ernte zu wertvolleren Waren: Aus Weizen wird Mehl, aus Sonnenblumen wird Öl. Jede Verarbeitung läuft als Timer (auch wenn die App zu ist, bis 8 Stunden) – danach holst du die fertige Ware hier ins Silo ab. Pro Gebäude läuft immer nur eine Verarbeitung. Für Mehl, Öl und Äpfel gelten die normalen Marktpreise (keine Wochen-/Markttag-Boni).</p>
+    <div id="verarbeitungListe"></div>
   </section>
 
   <!-- MASCHINEN -->
@@ -82,6 +89,14 @@
     <div class="karte">
       <div class="karte-titel">💧 Bewässerung <span class="abzeichen">pro Feld</span></div>
       <p>Bewässerung kostet <strong>400 € pro Feld</strong> (einmalig) und lässt die Pflanzen dort dauerhaft <strong>25 % schneller</strong> wachsen. Kaufbar im Feld-Menü jedes eigenen Felds.</p>
+    </div>
+    <div class="karte">
+      <div class="karte-titel">🌳 Apfelbaum <span class="abzeichen">pro Feld · dauerhaft</span></div>
+      <p>Für <strong>3.000 €</strong> wird ein freies (braches) Feld <strong>dauerhaft</strong> zum Apfelbaum – zurück geht es nicht, und das Feld kann dann nicht mehr gepflügt oder besät werden. Der Baum wächst <strong>30 Min.</strong>, danach reifen <strong>alle 15 Min. 6 Äpfel</strong> (9 € pro Stück im Markt), die am Baum auf dich warten. Maximal <strong>2 Bäume</strong> pro Hof. Kaufbar im Feld-Menü eines brachen Felds.</p>
+    </div>
+    <div class="karte">
+      <div class="karte-titel">🏠 Gewächshaus <span class="abzeichen">pro Feld · dauerhaft</span></div>
+      <p>Ein Gewächshaus kostet <strong>5.000 € pro Feld</strong> (einmalig, nicht umkehrbar) und lässt dort alles dauerhaft <strong>30 % schneller</strong> wachsen. Das Klima im Haus ist konstant: <strong>Regen und Dürre haben auf diesem Feld keinen Effekt</strong> mehr. Kaufbar im Feld-Menü (nicht auf Apfelbaum-Feldern).</p>
     </div>
   </section>
 
@@ -119,9 +134,14 @@
         <li><strong>📋 Aufträge vom Dorf:</strong> In der Ansicht „Aufträge“ bestellt das Dorf Ware bei dir. Liefere die Menge aus dem Silo vor Ablauf der Zeit und kassiere Warenwert + 50 % Bonus + XP.</li>
         <li><strong>🐝 Bienenstock (ab Level 4, 1.500 €):</strong> Produziert passiv Honig – 1 Glas alle 10 Minuten, bis zu 6 Gläser. In der Upgrades-Ansicht erntest du den Honig ins Silo und verkaufst ihn im Markt (25 € pro Glas).</li>
         <li><strong>🐔 Hühnerstall (ab Level 5, 2.500 €):</strong> 6 Hühner legen 1 Ei alle 5 Minuten, bis zu 12 Eier – ganz ohne Füttern. Eier sammelst du in der Upgrades-Ansicht ins Silo und verkaufst sie im Markt (8 € pro Ei). Honig und Eier wachsen auch weiter, wenn die App zu ist (bis 8 Stunden).</li>
+        <li><strong>🏭 Mühle (ab Level 5, 4.000 €):</strong> In der Ansicht „Verarbeitung“ mahlst du <strong>10 Weizen zu 5 Mehl</strong> (Dauer 3 Min.). Mehl verkauft sich für 12 € pro Stück statt 3 € beim Weizen – Weizen-Überschuss wird so richtig wertvoll.</li>
+        <li><strong>🛢️ Ölpresse (ab Level 6, 6.000 €):</strong> Presst <strong>10 Sonnenblumen zu 4 Öl</strong> (Dauer 5 Min.). Öl bringt 55 € pro Stück im Markt. Pro Gebäude läuft immer nur eine Verarbeitung – fertige Ware holst du in der Verarbeitungs-Ansicht ins Silo ab.</li>
+        <li><strong>🌳 Apfelbaum (3.000 €):</strong> Im Feld-Menü eines brachen Felds pflanzt du einen Apfelbaum – <strong>dauerhaft</strong>, das Feld ist dann kein Acker mehr (max. 2 Bäume). Er wächst 30 Min. und trägt danach alle 15 Min. 6 Äpfel, die am Baum warten, bis du sie per Antippen erntest.</li>
+        <li><strong>🏠 Gewächshaus (5.000 € pro Feld):</strong> Im Feld-Menü baust du ein Gewächshaus: Dort wächst alles dauerhaft <strong>30 % schneller</strong>, und Wetter (Regen/Dürre) hat auf diesem Feld <strong>keinen Effekt</strong> mehr – das Klima im Haus ist konstant. In der 2D-Ansicht erkennst du es am Glasdach.</li>
+        <li><strong>🎁 Zufalls-Funde:</strong> Bei jeder Feld-Ernte hast du eine kleine Chance (5 %) auf einen Fund: eine <strong>alte Münze (+50 €)</strong>, eine <strong>Vogelscheuche</strong> (dein nächstes Säen ist gratis) oder ein <strong>Glücksklee</strong> (dein nächster Verkauf bringt +10 %). Gefundene Schätze zählt die Statistik mit.</li>
       </ol>
     </div>
-    <p class="fussnote">Chantis Farm · Version 4 · Alle Daten bleiben lokal auf diesem Gerät.</p>
+    <p class="fussnote">Chantis Farm · Version 5 · Alle Daten bleiben lokal auf diesem Gerät.</p>
   </section>
 </main>
 
@@ -140,6 +160,7 @@
   <button class="navi-knopf aktiv" data-ansicht="felder"><span class="navi-symbol">🌱</span>Felder</button>
   <button class="navi-knopf" data-ansicht="auftraege"><span class="navi-symbol">📋</span>Aufträge</button>
   <button class="navi-knopf" data-ansicht="markt"><span class="navi-symbol">🏪</span>Markt</button>
+  <button class="navi-knopf" data-ansicht="verarbeitung"><span class="navi-symbol">🏭</span>Verarbeitung</button>
   <button class="navi-knopf" data-ansicht="maschinen"><span class="navi-symbol">🚜</span>Maschinen</button>
   <button class="navi-knopf" data-ansicht="upgrades"><span class="navi-symbol">⬆️</span>Upgrades</button>
   <button class="navi-knopf" data-ansicht="statistik"><span class="navi-symbol">📊</span>Statistik</button>

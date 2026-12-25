@@ -93,8 +93,11 @@ function kopfAktualisieren() {
 /* ---------- Felder-Ansicht ---------- */
 
 function feldSignatur() {
+  var jetzt = Date.now();
   return zustand.felder.map(function (f) {
-    return [f.zustand, f.pflanze || '', f.aktion ? f.aktion.typ : '', f.geduengt ? 1 : 0, f.bewaessert ? 1 : 0, f.nachwuchs ? 1 : 0, f.befall ? 1 : 0].join(',');
+    var baumTeil = '';
+    if (f.baum) baumTeil = 'B' + f.baum.reif + (L.baumGewachsen(f, jetzt) ? 'g' : 'w');
+    return [f.zustand, f.pflanze || '', f.aktion ? f.aktion.typ : '', f.geduengt ? 1 : 0, f.bewaessert ? 1 : 0, f.nachwuchs ? 1 : 0, f.befall ? 1 : 0, f.gewaechshaus ? 1 : 0, baumTeil].join(',');
   }).join('|') + '#' + zustand.felderBesitz +
   // Wetter-Slot in die Signatur: bei Wetterwechsel Karten neu zeichnen (Regen-Boost-Hinweis)
   '@' + Math.floor(Date.now() / L.WETTER_SLOT_MS);
@@ -111,6 +114,27 @@ function feldKarteHtml(f) {
   }
   var leinwand = '<canvas class="feld-leinwand" data-leinwand="' + f.id + '" width="264" height="176"></canvas>';
   var klasse = 'feld', name = 'Feld ' + f.id, status = '', balken = '';
+  if (f.baum) {
+    klasse += ' feld-baum';
+    name = '🌳 Apfelbaum';
+    var gewachsenAb = f.baum.gepflanztAm + L.BAUM_WACHSEN_MS;
+    if (jetzt < gewachsenAb) {
+      var baumProzent = Math.min(100, Math.floor((jetzt - f.baum.gepflanztAm) / L.BAUM_WACHSEN_MS * 100));
+      status = 'Baum wächst · ' + baumProzent + ' % · noch <span data-zeit="' + f.id + '">' + sekundenText(gewachsenAb - jetzt) + '</span>';
+      balken = '<div class="fortschritt"><div data-balken="' + f.id + '" style="width:' + baumProzent + '%"></div></div>';
+    } else if (f.baum.reif > 0) {
+      status = '🍎 <strong>' + f.baum.reif + ' Äpfel reif!</strong> Antippen zum Ernten';
+    } else {
+      var reifRest = Math.max(0, f.baum.naechsteAm - jetzt);
+      var reifProzent = Math.min(100, Math.floor((1 - reifRest / L.BAUM_REIFEN_MS) * 100));
+      status = 'Äpfel reifen · nächste in <span data-zeit="' + f.id + '">' + sekundenText(reifRest) + '</span>';
+      balken = '<div class="fortschritt"><div data-balken="' + f.id + '" style="width:' + reifProzent + '%"></div></div>';
+    }
+    return '<button class="' + klasse + '" data-feld="' + f.id + '">' +
+      leinwand +
+      '<div class="feld-name">' + esc(name) + '</div>' +
+      '<div class="feld-status">' + status + '</div>' + balken + '</button>';
+  }
   if (f.aktion) {
     klasse += ' feld-aktion';
     var aktionName = { pfluegen: 'Pflügen', saeen: 'Säen', ernten: 'Ernten' }[f.aktion.typ];
@@ -130,11 +154,15 @@ function feldKarteHtml(f) {
     var prozent = Math.floor(f.fortschrittMs / f.gesamtMs * 100);
     var rest = f.gesamtMs - f.fortschrittMs;
     status = prozent + ' % · noch <span data-zeit="' + f.id + '">' + sekundenText(rest) + '</span>' +
-      (f.geduengt ? '<br>🧪 gedüngt' : '') + (f.bewaessert ? ' · 💧' : '') +
+      (f.geduengt ? '<br>🧪 gedüngt' : '') + (f.bewaessert ? ' · 💧' : '') + (f.gewaechshaus ? ' · 🏠 Gewächshaus' : '') +
       (f.befall ? '<br>🐛 Blattläuse! Ertrag −30 %' : '');
-    var wetterId = L.wetterJetzt(jetzt).id;
-    if (wetterId === 'regen') status += '<br>🌧️ Regen-Boost: +20 % Wachstum';
-    else if (wetterId === 'duerre') status += '<br>🌡️ Dürre: −20 % Wachstum';
+    if (f.gewaechshaus) {
+      status += '<br>🏠 Gewächshaus: +30 % Wachstum, Wetter egal';
+    } else {
+      var wetterId = L.wetterJetzt(jetzt).id;
+      if (wetterId === 'regen') status += '<br>🌧️ Regen-Boost: +20 % Wachstum';
+      else if (wetterId === 'duerre') status += '<br>🌡️ Dürre: −20 % Wachstum';
+    }
     balken = '<div class="fortschritt"><div data-balken="' + f.id + '" style="width:' + prozent + '%"></div></div>';
   } else if (f.zustand === 'erntereif') {
     klasse += ' feld-erntereif';
@@ -172,6 +200,17 @@ function felderFortschrittAktualisieren() {
       if (balken) balken.style.width = Math.floor(f.fortschrittMs / f.gesamtMs * 100) + '%';
       if (zeit) zeit.textContent = sekundenText(f.gesamtMs - f.fortschrittMs);
       feldLeinwandZeichnen(f); // Wachstumsstufe auf der 2D-Parzelle nachziehen
+    } else if (f.baum) {
+      var gewachsenAb2 = f.baum.gepflanztAm + L.BAUM_WACHSEN_MS;
+      if (jetzt < gewachsenAb2) {
+        if (balken) balken.style.width = Math.min(100, Math.floor((jetzt - f.baum.gepflanztAm) / L.BAUM_WACHSEN_MS * 100)) + '%';
+        if (zeit) zeit.textContent = sekundenText(gewachsenAb2 - jetzt);
+      } else if (f.baum.reif <= 0) {
+        var reifRest2 = Math.max(0, f.baum.naechsteAm - jetzt);
+        if (balken) balken.style.width = Math.min(100, Math.floor((1 - reifRest2 / L.BAUM_REIFEN_MS) * 100)) + '%';
+        if (zeit) zeit.textContent = sekundenText(reifRest2);
+      }
+      feldLeinwandZeichnen(f); // Baum-Krone wächst auf der 2D-Parzelle mit
     }
   });
   // Blatt-Fortschritt mitziehen
@@ -184,6 +223,8 @@ function felderFortschrittAktualisieren() {
         if (g > 0) b.style.width = Math.min(100, (Date.now() - f2.aktion.start) / g * 100) + '%';
       } else if (f2.zustand === 'wachsend') {
         b.style.width = Math.floor(f2.fortschrittMs / f2.gesamtMs * 100) + '%';
+      } else if (f2.baum && Date.now() < f2.baum.gepflanztAm + L.BAUM_WACHSEN_MS) {
+        b.style.width = Math.min(100, Math.floor((Date.now() - f2.baum.gepflanztAm) / L.BAUM_WACHSEN_MS * 100)) + '%';
       }
     }
   }
@@ -499,10 +540,91 @@ function befallZeichnen(ctx, b, h, f) {
   ctx.beginPath(); ctx.moveTo(kx - 7, ky); ctx.lineTo(kx + 7, ky); ctx.stroke();
 }
 
+/* --- Apfelbaum (Welle 3): Wiese, Stamm, Krone – wächst mit dem Fortschritt --- */
+
+function baumZeichnen(ctx, b, h, f, jetzt) {
+  // Wiese als Untergrund
+  ctx.fillStyle = '#5d7d38';
+  ctx.fillRect(0, 0, b, h);
+  var rng = feldZufall(f.id * 41 + 7);
+  var i, x, y;
+  for (i = 0; i < 60; i++) { // Gras-Tupfer
+    x = rng() * b; y = rng() * h;
+    ctx.fillStyle = rng() > 0.5 ? 'rgba(0,0,0,0.10)' : 'rgba(220,255,170,0.08)';
+    ctx.beginPath(); ctx.arc(x, y, 2 + rng() * 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+  var fortschritt = Math.min(1, Math.max(0, (jetzt - f.baum.gepflanztAm) / L.BAUM_WACHSEN_MS));
+  var cx = b / 2, bodenY = h * 0.88;
+  var kronenR = 13 + 30 * fortschritt; // Krone wächst von klein auf volle Größe
+  var stammH = kronenR * 0.95 + 8;
+  // Schatten
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.beginPath(); ctx.ellipse(cx + 6, bodenY + 3, kronenR * 0.85, 6, 0, 0, Math.PI * 2); ctx.fill();
+  // Stamm
+  ctx.fillStyle = '#6d4c33';
+  ctx.fillRect(cx - 4.5, bodenY - stammH, 9, stammH);
+  ctx.fillStyle = '#7d5a3c';
+  ctx.fillRect(cx - 4.5, bodenY - stammH, 3.5, stammH);
+  // Krone: drei überlappende Kreise
+  var kronenY = bodenY - stammH - kronenR * 0.35;
+  ctx.fillStyle = '#4e7d32';
+  ctx.beginPath(); ctx.arc(cx, kronenY, kronenR, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx - kronenR * 0.62, kronenY + kronenR * 0.28, kronenR * 0.68, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + kronenR * 0.62, kronenY + kronenR * 0.28, kronenR * 0.68, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5d9242'; // helleres Herz
+  ctx.beginPath(); ctx.arc(cx - kronenR * 0.18, kronenY - kronenR * 0.22, kronenR * 0.55, 0, Math.PI * 2); ctx.fill();
+  // Rote Äpfel, sobald ein Satz reif hängt (feste Positionen in der Krone)
+  if (f.baum.reif > 0) {
+    var apfelPos = [[-0.45, -0.25], [0.35, -0.45], [0.05, 0.05], [-0.15, -0.65], [0.55, 0.15], [-0.6, 0.3]];
+    ctx.fillStyle = '#d23c2a';
+    for (i = 0; i < apfelPos.length; i++) {
+      ctx.beginPath();
+      ctx.arc(cx + apfelPos[i][0] * kronenR, kronenY + apfelPos[i][1] * kronenR, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'; // Glanzpunkte
+    for (i = 0; i < apfelPos.length; i++) {
+      ctx.beginPath();
+      ctx.arc(cx + apfelPos[i][0] * kronenR - 1.4, kronenY + apfelPos[i][1] * kronenR - 1.4, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+/* --- Gewächshaus (Welle 3): halbtransparentes Glasdach mit Rahmen --- */
+
+function gewaechshausZeichnen(ctx, b, h) {
+  ctx.fillStyle = 'rgba(179,229,252,0.20)'; // Glas-Tönung über dem Feld
+  ctx.fillRect(0, 0, b, h);
+  ctx.strokeStyle = 'rgba(230,247,255,0.60)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(5, 5, b - 10, h - 10); // Außenrahmen
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); // Längs-Streben
+  ctx.moveTo(b / 3, 5); ctx.lineTo(b / 3, h - 5);
+  ctx.moveTo(2 * b / 3, 5); ctx.lineTo(2 * b / 3, h - 5);
+  ctx.moveTo(5, h / 2); ctx.lineTo(b - 5, h / 2); // Quer-Strebe
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(230,247,255,0.35)'; // Dach-Diagonalen (First)
+  ctx.beginPath();
+  ctx.moveTo(5, 5); ctx.lineTo(b / 2, h * 0.30);
+  ctx.lineTo(b - 5, 5);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.20)'; // Lichtreflex oben links
+  ctx.beginPath(); ctx.ellipse(b * 0.26, h * 0.22, b * 0.16, h * 0.07, -0.5, 0, Math.PI * 2); ctx.fill();
+}
+
 /* --- Haupt-Zeichenfunktion je Feld --- */
 
 function zeichneFeld2D(ctx, b, h, f, jetzt) {
   ctx.clearRect(0, 0, b, h);
+  if (f.baum) {
+    baumZeichnen(ctx, b, h, f, jetzt);
+    ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, b - 2, h - 2);
+    return;
+  }
   if (f.aktion) {
     var anteil = aktionsAnteil(f, jetzt);
     var lh = h / BAHNEN;
@@ -550,6 +672,7 @@ function zeichneFeld2D(ctx, b, h, f, jetzt) {
     pflanzenFeld(ctx, b, h, f, 3, true);
     if (f.befall) befallZeichnen(ctx, b, h, f);
   }
+  if (f.gewaechshaus) gewaechshausZeichnen(ctx, b, h); // Glasdach über allem
   // dezenter Innenrahmen
   ctx.strokeStyle = 'rgba(0,0,0,0.30)';
   ctx.lineWidth = 2;
@@ -617,6 +740,33 @@ function blattRendern() {
   var html = '';
   var aktionLaeuft = !!f.aktion;
 
+  if (f.baum) {
+    // Apfelbaum-Feld: dauerhaft – kein Pflügen/Säen, keine Maschinen-Aktionen.
+    document.getElementById('blattTitel').textContent = 'Feld ' + f.id + ' · 🌳 Apfelbaum';
+    var gewachsenAbB = f.baum.gepflanztAm + L.BAUM_WACHSEN_MS;
+    html += '<p>🌳 Auf diesem Feld steht ein <strong>Apfelbaum</strong> – <strong>dauerhaft</strong>. Er kann nicht entfernt oder zurückgewandelt werden, und das Feld kann nicht mehr gepflügt oder besät werden.</p>';
+    if (jetzt < gewachsenAbB) {
+      var baumProz = Math.min(100, Math.floor((jetzt - f.baum.gepflanztAm) / L.BAUM_WACHSEN_MS * 100));
+      html += '<p style="margin-top:10px">Der Baum wächst noch: ' + baumProz + ' %</p>' +
+        '<div class="fortschritt" style="margin:12px 0"><div data-balken style="width:' + baumProz + '%"></div></div>' +
+        '<p class="fussnote">Ausgewachsen in ' + sekundenText(gewachsenAbB - jetzt) + ' – danach reifen alle 15 Min. 6 Äpfel.</p>';
+    } else if (f.baum.reif > 0) {
+      var freiB = L.siloFrei(zustand);
+      html += '<p style="margin-top:10px">🍎 <strong>' + f.baum.reif + ' Äpfel sind reif!</strong></p>' +
+        '<p class="fussnote">Freier Platz im Silo: ' + freiB + ' Stück · Äpfel verkaufen sich im Markt für ' + L.formatGeld(L.WAREN.aepfel.basisCent) + ' pro Stück (Basispreis).</p>';
+      if (freiB < f.baum.reif) {
+        html += '<p style="color:var(--rot)">⚠️ Das Silo ist zu voll für die Äpfel. Verkaufe erst Ware oder baue das Silo aus.</p>';
+      } else {
+        html += '<button class="knopf gross" data-aktion="aepfel-ernten">🍎 Äpfel ernten (' + f.baum.reif + ' Stück ins Silo)</button>';
+      }
+    } else {
+      var reifRestB = Math.max(0, f.baum.naechsteAm - jetzt);
+      html += '<p style="margin-top:10px">Der Baum ist ausgewachsen. Die nächsten Äpfel sind in ' + sekundenText(reifRestB) + ' reif (immer 6 Stück, sie warten am Baum auf dich – kein Verderben).</p>';
+    }
+    document.getElementById('blattInhalt').innerHTML = html;
+    return;
+  }
+
   if (aktionLaeuft) {
     var aktionName = { pfluegen: 'Der Traktor pflügt …', saeen: 'Die Sämaschine sät …', ernten: 'Der Mähdrescher erntet …' }[f.aktion.typ];
     var gesamt = f.aktion.ende - f.aktion.start;
@@ -628,7 +778,11 @@ function blattRendern() {
     html += '<p>Dieses Feld ist brach. Pflüge es, damit du säen kannst.</p>' +
       '<button class="knopf gross" data-aktion="pfluegen">🚜 Pflügen (' + sekundenText(L.MASCHINEN.traktor.stufen[zustand.maschinen.traktor - 1].pfluegenMs) + ')</button>';
   } else if (f.zustand === 'gepfluegt') {
-    html += '<p>Das Feld ist gepflügt. Wähle eine Pflanze zum Säen:</p><div class="pflanzen-liste" style="margin-top:10px">';
+    html += '<p>Das Feld ist gepflügt. Wähle eine Pflanze zum Säen:</p>';
+    if (zustand.funde && zustand.funde.naechstesSaenGratis) {
+      html += '<p style="margin-top:8px">✨ <strong>Vogelscheuche aktiv:</strong> Dein nächstes Säen ist <strong>gratis</strong> (Fund-Bonus)!</p>';
+    }
+    html += '<div class="pflanzen-liste" style="margin-top:10px">';
     var lvl = L.levelFuerXp(zustand.xp).level;
     var wochenPflanze = L.pflanzeDerWoche(jetzt);
     L.PFLANZEN_IDS.forEach(function (pid) {
@@ -650,12 +804,16 @@ function blattRendern() {
     html += '<p>' + pw.emoji + ' <strong>' + pw.name + '</strong>' + (f.nachwuchs ? ' (Nachwuchs – 2. Ernte)' : '') + ' wächst: ' + prozent + ' %</p>' +
       '<div class="fortschritt" style="margin:12px 0"><div data-balken style="width:' + prozent + '%"></div></div>' +
       '<p class="fussnote">Noch etwa ' + sekundenText(f.gesamtMs - f.fortschrittMs) + ' · Erwarteter Ertrag: ' + L.erwarteterErtrag(zustand, f) + ' Stück' + (f.geduengt ? ' (inkl. Dünger +50 %)' : '') + (f.befall ? ' (inkl. Blattläuse −30 %)' : '') + '</p>';
-    var wAkt = L.wetterJetzt(jetzt);
-    var wNae = L.wetterNaechstes(jetzt);
-    var wUhr = new Date(wNae.abMs).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-    html += '<p class="fussnote">' + wAkt.emoji + ' Wetter jetzt: <strong>' + wAkt.name + '</strong>' +
-      (wAkt.id === 'regen' ? ' – Regen-Boost: dieses Feld wächst gerade <strong>+20 % schneller</strong>.' : wAkt.id === 'duerre' ? ' – Dürre: dieses Feld wächst gerade <strong>−20 % langsamer</strong>.' : ' – normales Wachstum.') +
-      '<br>Als Nächstes: ' + wNae.wetter.emoji + ' ' + wNae.wetter.name + ' ab ' + wUhr + ' Uhr.</p>';
+    if (f.gewaechshaus) {
+      html += '<p class="fussnote">🏠 <strong>Gewächshaus:</strong> Dieses Feld wächst immer <strong>+30 % schneller</strong> – Regen und Dürre haben hier keinen Effekt, das Klima im Haus ist konstant.</p>';
+    } else {
+      var wAkt = L.wetterJetzt(jetzt);
+      var wNae = L.wetterNaechstes(jetzt);
+      var wUhr = new Date(wNae.abMs).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      html += '<p class="fussnote">' + wAkt.emoji + ' Wetter jetzt: <strong>' + wAkt.name + '</strong>' +
+        (wAkt.id === 'regen' ? ' – Regen-Boost: dieses Feld wächst gerade <strong>+20 % schneller</strong>.' : wAkt.id === 'duerre' ? ' – Dürre: dieses Feld wächst gerade <strong>−20 % langsamer</strong>.' : ' – normales Wachstum.') +
+        '<br>Als Nächstes: ' + wNae.wetter.emoji + ' ' + wNae.wetter.name + ' ab ' + wUhr + ' Uhr.</p>';
+    }
     if (f.befall) {
       html += '<p style="color:var(--rot)">🐛 <strong>Blattlaus-Befall!</strong> Ohne Behandlung gibt es 30 % weniger Ertrag.</p>' +
         '<button class="knopf gross" data-aktion="behandeln">🐛 Blattläuse behandeln – ' + L.formatGeld(L.SCHAEDLING_BEHANDLUNG_CENT) + ' (wieder voller Ertrag)</button>';
@@ -688,6 +846,20 @@ function blattRendern() {
     html += '<button class="knopf sekundaer gross" data-aktion="bewaesserung">💧 Bewässerung kaufen – ' + L.formatGeld(L.BEWAESSERUNG_KOSTEN_CENT) + ' (+25 % Wachstumstempo, dauerhaft)</button>';
   } else {
     html += '<p class="fussnote">💧 Bewässerung vorhanden (+25 % Wachstumstempo).</p>';
+  }
+  // Gewächshaus (Welle 3, pro Feld, dauerhaft, nicht umkehrbar)
+  if (!f.gewaechshaus) {
+    html += '<button class="knopf sekundaer gross" data-aktion="gewaechshaus">🏠 Gewächshaus bauen – ' + L.formatGeld(L.GEWAECHSHAUS_PREIS_CENT) + ' (+30 % Wachstum, Wetter egal, dauerhaft)</button>';
+  } else {
+    html += '<p class="fussnote">🏠 Gewächshaus vorhanden (+30 % Wachstum, Wetter hat keinen Effekt).</p>';
+  }
+  // Apfelbaum (Welle 3): nur auf freiem Feld ohne laufende Aktion, max. 2 Bäume
+  if (f.zustand === 'brach' && !aktionLaeuft) {
+    if (L.baumAnzahl(zustand) < L.BAUM_MAX) {
+      html += '<button class="knopf sekundaer gross" data-aktion="baum">🌳 Apfelbaum pflanzen – ' + L.formatGeld(L.BAUM_PREIS_CENT) + ' (dauerhaft: alle 15 Min. 6 Äpfel à ' + L.formatGeld(L.WAREN.aepfel.basisCent) + ')</button>';
+    } else {
+      html += '<p class="fussnote">🌳 Du hast schon ' + L.BAUM_MAX + ' Apfelbäume (Maximum erreicht).</p>';
+    }
   }
   document.getElementById('blattInhalt').innerHTML = html;
 }
@@ -735,10 +907,11 @@ function marktRendern() {
     var bestandW = zustand.lager[wid] || 0;
     var preisW = L.marktPreisCent(zustand, wid, jetzt);
     var faktorW = zustand.markt.faktoren[wid];
+    var herkunft = { honig: 'Tier-Produkt', eier: 'Tier-Produkt', mehl: 'aus der Mühle', oel: 'aus der Ölpresse', aepfel: 'vom Obstbaum' }[wid] || 'Extra-Ware';
     html += '<div class="karte"><div class="waren-zeile">' +
       '<span class="waren-emoji">' + w.emoji + '</span>' +
       '<span class="waren-info"><span class="waren-name">' + w.name + '</span><br>' +
-      '<span class="waren-details">Im Silo: <span data-bestand="' + wid + '">' + bestandW + '</span> Stück · Basispreis ' + L.formatGeld(w.basisCent) + ' · Tier-Produkt (keine Wochen-/Markttag-Boni)</span></span>' +
+      '<span class="waren-details">Im Silo: <span data-bestand="' + wid + '">' + bestandW + '</span> Stück · Basispreis ' + L.formatGeld(w.basisCent) + ' · ' + herkunft + ' (keine Wochen-/Markttag-Boni)</span></span>' +
       '<span class="' + preisKlasse(faktorW) + '"><span data-preis="' + wid + '">' + L.formatGeld(preisW) + '</span> <span class="trend">' + trendSymbol(zustand.markt.trends[wid]) + '</span></span></div>' +
       '<div class="verkauf-reihe">' +
       '<input class="menge-eingabe" type="number" min="1" inputmode="numeric" placeholder="Menge" id="menge-' + wid + '">' +
@@ -810,6 +983,85 @@ function auftraegeAktualisieren() {
     if (zeit) zeit.textContent = sekundenText(Math.max(0, a.ablaufAm - jetzt));
     var bestandEl = document.querySelector('[data-auftrag-bestand="' + a.id + '"]');
     if (bestandEl) bestandEl.textContent = zustand.lager[a.pflanze] || 0;
+  });
+}
+
+/* ---------- Verarbeitungs-Ansicht (Welle 3: Mühle & Ölpresse) ---------- */
+
+var letzteVerarbeitungSignatur = '';
+
+function verarbeitungSignatur() {
+  var jetzt = Date.now();
+  return ['muehle', 'presse'].map(function (gid) {
+    var g = L.VERARBEITUNG[gid];
+    var st = L.verarbeitungStatus(zustand, gid, jetzt).zustand;
+    return [gid, st, zustand.lager[g.von] || 0, zustand.lager[g.zu] || 0,
+      (zustand.lager[g.von] || 0) >= g.vonMenge ? 1 : 0,
+      L.siloFrei(zustand) >= g.zuMenge ? 1 : 0,
+      L.levelFuerXp(zustand.xp).level >= g.level ? 1 : 0,
+      zustand.geldCent >= g.preisCent ? 1 : 0].join(':');
+  }).join('|');
+}
+
+function verarbeitungKarteHtml(gid) {
+  var g = L.VERARBEITUNG[gid];
+  var v = zustand.verarbeitung[gid];
+  var jetzt = Date.now();
+  var vonWare = L.PFLANZEN[g.von];
+  var zuWare = L.WAREN[g.zu];
+  var rezept = g.vonMenge + ' × ' + vonWare.emoji + ' ' + vonWare.name + ' → ' + g.zuMenge + ' × ' + zuWare.emoji + ' ' + zuWare.name +
+    ' · Dauer ' + L.formatDauer(g.dauerMs) + ' · ' + zuWare.name + ' verkauft sich für ' + L.formatGeld(zuWare.basisCent) + '/Stück (Basispreis)';
+  var html = '<div class="karte"><div class="karte-titel">' + g.emoji + ' ' + g.name;
+  if (!v.gekauft) {
+    var lvl = L.levelFuerXp(zustand.xp).level;
+    html += ' <span class="abzeichen">ab Level ' + g.level + '</span></div>' +
+      '<p>Veredle deine Ernte: <strong>' + rezept + '</strong>. Die Verarbeitung läuft als Timer – auch wenn die App zu ist (bis 8 Stunden). Fertige Ware holst du hier ins Silo ab.</p>' +
+      '<button class="knopf gross" data-gebaeude-kaufen="' + gid + '"' + (lvl < g.level || zustand.geldCent < g.preisCent ? ' disabled' : '') + '>' +
+      g.name + ' bauen – ' + L.formatGeld(g.preisCent) + (lvl < g.level ? ' (ab Level ' + g.level + ')' : '') + '</button></div>';
+    return html;
+  }
+  html += ' <span class="abzeichen gruen">gehört dir</span></div><p>' + rezept + '</p>';
+  var st = L.verarbeitungStatus(zustand, gid, jetzt);
+  if (st.zustand === 'frei') {
+    var bestandVon = zustand.lager[g.von] || 0;
+    html += '<p style="margin-top:8px">Im Silo: <strong>' + bestandVon + ' × ' + vonWare.name + '</strong> · ' + (zustand.lager[g.zu] || 0) + ' × ' + zuWare.name + '</p>' +
+      '<button class="knopf gross" data-verarbeitung-starten="' + gid + '"' + (bestandVon < g.vonMenge ? ' disabled' : '') + '>' +
+      'Verarbeitung starten (' + g.vonMenge + ' × ' + vonWare.name + ' → ' + g.zuMenge + ' × ' + zuWare.name + ')</button>' +
+      (bestandVon < g.vonMenge ? '<p class="fussnote" style="margin-top:6px">Du brauchst erst ' + g.vonMenge + ' × ' + vonWare.name + ' im Silo.</p>' : '');
+  } else if (st.zustand === 'laeuft') {
+    var gesamtDauer = g.dauerMs;
+    var gelaufen = gesamtDauer - st.restMs;
+    var prozent = Math.min(100, Math.floor(gelaufen / gesamtDauer * 100));
+    html += '<p style="margin-top:8px">⚙️ Die ' + g.name + ' arbeitet … fertig in <span data-v-zeit="' + gid + '">' + sekundenText(st.restMs) + '</span></p>' +
+      '<div class="fortschritt"><div data-v-balken="' + gid + '" style="width:' + prozent + '%"></div></div>' +
+      '<p class="fussnote" style="margin-top:6px">Nur eine Verarbeitung pro Gebäude – danach hier abholen.</p>';
+  } else if (st.zustand === 'fertig') {
+    var frei = L.siloFrei(zustand);
+    html += '<p style="margin-top:8px">✅ <strong>Fertig!</strong> ' + g.zuMenge + ' × ' + zuWare.emoji + ' ' + zuWare.name + ' warten auf die Abholung.</p>' +
+      '<button class="knopf gross" data-verarbeitung-abholen="' + gid + '"' + (frei < g.zuMenge ? ' disabled' : '') + '>' +
+      zuWare.name + ' ins Silo abholen (' + g.zuMenge + ' Stück)</button>' +
+      (frei < g.zuMenge ? '<p style="color:var(--rot); margin-top:6px">⚠️ Das Silo ist zu voll dafür. Verkaufe erst Ware oder baue das Silo aus.</p>' : '');
+  }
+  html += '</div>';
+  return html;
+}
+
+function verarbeitungRendern() {
+  document.getElementById('verarbeitungListe').innerHTML =
+    verarbeitungKarteHtml('muehle') + verarbeitungKarteHtml('presse');
+  letzteVerarbeitungSignatur = verarbeitungSignatur();
+}
+
+// Nur Countdowns + Fortschrittsbalken nachziehen (kein Neuaufbau → keine verlorenen Taps)
+function verarbeitungAktualisieren() {
+  var jetzt = Date.now();
+  ['muehle', 'presse'].forEach(function (gid) {
+    var st = L.verarbeitungStatus(zustand, gid, jetzt);
+    if (st.zustand !== 'laeuft') return;
+    var zeit = document.querySelector('[data-v-zeit="' + gid + '"]');
+    if (zeit) zeit.textContent = sekundenText(st.restMs);
+    var balken = document.querySelector('[data-v-balken="' + gid + '"]');
+    if (balken) balken.style.width = Math.min(100, Math.floor((L.VERARBEITUNG[gid].dauerMs - st.restMs) / L.VERARBEITUNG[gid].dauerMs * 100)) + '%';
   });
 }
 
@@ -941,6 +1193,8 @@ function statistikRendern() {
     ['Felder', zustand.felderBesitz + ' von 12'],
     ['Ernten gesamt', st.ernten],
     ['Erfüllte Aufträge', st.auftraegeErfuellt || 0],
+    ['Gefundene Schätze', st.schaetze || 0],
+    ['Honig verkauft', (st.honigVerkauft || 0) + ' Gläser'],
     ['Verkäufe gesamt', st.verkaeufe],
     ['Verdient gesamt (Verkäufe)', L.formatGeld(st.verdientGesamtCent)],
     ['Größter Einzelverkauf', L.formatGeld(st.groessterVerkaufCent)],
@@ -968,6 +1222,7 @@ function ansichtZeigen(name) {
   if (name === 'felder') felderRendern();
   if (name === 'auftraege') auftraegeRendern();
   if (name === 'markt') marktRendern();
+  if (name === 'verarbeitung') verarbeitungRendern();
   if (name === 'maschinen') maschinenRendern();
   if (name === 'upgrades') upgradesRendern();
   if (name === 'statistik') statistikRendern();
@@ -979,6 +1234,7 @@ function nachAktion() {
   if (aktiveAnsicht === 'felder') felderRendern();
   if (aktiveAnsicht === 'auftraege') auftraegeRendern();
   if (aktiveAnsicht === 'markt') marktRendern();
+  if (aktiveAnsicht === 'verarbeitung') verarbeitungRendern();
   if (aktiveAnsicht === 'maschinen') maschinenRendern();
   if (aktiveAnsicht === 'upgrades') upgradesRendern();
   if (aktiveAnsicht === 'statistik') statistikRendern();
@@ -1014,7 +1270,8 @@ function verdrahten() {
     var jetzt = Date.now();
     var saat = ev.target.closest('[data-saat]');
     if (saat) {
-      if (ergebnisAnzeigen(L.saeenStarten(zustand, offenesFeld, saat.dataset.saat, jetzt))) toast('Säen gestartet');
+      var rs = L.saeenStarten(zustand, offenesFeld, saat.dataset.saat, jetzt);
+      if (ergebnisAnzeigen(rs)) toast(rs.gratis ? 'Säen gestartet – dank Vogelscheuche gratis! ✨' : 'Säen gestartet');
       nachAktion();
       return;
     }
@@ -1027,8 +1284,12 @@ function verdrahten() {
     if (typ === 'duengen') r = L.duengen(zustand, offenesFeld);
     if (typ === 'behandeln') r = L.schaedlingBehandeln(zustand, offenesFeld);
     if (typ === 'bewaesserung') r = L.bewaesserungKaufen(zustand, offenesFeld);
+    if (typ === 'baum') r = L.baumPflanzen(zustand, offenesFeld, jetzt);
+    if (typ === 'gewaechshaus') r = L.gewaechshausKaufen(zustand, offenesFeld);
+    if (typ === 'aepfel-ernten') r = L.aepfelErnten(zustand, offenesFeld);
     if (r && ergebnisAnzeigen(r)) {
-      toast({ pfluegen: 'Pflügen gestartet', ernten: 'Ernte gestartet', duengen: 'Feld gedüngt (+50 % Ertrag)', behandeln: 'Blattläuse behandelt – wieder voller Ertrag', bewaesserung: 'Bewässerung gebaut' }[typ] || 'Erledigt');
+      if (typ === 'aepfel-ernten') toast('🍎 ' + r.menge + ' Äpfel ins Silo geerntet');
+      else toast({ pfluegen: 'Pflügen gestartet', ernten: 'Ernte gestartet', duengen: 'Feld gedüngt (+50 % Ertrag)', behandeln: 'Blattläuse behandelt – wieder voller Ertrag', bewaesserung: 'Bewässerung gebaut', baum: '🌳 Apfelbaum gepflanzt – er wächst jetzt 30 Min.', gewaechshaus: '🏠 Gewächshaus gebaut (+30 % Wachstum)' }[typ] || 'Erledigt');
     }
     nachAktion();
   });
@@ -1042,7 +1303,7 @@ function verdrahten() {
       var menge = parseInt(eingabe && eingabe.value, 10);
       if (!menge || menge <= 0) { toast('Bitte zuerst eine Menge eingeben.', true); return; }
       var r = L.verkaufen(zustand, pid, menge, Date.now());
-      if (ergebnisAnzeigen(r)) toast('Verkauft für ' + L.formatGeld(r.umsatzCent));
+      if (ergebnisAnzeigen(r)) toast('Verkauft für ' + L.formatGeld(r.umsatzCent) + (r.fundBonusCent ? ' – inkl. Glücksklee-Bonus +10 % 🍀' : ''));
       nachAktion();
     } else if (alles) {
       var pid2 = alles.dataset.verkaufAlles;
@@ -1063,6 +1324,28 @@ function verdrahten() {
     if (etwas) toast('Alles verkauft für ' + L.formatGeld(gesamt));
     else toast('Das Silo ist leer.', true);
     nachAktion();
+  });
+
+  document.getElementById('verarbeitungListe').addEventListener('click', function (ev) {
+    var kaufen = ev.target.closest('[data-gebaeude-kaufen]');
+    var starten = ev.target.closest('[data-verarbeitung-starten]');
+    var abholen = ev.target.closest('[data-verarbeitung-abholen]');
+    if (kaufen) {
+      var gidK = kaufen.dataset.gebaeudeKaufen;
+      var rk = L.gebaeudeKaufen(zustand, gidK);
+      if (ergebnisAnzeigen(rk)) toast(L.VERARBEITUNG[gidK].emoji + ' ' + L.VERARBEITUNG[gidK].name + ' gebaut!');
+      nachAktion();
+    } else if (starten) {
+      var gidS = starten.dataset.verarbeitungStarten;
+      var rs2 = L.verarbeitungStarten(zustand, gidS, Date.now());
+      if (ergebnisAnzeigen(rs2)) toast('⚙️ Verarbeitung in der ' + L.VERARBEITUNG[gidS].name + ' gestartet');
+      nachAktion();
+    } else if (abholen) {
+      var gidA = abholen.dataset.verarbeitungAbholen;
+      var ra = L.verarbeitungAbholen(zustand, gidA, Date.now());
+      if (ergebnisAnzeigen(ra)) toast(L.WAREN[ra.ware].emoji + ' ' + ra.menge + ' × ' + L.WAREN[ra.ware].name + ' ins Silo geholt');
+      nachAktion();
+    }
   });
 
   document.getElementById('maschinenListe').addEventListener('click', function (ev) {
@@ -1169,6 +1452,10 @@ function start() {
     var geerntet = offline.ereignisse.filter(function (e) { return e.typ === 'geerntet'; }).length;
     if (reif) teile.push(reif + ' Feld(er) sind erntereif geworden');
     if (geerntet) teile.push(geerntet + ' Ernte(n) wurden eingelagert');
+    var aepfelReif = offline.ereignisse.filter(function (e) { return e.typ === 'aepfel-reif'; }).length;
+    if (aepfelReif) teile.push('an deinen Apfelbäumen sind Äpfel reif geworden');
+    var fundeOffline = offline.ereignisse.filter(function (e) { return e.typ === 'fund'; }).length;
+    if (fundeOffline) teile.push('du hast ' + fundeOffline + (fundeOffline === 1 ? ' Schatz' : ' Schätze') + ' gefunden 🎁');
     var honigNeu = (zustand.bienen ? zustand.bienen.menge : 0) - honigVorher;
     var eierNeu = (zustand.huehner ? zustand.huehner.menge : 0) - eierVorher;
     if (honigNeu > 0) teile.push('die Bienen haben ' + honigNeu + (honigNeu === 1 ? ' Glas' : ' Gläser') + ' Honig produziert');
@@ -1193,6 +1480,8 @@ function start() {
       if (ernte) toast('🌾 ' + L.PFLANZEN[ernte.pflanze].name + ' geerntet: +' + ernte.menge + ' Stück ins Silo');
       var befall = ereignisse.filter(function (e) { return e.typ === 'befall'; })[0];
       if (befall) toast('🐛 Blattläuse auf Feld ' + befall.feldId + '! Tippe das Feld an und behandle es für 10 €.', true);
+      var fund = ereignisse.filter(function (e) { return e.typ === 'fund'; })[0];
+      if (fund) toast('🎁 Fund auf Feld ' + fund.feldId + ': ' + fund.name + ' – ' + fund.text);
     } else {
       felderFortschrittAktualisieren();
       traktorSchleifePruefen();
@@ -1200,6 +1489,10 @@ function start() {
     if (aktiveAnsicht === 'auftraege') {
       if (auftragSignatur() !== letzteAuftragSignatur) auftraegeRendern();
       else auftraegeAktualisieren();
+    }
+    if (aktiveAnsicht === 'verarbeitung') {
+      if (verarbeitungSignatur() !== letzteVerarbeitungSignatur) verarbeitungRendern();
+      else verarbeitungAktualisieren();
     }
     if (aktiveAnsicht === 'upgrades') upgradesAktualisieren();
     if (aktiveAnsicht === 'markt') marktPreiseAktualisieren();
