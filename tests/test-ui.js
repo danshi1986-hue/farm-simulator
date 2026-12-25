@@ -566,6 +566,91 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
     d8.window.close();
   }
 
+  // --- Szenario 9 (v13): Auto-Nachsaat-Auswahl – Einstellungen pflegen,
+  //     Maschinen-Ansicht zeigt dieselbe Auswahl an ---
+  {
+    const seed = L.neuesSpiel(jetzt0);
+    seed.xp = L.xpSchwelle(5);        // Level 5: Kürbis ist wählbar
+    seed.geldCent = 10000000;
+    seed.maschinen.saemaschine = 3;   // Auto-Nachsaat aktiv
+    const d9 = baueDomV12(store => store.set('chantis-farm-v1', L.exportieren(seed)));
+    const doc9 = d9.document;
+    await warten(120);
+    const los9 = doc9.getElementById('willkommenLosKnopf');
+    if (los9 && !doc9.getElementById('willkommenRuecken').classList.contains('versteckt')) los9.click();
+
+    // Maschinen-Ansicht: Standard-Anzeige „Gleiche Pflanze“ + Einstellungs-Hinweis
+    doc9.querySelector('[data-ansicht="maschinen"]').click();
+    ok(doc9.getElementById('maschinenListe').textContent.includes('Auto-Nachsaat:'),
+      'v13: Sämaschinen-Karte zeigt die Auto-Nachsaat-Auswahl an');
+    ok(doc9.getElementById('maschinenListe').textContent.includes('Gleiche Pflanze'),
+      'v13: Standard-Anzeige an der Sämaschine: „Gleiche Pflanze“');
+    ok(doc9.getElementById('maschinenListe').textContent.includes('Einstellungen (Statistik-Ansicht)'),
+      'v13: Sämaschinen-Karte verweist auf die Einstellungen');
+
+    // Einstellungen: Bereich + Umschalter vorhanden, Liste im Standard-Modus zu
+    doc9.querySelector('[data-ansicht="statistik"]').click();
+    const nsEl = doc9.getElementById('autoNachsaatEinstellung');
+    ok(!!nsEl && nsEl.textContent.includes('Auto-Nachsaat'),
+      'v13: Einstellungen haben den Bereich „Auto-Nachsaat“');
+    ok(!!nsEl.querySelector('[data-nachsaat-modus="gleiche"]') && !!nsEl.querySelector('[data-nachsaat-modus="fest"]'),
+      'v13: Umschalter „Gleiche Pflanze“ / „Feste Pflanze“ ist da');
+    ok(nsEl.querySelectorAll('[data-nachsaat-pflanze]').length === 0,
+      'v13: Im Modus „gleiche“ ist die Pflanzen-Liste eingeklappt');
+
+    // „Feste Pflanze“ antippen → Liste klappt auf (10 Pflanzen), Kürbis wählbar
+    nsEl.querySelector('[data-nachsaat-modus="fest"]').click();
+    await warten(30);
+    const pflanzenKnoepfe = doc9.querySelectorAll('#autoNachsaatEinstellung [data-nachsaat-pflanze]');
+    ok(pflanzenKnoepfe.length === 10, 'v13: Pflanzen-Auswahl zeigt alle 10 Pflanzen (waren: ' + pflanzenKnoepfe.length + ')');
+    const kuerbisKnopf = doc9.querySelector('#autoNachsaatEinstellung [data-nachsaat-pflanze="kuerbis"]');
+    ok(!!kuerbisKnopf && !kuerbisKnopf.disabled, 'v13: Kürbis ist auf Level 5 wählbar');
+    kuerbisKnopf.click();
+    await warten(30);
+    const gespeichert9 = JSON.parse(d9.store.get('chantis-farm-v1'));
+    ok(gespeichert9.einstellungen.autoNachsaat.modus === 'fest' &&
+       gespeichert9.einstellungen.autoNachsaat.pflanze === 'kuerbis',
+      'v13: Auswahl „fest: Kürbis“ wird gespeichert');
+    ok(doc9.getElementById('autoNachsaatEinstellung').textContent.includes('Kürbis'),
+      'v13: Einstellungen zeigen die gewählte Wunsch-Pflanze');
+
+    // Maschinen-Ansicht stimmt mit der Einstellung überein
+    doc9.querySelector('[data-ansicht="maschinen"]').click();
+    ok(doc9.getElementById('maschinenListe').textContent.includes('Auto-Nachsaat:') &&
+       doc9.getElementById('maschinenListe').textContent.includes('Kürbis'),
+      'v13: Sämaschinen-Karte zeigt „Auto-Nachsaat: Kürbis“ – Anzeige = Einstellung');
+
+    // Zurück auf „gleiche“ wird ebenfalls gespeichert
+    doc9.querySelector('[data-ansicht="statistik"]').click();
+    doc9.querySelector('#autoNachsaatEinstellung [data-nachsaat-modus="gleiche"]').click();
+    await warten(30);
+    const gespeichert9b = JSON.parse(d9.store.get('chantis-farm-v1'));
+    ok(gespeichert9b.einstellungen.autoNachsaat.modus === 'gleiche',
+      'v13: Zurück auf „gleiche“ wird gespeichert');
+    d9.window.close();
+  }
+
+  // --- Szenario 10 (v13): gesperrte Pflanze ist sichtbar, aber nicht wählbar ---
+  {
+    const seed = L.neuesSpiel(jetzt0); // Level 1
+    seed.maschinen.saemaschine = 3;
+    const d10 = baueDomV12(store => store.set('chantis-farm-v1', L.exportieren(seed)));
+    const doc10 = d10.document;
+    await warten(120);
+    const los10 = doc10.getElementById('willkommenLosKnopf');
+    if (los10 && !doc10.getElementById('willkommenRuecken').classList.contains('versteckt')) los10.click();
+    doc10.querySelector('[data-ansicht="statistik"]').click();
+    doc10.querySelector('#autoNachsaatEinstellung [data-nachsaat-modus="fest"]').click();
+    await warten(30);
+    const kuerbis10 = doc10.querySelector('#autoNachsaatEinstellung [data-nachsaat-pflanze="kuerbis"]');
+    ok(!!kuerbis10 && kuerbis10.disabled, 'v13: Kürbis ist auf Level 1 gesperrt (nicht wählbar)');
+    ok(!!kuerbis10 && kuerbis10.textContent.includes('ab Level 5'),
+      'v13: Gesperrte Pflanze ist als „ab Level 5“ markiert');
+    const weizen10 = doc10.querySelector('#autoNachsaatEinstellung [data-nachsaat-pflanze="weizen"]');
+    ok(!!weizen10 && !weizen10.disabled, 'v13: Weizen ist auf Level 1 wählbar');
+    d10.window.close();
+  }
+
   console.log('---');
   console.log(checks + ' Checks, ' + fehler + ' Fehler');
   window.close();

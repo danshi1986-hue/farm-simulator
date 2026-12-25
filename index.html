@@ -207,6 +207,7 @@
         <option value="2d">2D (spart Akku)</option>
       </select>
       <p class="fussnote">Im 2D-Modus wird die flache Feld-Ansicht genutzt – das Spiel bleibt komplett gleich, nur die Darstellung ist einfacher.</p>
+      <div id="autoNachsaatEinstellung"></div>
       <div class="karte-titel" style="margin-top:14px">Spielstand</div>
       <div class="knopf-reihe">
         <button class="knopf sekundaer" id="exportKnopf">Spielstand exportieren</button>
@@ -221,7 +222,7 @@
       <div class="knopf-reihe">
         <button class="knopf gefahr" id="neustartKnopf">Neues Spiel starten</button>
       </div>
-      <p class="fussnote">Chantis Farm · Version 12 · Erstellt für Chanti 💚<br>Ein Landwirtschafts-Simulator als Tycoon-Spiel – komplett offline, ohne Anmeldung, alle Daten bleiben lokal auf diesem Gerät. Vor jedem Neustart und Import wird automatisch eine Sicherung angelegt.</p>
+      <p class="fussnote">Chantis Farm · Version 13 · Erstellt für Chanti 💚<br>Ein Landwirtschafts-Simulator als Tycoon-Spiel – komplett offline, ohne Anmeldung, alle Daten bleiben lokal auf diesem Gerät. Vor jedem Neustart und Import wird automatisch eine Sicherung angelegt.</p>
     </div>
     <h2>Statistik</h2>
     <div class="karte" id="statistikKarte"></div>
@@ -251,6 +252,7 @@
         <li><strong>Verkaufen:</strong> Im Markt verkaufst du zum aktuellen Preis. Preise schwanken – bei Tiefpreisen lieber lagern.</li>
         <li><strong>Wachsen:</strong> Mit dem Gewinn kaufst du neue Felder, bessere Maschinen und ein größeres Silo. Ernten und Verkaufen geben XP – neue Level schalten bessere Pflanzen und Maschinen-Stufen frei.</li>
         <li><strong>🚜 Maschinen bis Stufe 5:</strong> Traktor, Sämaschine und Mähdrescher haben je 5 Stufen (Stufe 4 ab Level 7, Stufe 5 ab Level 9). Jede Stufe arbeitet schneller; der Traktor pflügt auf Stufe 5 fünf Felder gleichzeitig. Die Spitzen-Wirkungen: <strong>Präzisions-Saat</strong> (Sämaschine Stufe 5: Saatgut kostet 25 % weniger – auch bei der Auto-Nachsaat) und <strong>Präzisions-Ernte</strong> (Mähdrescher Stufe 4: +5 % Ertrag, Stufe 5: +10 % Ertrag – steht auch in der Ernte-Vorschau). In der 3D-Ansicht erkennst du die Stufe am Fahrzeug: ab Stufe 3 blinkt eine Warnleuchte, Stufe 5 fährt in Sonderlackierung (Traktor Dunkelgrün-Gold, Mähdrescher Schwarz-Gold).</li>
+        <li><strong>🌱 Auto-Nachsaat wählen (ab Sämaschine Stufe 3):</strong> Die Sämaschine sät nach jeder Ernte automatisch nach. In den <strong>Einstellungen</strong> (oben in der Statistik) wählst du unter „Auto-Nachsaat“, was sie säen soll: <strong>„Gleiche Pflanze“</strong> (Standard – es wird wieder gesät, was vorher auf dem Feld war) oder <strong>„Feste Pflanze“</strong> – dann wird nach jeder Ernte immer deine Wunsch-Pflanze gesät, egal was vorher dort war. Pflanzen, die dein Level noch nicht freigeschaltet hat, sind in der Auswahl als „ab Level X“ markiert und nicht wählbar. Klappt die Wunsch-Pflanze einmal nicht (Level fehlt oder das Geld reicht nicht), wird stattdessen die bisherige Pflanze gesät und du bekommst eine Meldung – deine Einstellung bleibt gespeichert und gilt wieder, sobald Level und Geld passen. Bei Tomaten und Erdbeeren greift die Nachsaat wie gewohnt erst nach der zweiten (Nachwuchs-)Ernte. Welche Auswahl gerade gilt, siehst du auch an der Sämaschinen-Karte in der Maschinen-Ansicht.</li>
         <li><strong>Tomaten und Erdbeeren</strong> sind besonders: Nach der ersten Ernte wächst eine zweite Ernte (halber Ertrag) nach.</li>
         <li><strong>⭐ Pflanze der Woche:</strong> Jede Woche ist eine andere Pflanze mit einem Stern markiert – sie verkauft sich für +30 % mehr. Es lohnt sich, sie anzubauen.</li>
         <li><strong>🏪 Markttag:</strong> Alle 3 Stunden ist 30 Minuten lang Markttag – dann gibt es +25 % auf alle Preise. Oben erscheint ein Banner mit Countdown.</li>
@@ -290,7 +292,7 @@
         <li><strong>🎟️ Hof-Pass &amp; 🏅 Rekorde:</strong> In der Statistik füllt sich jeden Monat deine Hof-Pass-Leiter (10 Stufen, bis zur Gold-Lackierung) und deine Rekord-Tafel (größte Ernte, wertvollster Verkauf, schnellster Level-Aufstieg, meiste Aufträge in einer Woche, größte Riesen-Ernte – jeweils mit Datum, gezählt ab Version 10). Dein <strong>Hof-Titel</strong> oben neben dem Level (🌱 Kleinbauer → 🚜 Bauer → 🌾 Gutsbesitzer → 🏰 Gutsherr) wächst mit deinem Hof-Ausbau – reine Anzeige, keine Boni.</li>
       </ol>
     </div>
-    <p class="fussnote">Chantis Farm · Version 12 · Dein Hof. Deine Regeln. · Alle Daten bleiben lokal auf diesem Gerät.</p>
+    <p class="fussnote">Chantis Farm · Version 13 · Dein Hof. Deine Regeln. · Alle Daten bleiben lokal auf diesem Gerät.</p>
   </section>
 </main>
 

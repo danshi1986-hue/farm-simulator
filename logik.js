@@ -566,7 +566,7 @@
       geschenk: { tagIndex: 0, letztesAbholDatum: null, gratisDuengungen: 0 }, // Runde 2: Tagesgeschenk
       ziele: { woche: null, liste: [] }, // Runde 2: Wochen-Ziele (werden zeitgesteuert erzeugt)
       album: { gesammelt: {}, komplettBonus: false }, // Runde 2: Sammel-Album
-      einstellungen: { ton: true, vibration: true, grafik: 'auto', animationenReduziert: false }, // Runde 2: Sound & Vibration; v12: Grafik-Modus + Animationen reduzieren
+      einstellungen: { ton: true, vibration: true, grafik: 'auto', animationenReduziert: false, autoNachsaat: { modus: 'gleiche', pflanze: null } }, // Runde 2: Sound & Vibration; v12: Grafik-Modus + Animationen reduzieren; v13: Auto-Nachsaat-Auswahl
       einfuehrung: { aktiv: true, schritt: 0, ohneBelohnung: false, abgeschlossen: false, willkommenGezeigt: false }, // v12: Onboarding – nur frische Spielstände starten aktiv
       marktAnsicht: { sortierung: 'standard', nurBestand: false }, // Runde 2: Markt-Komfort
       statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0, schaetze: 0, honigVerkauft: 0, erntenStueck: 0, verkauftStueck: 0, geerntetProWare: {}, riesenErnten: 0, belloFunde: 0, rennenGewonnen: 0, saeungen: 0, pfluegungen: 0 },
@@ -903,13 +903,35 @@
     f.geduengt = false;
     f.duengerArt = null;
     f.nachwuchs = false;
-    // Auto-Nachsaat (Sämaschine ab Stufe 3): gleiche Pflanze erneut säen, wenn bezahlbar.
+    // Auto-Nachsaat (Sämaschine ab Stufe 3): Standard ist „gleiche Pflanze
+    // erneut säen, wenn bezahlbar" (bisheriges Verhalten). In den Einstellungen
+    // kann stattdessen eine feste Wunsch-Pflanze gewählt werden (v13) – sie
+    // wird dann unabhängig von der vorherigen Pflanze nachgesät. Ist die
+    // Wunsch-Pflanze zum Auslöse-Zeitpunkt per Level (noch) gesperrt oder
+    // nicht bezahlbar, fällt die Nachsaat ehrlich auf die bisherige Pflanze
+    // zurück (mit Ereignis-Meldung); ist auch die nicht bezahlbar, gibt es
+    // keine Nachsaat und das Feld bleibt brach – wie bisher. Die Wunsch-
+    // Einstellung selbst bleibt gespeichert und gilt wieder, sobald
+    // Level/Geld passen.
     // Die Präzisions-Saat (Stufe 5) macht auch die Nachsaat 25 % günstiger.
-    if (saeDaten(s).autoNachsaat && pflanzeId && s.geldCent >= saatKostenCent(s, pflanzeId)) {
-      s.geldCent -= saatKostenCent(s, pflanzeId);
-      f.zustand = 'gepfluegt';
-      f.aktion = { typ: 'saeen', start: zeitpunkt, ende: zeitpunkt + saeDaten(s).saeenMs, pflanze: pflanzeId };
-      ereignisse.push({ typ: 'auto-nachsaat', feldId: f.id, pflanze: pflanzeId });
+    if (saeDaten(s).autoNachsaat && pflanzeId) {
+      var wunsch = autoNachsaatInfo(s);
+      var zielPflanze = pflanzeId;
+      var fallbackGrund = null;
+      if (wunsch.modus === 'fest' && wunsch.pflanze && wunsch.pflanze !== pflanzeId) {
+        if (levelFuerXp(s.xp).level < PFLANZEN[wunsch.pflanze].level) fallbackGrund = 'level';
+        else if (s.geldCent < saatKostenCent(s, wunsch.pflanze)) fallbackGrund = 'geld';
+        else zielPflanze = wunsch.pflanze;
+      }
+      if (s.geldCent >= saatKostenCent(s, zielPflanze)) {
+        s.geldCent -= saatKostenCent(s, zielPflanze);
+        f.zustand = 'gepfluegt';
+        f.aktion = { typ: 'saeen', start: zeitpunkt, ende: zeitpunkt + saeDaten(s).saeenMs, pflanze: zielPflanze };
+        ereignisse.push({ typ: 'auto-nachsaat', feldId: f.id, pflanze: zielPflanze });
+        if (fallbackGrund) {
+          ereignisse.push({ typ: 'auto-nachsaat-fallback', feldId: f.id, wunsch: wunsch.pflanze, pflanze: zielPflanze, grund: fallbackGrund });
+        }
+      }
     }
   }
 
@@ -1243,14 +1265,53 @@
 
   // Sound-/Vibrations-Einstellungen (Paket 5) – Standard: beides an.
   // v12: dazu Grafik-Modus ('auto' | '3d' | '2d') und „Animationen reduzieren“.
+  // v13: dazu die Auto-Nachsaat-Auswahl { modus: 'gleiche' | 'fest', pflanze }.
   function einstellungenSicher(s) {
     if (!s.einstellungen || typeof s.einstellungen !== 'object')
-      s.einstellungen = { ton: true, vibration: true, grafik: 'auto', animationenReduziert: false };
+      s.einstellungen = { ton: true, vibration: true, grafik: 'auto', animationenReduziert: false, autoNachsaat: { modus: 'gleiche', pflanze: null } };
     if (typeof s.einstellungen.ton !== 'boolean') s.einstellungen.ton = true;
     if (typeof s.einstellungen.vibration !== 'boolean') s.einstellungen.vibration = true;
     if (['auto', '3d', '2d'].indexOf(s.einstellungen.grafik) < 0) s.einstellungen.grafik = 'auto';
     if (typeof s.einstellungen.animationenReduziert !== 'boolean') s.einstellungen.animationenReduziert = false;
+    autoNachsaatNormalisieren(s.einstellungen);
     return s.einstellungen;
+  }
+
+  // v13: Auto-Nachsaat-Auswahl normalisieren. Standard ist „gleiche" (die
+  // bisherige Pflanze wird nachgesät). „fest" braucht eine gültige Pflanzen-ID –
+  // ohne sie fällt der Modus ehrlich auf „gleiche" zurück.
+  function autoNachsaatNormalisieren(ein) {
+    var an = ein.autoNachsaat;
+    if (!an || typeof an !== 'object') an = ein.autoNachsaat = { modus: 'gleiche', pflanze: null };
+    if (an.modus !== 'gleiche' && an.modus !== 'fest') an.modus = 'gleiche';
+    if (typeof an.pflanze !== 'string' || !PFLANZEN[an.pflanze]) an.pflanze = null;
+    if (an.modus === 'fest' && !an.pflanze) an.modus = 'gleiche';
+    return an;
+  }
+
+  // v13: Aktuelle Auto-Nachsaat-Auswahl lesen (immer gültig normalisiert).
+  function autoNachsaatInfo(s) {
+    var an = autoNachsaatNormalisieren(einstellungenSicher(s));
+    return { modus: an.modus, pflanze: an.pflanze };
+  }
+
+  // v13: Auto-Nachsaat-Auswahl setzen. Modus „gleiche" verwirft die Wunsch-
+  // Pflanze; Modus „fest" braucht eine der 10 Feldpflanzen. Level-Sperren
+  // prüft die UI (gesperrte Pflanzen sind dort nicht wählbar) und zusätzlich
+  // der ehrliche Fallback beim Auslösen in ernteAusfuehren – hier wird nur
+  // die Form der Einstellung geprüft.
+  function autoNachsaatSetzen(s, modus, pflanzeId) {
+    var ein = einstellungenSicher(s);
+    if (modus === 'gleiche') {
+      ein.autoNachsaat = { modus: 'gleiche', pflanze: null };
+      return { ok: true };
+    }
+    if (modus === 'fest') {
+      if (!PFLANZEN[pflanzeId]) return { ok: false, fehler: 'Unbekannte Pflanze.' };
+      ein.autoNachsaat = { modus: 'fest', pflanze: pflanzeId };
+      return { ok: true };
+    }
+    return { ok: false, fehler: 'Unbekannter Modus.' };
   }
 
   // Markt-Ansicht-Vorlieben (Paket 6): Sortierung + Filter, werden gespeichert.
@@ -3078,7 +3139,9 @@
     einfuehrungInfo: einfuehrungInfo, einfuehrungPruefen: einfuehrungPruefen,
     einfuehrungUeberspringen: einfuehrungUeberspringen, einfuehrungNeustarten: einfuehrungNeustarten,
     einfuehrungSicher: einfuehrungSicher, einstellungenSicher: einstellungenSicher,
-    hofTeilenText: hofTeilenText
+    hofTeilenText: hofTeilenText,
+    // v13: Auto-Nachsaat-Auswahl (gleiche Pflanze oder feste Wunsch-Pflanze)
+    autoNachsaatInfo: autoNachsaatInfo, autoNachsaatSetzen: autoNachsaatSetzen
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

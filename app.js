@@ -2094,6 +2094,16 @@ function maschinenRendern() {
     html += '<div class="karte"><div class="karte-titel">' + m.emoji + ' ' + m.name + ' <span class="abzeichen gruen">Stufe ' + stufe + ' / ' + maxStufe + '</span></div>' +
       '<p>' + stufenLeiste(stufe, maxStufe) + '</p>' +
       '<p style="margin-top:6px">' + beschreibungen[mid](aktuell) + '</p>';
+    if (mid === 'saemaschine' && aktuell.autoNachsaat) {
+      // v13: Kurz-Anzeige der Auto-Nachsaat-Auswahl (gepflegt wird sie in den
+      // Einstellungen in der Statistik-Ansicht – hier nur Anzeige + Hinweis).
+      var nsInfo = L.autoNachsaatInfo(zustand);
+      html += '<p class="fussnote" style="margin-top:6px">🌱 Auto-Nachsaat: <strong>' +
+        (nsInfo.modus === 'fest' && nsInfo.pflanze
+          ? L.PFLANZEN[nsInfo.pflanze].emoji + ' ' + L.PFLANZEN[nsInfo.pflanze].name
+          : 'Gleiche Pflanze') +
+        '</strong> · Ändern kannst du das in den Einstellungen (Statistik-Ansicht).</p>';
+    }
     if (stufe < maxStufe) {
       var ziel = m.stufen[stufe];
       var kosten = L.maschinenKosten(zustand, mid);
@@ -2477,7 +2487,54 @@ function statistikRendern() {
   if (animEl) animEl.textContent = '✨ Animationen: ' + (ein.animationenReduziert ? 'Reduziert' : 'An');
   var grafikEl = document.getElementById('grafikAuswahl');
   if (grafikEl) grafikEl.value = ein.grafik || 'auto';
+  autoNachsaatRendern(); // v13: Auto-Nachsaat-Auswahl
   backupListeRendern();
+}
+
+/* ---------- v13: Auto-Nachsaat-Auswahl in den Einstellungen ---------- */
+var nachsaatListeOffen = false; // UI-Zustand: Pflanzen-Liste für „Feste Pflanze“ aufgeklappt
+
+function autoNachsaatRendern() {
+  var el = document.getElementById('autoNachsaatEinstellung');
+  if (!el) return;
+  var info = L.autoNachsaatInfo(zustand);
+  var lvl = L.levelFuerXp(zustand.xp).level;
+  var saeStufe = zustand.maschinen.saemaschine;
+  var hatAuto = L.MASCHINEN.saemaschine.stufen[saeStufe - 1].autoNachsaat;
+  var html = '<div class="karte-titel" style="margin-top:14px">🌱 Auto-Nachsaat</div>';
+  if (!hatAuto) {
+    html += '<p class="fussnote">Deine Sämaschine sät erst ab <strong>Stufe 3</strong> nach jeder Ernte automatisch nach (aktuell Stufe ' + saeStufe + '). Hier kannst du schon jetzt wählen, was sie dann säen soll.</p>';
+  } else {
+    html += '<p class="fussnote">Deine Sämaschine (Stufe ' + saeStufe + ') sät nach jeder Ernte automatisch nach. Wähle hier, was sie säen soll:</p>';
+  }
+  html += '<div class="knopf-reihe">' +
+    '<button class="knopf' + (info.modus === 'gleiche' ? '' : ' sekundaer') + '" data-nachsaat-modus="gleiche">Gleiche Pflanze</button>' +
+    '<button class="knopf' + (info.modus === 'fest' ? '' : ' sekundaer') + '" data-nachsaat-modus="fest">Feste Pflanze</button>' +
+    '</div>';
+  if (info.modus === 'gleiche' && !nachsaatListeOffen) {
+    html += '<p class="fussnote">Aktuell wird nach der Ernte <strong>dieselbe Pflanze</strong> wieder gesät, die vorher auf dem Feld war.</p>';
+  }
+  if (info.modus === 'fest' || nachsaatListeOffen) {
+    html += '<div class="pflanzen-liste" style="margin-top:10px">';
+    L.PFLANZEN_IDS.forEach(function (pid) {
+      var p = L.PFLANZEN[pid];
+      var gesperrt = lvl < p.level;
+      var gewaehlt = info.modus === 'fest' && info.pflanze === pid;
+      var saatKosten = L.saatKostenCent(zustand, pid); // Sämaschine Stufe 5: −25 % Präzisions-Saat
+      html += '<button class="pflanze-knopf" data-nachsaat-pflanze="' + pid + '"' + (gesperrt ? ' disabled' : '') + '>' +
+        '<span class="waren-emoji">' + p.emoji + '</span>' +
+        '<span class="waren-info"><span class="waren-name">' + p.name + '</span><br>' +
+        '<span class="waren-details">Saat ' + L.formatGeld(saatKosten) + ' · wächst ' + L.formatDauer(p.wachstumMs) + ' · Ertrag ' + p.ertrag + ' Stück</span></span>' +
+        '<span class="waren-details">' + (gesperrt ? 'ab Level ' + p.level : (gewaehlt ? '✓ gewählt' : '')) + '</span></button>';
+    });
+    html += '</div>';
+    if (info.modus === 'fest' && info.pflanze) {
+      html += '<p class="fussnote">Aktuell wird nach jeder Ernte <strong>' + L.PFLANZEN[info.pflanze].emoji + ' ' + L.PFLANZEN[info.pflanze].name + '</strong> gesät – egal, was vorher auf dem Feld war. Klappt das einmal nicht (Level fehlt oder Geld reicht nicht), wird stattdessen die bisherige Pflanze gesät.</p>';
+    } else {
+      html += '<p class="fussnote">Tippe eine Pflanze an – sie wird dann nach jeder Ernte automatisch gesät.</p>';
+    }
+  }
+  el.innerHTML = html;
 }
 
 /* ---------- v12: Sicherungen (Auto-Backups) in den Einstellungen ---------- */
@@ -2736,6 +2793,34 @@ function verdrahten() {
     speichern();
     grafikAnwenden();
     toast('🖼️ Grafik-Modus: ' + (ev.target.value === '2d' ? '2D' : ev.target.value === '3d' ? '3D' : 'Automatisch') + ' – übernommen.');
+  });
+  // v13: Auto-Nachsaat-Auswahl – Delegation, weil die Pflanzen-Liste dynamisch gerendert wird
+  document.getElementById('autoNachsaatEinstellung').addEventListener('click', function (ev) {
+    var modusKnopf = ev.target.closest('[data-nachsaat-modus]');
+    var pflanzenKnopf = ev.target.closest('[data-nachsaat-pflanze]');
+    if (modusKnopf) {
+      if (modusKnopf.dataset.nachsaatModus === 'gleiche') {
+        nachsaatListeOffen = false;
+        L.autoNachsaatSetzen(zustand, 'gleiche');
+        speichern();
+        statistikRendern();
+        toast('🌱 Auto-Nachsaat: Es wird wieder die gleiche Pflanze wie vorher gesät.');
+      } else {
+        nachsaatListeOffen = true; // Liste aufklappen – erst das Antippen einer Pflanze setzt den Modus
+        statistikRendern();
+      }
+      return;
+    }
+    if (pflanzenKnopf && !pflanzenKnopf.disabled) {
+      var pid = pflanzenKnopf.dataset.nachsaatPflanze;
+      var r = L.autoNachsaatSetzen(zustand, 'fest', pid);
+      if (ergebnisAnzeigen(r)) {
+        nachsaatListeOffen = false;
+        speichern();
+        statistikRendern();
+        toast('🌱 Auto-Nachsaat: Nach jeder Ernte wird jetzt ' + L.PFLANZEN[pid].name + ' gesät.');
+      }
+    }
   });
   document.getElementById('einfuehrungKnopf').addEventListener('click', function () {
     L.einfuehrungNeustarten(zustand);
@@ -3225,6 +3310,8 @@ function start() {
     if (riesenOffline) teile.push('es gab ' + riesenOffline + ' Riesen-Ernte(n) 🌟');
     var geldFehltOffline = offline.ereignisse.filter(function (e) { return e.typ === 'saeen-geld-fehlt'; }).length;
     if (geldFehltOffline) teile.push('für ' + geldFehltOffline + ' Feld(er) aus der Sä-Warteschlange hat das Geld nicht gereicht');
+    var nsFallbackOffline = offline.ereignisse.filter(function (e) { return e.typ === 'auto-nachsaat-fallback'; }).length;
+    if (nsFallbackOffline) teile.push('die Auto-Nachsaat ist ' + nsFallbackOffline + '× auf die bisherige Pflanze zurückgefallen (Wunsch-Pflanze war nicht möglich)');
     var honigNeu = (zustand.bienen ? zustand.bienen.menge : 0) - honigVorher;
     var eierNeu = (zustand.huehner ? zustand.huehner.menge : 0) - eierVorher;
     if (honigNeu > 0) teile.push('die Bienen haben ' + honigNeu + (honigNeu === 1 ? ' Glas' : ' Gläser') + ' Honig produziert');
@@ -3289,6 +3376,8 @@ function start() {
       if (karlBehandlung) toast('🧑‍🌾 Karl hat die Blattläuse auf Feld ' + karlBehandlung.feldId + ' behandelt (−10 €).');
       var geldFehlt = ereignisse.filter(function (e) { return e.typ === 'saeen-geld-fehlt'; })[0];
       if (geldFehlt) toast('🌱 Für Feld ' + geldFehlt.feldId + ' hat das Geld zum Säen nicht gereicht – es wurde aus der Warteschlange genommen.', true);
+      var nsFallback = ereignisse.filter(function (e) { return e.typ === 'auto-nachsaat-fallback'; })[0];
+      if (nsFallback) toast('🌱 Auto-Nachsaat: ' + L.PFLANZEN[nsFallback.wunsch].name + ' nicht möglich – stattdessen ' + L.PFLANZEN[nsFallback.pflanze].name + ' gesät.', true);
       var rennenGeschafft = ereignisse.filter(function (e) { return e.typ === 'rennen-geschafft'; })[0];
       if (rennenGeschafft) { toast('🏁 Rennen geschafft! ' + rennenGeschafft.fortschritt + ' / ' + rennenGeschafft.ziel + ' Stück · +' + L.formatGeld(rennenGeschafft.belohnungCent) + ' + ' + rennenGeschafft.xp + ' XP'); soundSpielen('fanfare'); }
       var rennenVorbei = ereignisse.filter(function (e) { return e.typ === 'rennen-vorbei'; })[0];

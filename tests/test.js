@@ -2444,5 +2444,177 @@ console.log('---');
   ok(text2.indexOf('555') >= 0, 'v12: Teilen-Text nennt den wertvollsten Verkauf');
 }
 
+/* ---------- v13: Auto-Nachsaat-Auswahl (gleiche oder feste Pflanze) ---------- */
+
+// Hilfs-Szenario: Startfeld 3 (Weizen) bis zur Erntereife wachsen lassen.
+function v13ErnteBereit(xpLevel, saeStufe) {
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(xpLevel);
+  s.geldCent = 100000000;
+  s.maschinen.saemaschine = saeStufe;
+  const t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  return { s: s, t: t };
+}
+
+{
+  // Standard, Setter, Persistenz, Migration
+  const s = L.neuesSpiel(T0);
+  gleich(L.autoNachsaatInfo(s).modus, 'gleiche', 'v13: Standard-Modus ist „gleiche“');
+  gleich(L.autoNachsaatInfo(s).pflanze, null, 'v13: Standard hat keine Wunsch-Pflanze');
+  gleich(L.autoNachsaatSetzen(s, 'fest', 'kuerbis').ok, true, 'v13: Fest-Modus mit Kürbis setzen geht');
+  gleich(L.autoNachsaatInfo(s).modus, 'fest', 'v13: Modus „fest“ gespeichert');
+  gleich(L.autoNachsaatInfo(s).pflanze, 'kuerbis', 'v13: Wunsch-Pflanze Kürbis gespeichert');
+  gleich(L.autoNachsaatSetzen(s, 'fest', 'gibtsnicht').ok, false, 'v13: Unbekannte Pflanze wird abgelehnt');
+  gleich(L.autoNachsaatSetzen(s, 'quatsch').ok, false, 'v13: Unbekannter Modus wird abgelehnt');
+  gleich(L.autoNachsaatInfo(s).pflanze, 'kuerbis', 'v13: Fehlversuche ändern die Einstellung nicht');
+  gleich(L.autoNachsaatSetzen(s, 'gleiche').ok, true, 'v13: Zurück auf „gleiche“ geht');
+  gleich(L.autoNachsaatInfo(s).modus, 'gleiche', 'v13: Modus wieder „gleiche“');
+  gleich(L.autoNachsaatInfo(s).pflanze, null, 'v13: „gleiche“ verwirft die Wunsch-Pflanze');
+  L.autoNachsaatSetzen(s, 'fest', 'mais');
+  const runde = L.importieren(L.exportieren(s));
+  gleich(L.autoNachsaatInfo(runde).modus, 'fest', 'v13: Fest-Modus übersteht Export/Import');
+  gleich(L.autoNachsaatInfo(runde).pflanze, 'mais', 'v13: Wunsch-Pflanze übersteht Export/Import');
+  const roh = JSON.parse(L.exportieren(s));
+  delete roh.einstellungen.autoNachsaat; // Alt-Stand (v12) ohne das neue Feld
+  const mig = L.importieren(JSON.stringify(roh));
+  gleich(L.autoNachsaatInfo(mig).modus, 'gleiche', 'v13: Migration ohne autoNachsaat-Feld → „gleiche“');
+  gleich(L.autoNachsaatInfo(mig).pflanze, null, 'v13: Migration ohne autoNachsaat-Feld → keine Wunsch-Pflanze');
+  const roh2 = JSON.parse(L.exportieren(s));
+  roh2.einstellungen.autoNachsaat = { modus: 'fest', pflanze: null }; // kaputt: fest ohne Pflanze
+  const mig2 = L.importieren(JSON.stringify(roh2));
+  gleich(L.autoNachsaatInfo(mig2).modus, 'gleiche', 'v13: Fest-Modus ohne gültige Pflanze fällt auf „gleiche“ zurück');
+}
+
+{
+  // Regression: Modus „gleiche“ = exakt das alte Verhalten
+  const sz = v13ErnteBereit(4, 3);
+  const s = sz.s;
+  L.albumSammeln(s, 'weizen', []); // Album-Bonus vorab kassieren, damit nur die Saat zählt
+  L.erntenStarten(s, 3, sz.t);
+  const ernteEnde = s.felder[2].aktion.ende;
+  const geldVor = s.geldCent;
+  const ev = L.aktualisiere(s, ernteEnde, function () { return 0.99; }); // rng-Stub: kein Zufalls-Fund
+  ok(s.felder[2].aktion && s.felder[2].aktion.typ === 'saeen', 'v13: Modus „gleiche“: Auto-Nachsaat läuft');
+  gleich(s.felder[2].aktion.pflanze, 'weizen', 'v13: Modus „gleiche“: gleiche Pflanze (Weizen) wird nachgesät');
+  gleich(s.geldCent, geldVor - 1000, 'v13: Modus „gleiche“: 10 € Weizen-Saat abgezogen');
+  ok(!ev.some(function (e) { return e.typ === 'auto-nachsaat-fallback'; }), 'v13: Modus „gleiche“: kein Fallback-Ereignis');
+}
+
+{
+  // Fest-Modus: Wunsch-Pflanze wird gesät, obwohl vorher Weizen auf dem Feld war
+  const sz = v13ErnteBereit(5, 3); // Level 5: Kürbis freigeschaltet
+  const s = sz.s;
+  L.autoNachsaatSetzen(s, 'fest', 'kuerbis');
+  L.albumSammeln(s, 'weizen', []);
+  L.erntenStarten(s, 3, sz.t);
+  const ernteEnde = s.felder[2].aktion.ende;
+  const geldVor = s.geldCent;
+  const ev = L.aktualisiere(s, ernteEnde, function () { return 0.99; });
+  ok(s.felder[2].aktion && s.felder[2].aktion.typ === 'saeen', 'v13: Fest-Modus: Auto-Nachsaat läuft');
+  gleich(s.felder[2].aktion.pflanze, 'kuerbis', 'v13: Fest-Modus: Wunsch-Pflanze Kürbis wird gesät (vorher war Weizen)');
+  gleich(s.geldCent, geldVor - 12000, 'v13: Fest-Modus: 120 € Kürbis-Saat abgezogen');
+  const ns = ev.filter(function (e) { return e.typ === 'auto-nachsaat'; })[0];
+  ok(!!ns && ns.pflanze === 'kuerbis', 'v13: Fest-Modus: Ereignis meldet die Kürbis-Nachsaat');
+  ok(!ev.some(function (e) { return e.typ === 'auto-nachsaat-fallback'; }), 'v13: Fest-Modus ohne Hindernis: kein Fallback');
+}
+
+{
+  // Fest-Modus mit Wunsch = bisherige Pflanze: ganz normal, kein Fallback
+  const sz = v13ErnteBereit(4, 3);
+  const s = sz.s;
+  L.autoNachsaatSetzen(s, 'fest', 'weizen');
+  L.albumSammeln(s, 'weizen', []);
+  L.erntenStarten(s, 3, sz.t);
+  const ernteEnde = s.felder[2].aktion.ende;
+  const ev = L.aktualisiere(s, ernteEnde, function () { return 0.99; });
+  gleich(s.felder[2].aktion && s.felder[2].aktion.pflanze, 'weizen', 'v13: Wunsch = bisherige Pflanze: Weizen wird gesät');
+  ok(!ev.some(function (e) { return e.typ === 'auto-nachsaat-fallback'; }), 'v13: Wunsch = bisherige Pflanze: kein Fallback-Ereignis');
+}
+
+{
+  // Fallback „level“: Wunsch-Pflanze per Level gesperrt → bisherige Pflanze + Meldung
+  const s = L.neuesSpiel(T0); // Level 1
+  s.maschinen.saemaschine = 3; // Auto-Nachsaat aktiv …
+  s.geldCent = 100000000;      // … Geld ist nicht das Problem …
+  // … aber Kürbis braucht Level 5. Die Einstellung wird direkt in den Stand
+  // geschrieben (z. B. aus einem importierten Spielstand) – die UI bietet
+  // gesperrte Pflanzen gar nicht erst zur Wahl an.
+  s.einstellungen.autoNachsaat = { modus: 'fest', pflanze: 'kuerbis' };
+  const t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  L.albumSammeln(s, 'weizen', []);
+  L.erntenStarten(s, 3, t);
+  const ernteEnde = s.felder[2].aktion.ende;
+  const geldVor = s.geldCent;
+  const ev = L.aktualisiere(s, ernteEnde, function () { return 0.99; });
+  ok(s.felder[2].aktion && s.felder[2].aktion.typ === 'saeen', 'v13: Fallback Level: Nachsaat läuft trotzdem');
+  gleich(s.felder[2].aktion.pflanze, 'weizen', 'v13: Fallback Level: bisherige Pflanze (Weizen) statt Kürbis');
+  gleich(s.geldCent, geldVor - 1000, 'v13: Fallback Level: nur die Weizen-Saat (10 €) wurde abgezogen');
+  const fb = ev.filter(function (e) { return e.typ === 'auto-nachsaat-fallback'; })[0];
+  ok(!!fb, 'v13: Fallback Level: Fallback-Ereignis wird gemeldet');
+  if (fb) {
+    gleich(fb.grund, 'level', 'v13: Fallback-Grund ist „level“');
+    gleich(fb.wunsch, 'kuerbis', 'v13: Fallback-Ereignis nennt die Wunsch-Pflanze');
+    gleich(fb.pflanze, 'weizen', 'v13: Fallback-Ereignis nennt die Ersatz-Pflanze');
+  }
+  gleich(L.autoNachsaatInfo(s).pflanze, 'kuerbis', 'v13: Wunsch-Einstellung bleibt trotz Fallback gespeichert');
+}
+
+{
+  // Fallback „geld“: Wunsch-Pflanze zu teuer → bisherige Pflanze + Meldung
+  const sz = v13ErnteBereit(5, 3); // Level 5: Kürbis erlaubt …
+  const s = sz.s;
+  L.autoNachsaatSetzen(s, 'fest', 'kuerbis');
+  L.albumSammeln(s, 'weizen', []);
+  s.geldCent = 5000; // … aber 50 € reichen für Kürbis (120 €) nicht, für Weizen (10 €) schon
+  L.erntenStarten(s, 3, sz.t);
+  const ernteEnde = s.felder[2].aktion.ende;
+  const ev = L.aktualisiere(s, ernteEnde, function () { return 0.99; });
+  ok(s.felder[2].aktion && s.felder[2].aktion.typ === 'saeen', 'v13: Fallback Geld: Nachsaat läuft trotzdem');
+  gleich(s.felder[2].aktion.pflanze, 'weizen', 'v13: Fallback Geld: bisherige Pflanze (Weizen) wird gesät');
+  gleich(s.geldCent, 5000 - 1000, 'v13: Fallback Geld: nur die Weizen-Saat (10 €) wurde abgezogen');
+  const fb = ev.filter(function (e) { return e.typ === 'auto-nachsaat-fallback'; })[0];
+  ok(!!fb && fb.grund === 'geld', 'v13: Fallback-Grund ist „geld“');
+}
+
+{
+  // Weder Wunsch noch bisherige Pflanze bezahlbar → keine Nachsaat (wie bisher)
+  const sz = v13ErnteBereit(5, 3);
+  const s = sz.s;
+  L.autoNachsaatSetzen(s, 'fest', 'kuerbis');
+  L.albumSammeln(s, 'weizen', []);
+  s.geldCent = 500; // 5 €: weder Kürbis (120 €) noch Weizen (10 €) bezahlbar
+  L.erntenStarten(s, 3, sz.t);
+  const ernteEnde = s.felder[2].aktion.ende;
+  const ev = L.aktualisiere(s, ernteEnde, function () { return 0.99; });
+  ok(!s.felder[2].aktion, 'v13: Kein Geld für beides: keine Auto-Nachsaat');
+  gleich(s.felder[2].zustand, 'brach', 'v13: Feld bleibt brach (bisheriges Verhalten ohne Nachsaat)');
+  ok(!ev.some(function (e) { return e.typ === 'auto-nachsaat-fallback'; }), 'v13: Ohne Nachsaat auch kein Fallback-Ereignis');
+}
+
+{
+  // Nachwuchs (Tomaten): Auto-Nachsaat greift erst nach der letzten Ernte –
+  // dann ersetzt die Wunsch-Pflanze die Folgesaat
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(4); // Level 4: Tomaten (3) und Mais (1) frei
+  s.geldCent = 100000000;
+  s.maschinen.saemaschine = 3;
+  L.autoNachsaatSetzen(s, 'fest', 'mais');
+  const f = s.felder[0];
+  f.zustand = 'erntereif'; f.pflanze = 'tomaten';
+  f.gesamtMs = L.PFLANZEN.tomaten.wachstumMs; f.fortschrittMs = f.gesamtMs; f.nachwuchs = false;
+  L.erntenStarten(s, 1, T0);
+  let t = s.felder[0].aktion.ende;
+  L.aktualisiere(s, t, function () { return 0.99; });
+  gleich(s.felder[0].zustand, 'wachsend', 'v13: Nachwuchs: nach der 1. Tomaten-Ernte wächst der Nachwuchs');
+  ok(s.felder[0].nachwuchs === true, 'v13: Nachwuchs-Flag ist aktiv');
+  ok(!s.felder[0].aktion, 'v13: Nachwuchs: keine Sä-Aktion nach der 1. Ernte');
+  t = warteBisZustand(s, t, 1, 'erntereif', 10 * MIN);
+  L.erntenStarten(s, 1, t);
+  t = s.felder[0].aktion.ende;
+  L.aktualisiere(s, t, function () { return 0.99; });
+  ok(s.felder[0].aktion && s.felder[0].aktion.typ === 'saeen', 'v13: Nachwuchs: Auto-Nachsaat greift nach der letzten Ernte');
+  gleich(s.felder[0].aktion.pflanze, 'mais', 'v13: Nachwuchs: Wunsch-Pflanze Mais ersetzt die Folgesaat');
+}
+
 console.log(checks + ' Checks, ' + fehler + ' Fehler');
 process.exit(fehler ? 1 : 0);
