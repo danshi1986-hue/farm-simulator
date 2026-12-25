@@ -184,6 +184,100 @@
     { typ: 'verkaufe-stueck', ziel: 100, belohnungCent: 25000 }
   ];
 
+  /* ---------- Spaß-Runde 3 (Pakete 1–12, v10) ---------- */
+  // Paket 1: Glückstag – deterministisches Tagesglück je Berliner Kalendertag.
+  // Verteilung über den Datums-Hash: 15 % Top, 35 % Gut, 35 % Normal, 15 % Pech.
+  // Pech bestraft nie hart – es kippen nur die Zufalls-Chancen.
+  var GLUECK_STUFEN = {
+    pech:   { id: 'pech',   name: 'Heute lieber vorsichtig', emoji: '🌧️', fundChance: 0.025, schaedlingChance: 0.18, marktFaktor: 1.0,  qualitaetDelta: -0.02,
+              sprueche: ['Die Geister sind heute missmutig …', 'Der Wahrsager runzelt die Stirn: Heute lieber vorsichtig.'] },
+    normal: { id: 'normal', name: 'Ein normaler Tag', emoji: '🙂', fundChance: 0.05, schaedlingChance: 0.12, marktFaktor: 1.0,  qualitaetDelta: 0,
+              sprueche: ['Die Geister sind heute neutral gestimmt.', 'Ein ganz normaler Tag auf dem Hof.'] },
+    gut:    { id: 'gut',    name: 'Etwas Glück liegt in der Luft', emoji: '🌤️', fundChance: 0.075, schaedlingChance: 0.08, marktFaktor: 1.0,  qualitaetDelta: 0.02,
+              sprueche: ['Die Geister sind dir heute wohlgesonnen.', 'Etwas Glück liegt in der Luft …'] },
+    top:    { id: 'top',    name: 'Die Sterne stehen gut', emoji: '🍀', fundChance: 0.10, schaedlingChance: 0.05, marktFaktor: 1.05, qualitaetDelta: 0.02,
+              sprueche: ['Die Geister sind heute SEHR wohlgesonnen – ein Glückstag!', 'Die Sterne stehen gut: Heute gelingt fast alles!'] }
+  };
+  // Paket 2: Qualitäts-Ernte – nur für die 12 Rohwaren (10 Pflanzen + Äpfel + Trauben).
+  var ROHWAREN_IDS = PFLANZEN_IDS.concat(['aepfel', 'trauben']);
+  var QUALITAET_FAKTOREN = { normal: 1, silber: 1.5, gold: 2.0 }; // Verkaufspreis-Multiplikatoren
+  // Paket 4: Riesen-Ernte – Chance beim Erntereif-Werden, Ertrag ×3.
+  var RIESEN_CHANCE_NORMAL = 0.01, RIESEN_CHANCE_GEDUENGT = 0.03, RIESEN_CHANCE_KOMPOST = 0.04;
+  var RIESEN_FAKTOR = 3;
+  // Paket 5: Hofhund Bello – 2.000 €, ab Level 3. Fund-Versuch alle 2–4 Std.,
+  // 50 % Treffer-Chance, höchstens 1 Fund pro Kalendertag.
+  var BELLO_PREIS_CENT = 200000, BELLO_LEVEL = 3;
+  var BELLO_MIN_MS = 2 * 60 * 60 * 1000, BELLO_MAX_MS = 4 * 60 * 60 * 1000; // Fund-Timer: alle 2–4 Std.
+  var BELLO_FUNDE = [
+    { id: 'muenze',    name: 'Alte Münze',       text: '+50 €', anteil: 0.40, geldCent: 5000 },
+    { id: 'gummiball', name: 'Gummiball',        text: 'Nur Freude – Bello freut sich!', anteil: 0.25 },
+    { id: 'knochen',   name: 'Leckerli-Knochen', text: '+10 XP', anteil: 0.25, xp: 10 },
+    { id: 'stein',     name: 'Glänzender Stein', text: '+120 €', anteil: 0.10, geldCent: 12000 }
+  ];
+  // Paket 7: Hof-Dekoration (nur Optik, feste Plätze) & Fahrzeug-Lackierungen.
+  var DEKO = {
+    zaun:     { id: 'zaun',     name: 'Zaun um den Hof',        emoji: '🚧', preisCent: 80000 },
+    blumen:   { id: 'blumen',   name: 'Blumenbeete',            emoji: '🌸', preisCent: 60000 },
+    scheuche: { id: 'scheuche', name: 'Vogelscheuche',          emoji: '🎃', preisCent: 45000 },
+    schild:   { id: 'schild',   name: 'Hofschild „Chantis Farm“', emoji: '🪧', preisCent: 120000 },
+    brunnen:  { id: 'brunnen',  name: 'Brunnen',                emoji: '⛲', preisCent: 250000 },
+    windrad:  { id: 'windrad',  name: 'Windrad',                emoji: '🌬️', preisCent: 400000 }
+  };
+  var DEKO_IDS = ['zaun', 'blumen', 'scheuche', 'schild', 'brunnen', 'windrad'];
+  var SKINS = {
+    traktor: [
+      { id: 'standard', name: 'Grün (Standard)', preisCent: 0, farbe: 0x3f9e4d },
+      { id: 'rot',      name: 'Rot',             preisCent: 75000, farbe: 0xc23b2e },
+      { id: 'blau',     name: 'Blau',            preisCent: 75000, farbe: 0x2e6fc2 },
+      { id: 'gelb',     name: 'Gelb',            preisCent: 75000, farbe: 0xe3b505 },
+      { id: 'camo',     name: 'Camouflage',      preisCent: 75000, farbe: 0x5a6b3c },
+      { id: 'gold',     name: 'Gold (nur Hof-Pass Stufe 10)', preisCent: 0, nurPass: true, farbe: 0xd4af37 }
+    ],
+    drescher: [
+      { id: 'standard', name: 'Gold (Standard)', preisCent: 0, farbe: 0xd9a441 },
+      { id: 'rot',      name: 'Rot',             preisCent: 75000, farbe: 0xc23b2e }
+    ]
+  };
+  var SKIN_PREIS_CENT = 75000; // je kaufbarer Lackierung (Stufe-5-Sonderlackierung bleibt ausgenommen)
+  function skinDef(fahrzeug, skinId) {
+    var liste = SKINS[fahrzeug] || [];
+    for (var i = 0; i < liste.length; i++) if (liste[i].id === skinId) return liste[i];
+    return null;
+  }
+  // Paket 8: Karl-Level (XP je Aktion, Lohn-Rabatt) & Helferin Lisa.
+  var KARL_XP_SCHWELLEN = [10, 30, 70, 150]; // Aktionen für Level 2, 3, 4, 5
+  var LISA_PREIS_CENT = 20000, LISA_LEVEL = 6; // Lisa: 200 € pro 30 Min., ab Spieler-Level 6
+  var LISA_DAUER_MS = 30 * 60 * 1000, LISA_MAX_MS = 2 * 60 * 60 * 1000;
+  // Paket 9: Wandernder Händler Kalle – mittwochs & samstags (Berlin).
+  var KALLE_FESTPREIS_FAKTOR = 2.0; // kauft zum 200-%-Festpreis des Basispreises
+  var KALLE_MAX_STUECK = 30; // Kauf-Limit pro Besuchstag
+  var KALLE_KOMPOST_PREIS_CENT = 4000, KALLE_KOMPOST_MAX = 5; // 40 €/Stück, max. 5 pro Besuch
+  var KALLE_WUNDER_PREIS_CENT = 6000, KALLE_WUNDER_MAX = 3; // Wunderdünger 60 €/Stück, max. 3 pro Besuch
+  var WUNDER_GOLD_BONUS = 0.10; // Wunderdünger: +10 Prozentpunkte Gold-Chance
+  // Paket 10: Ernte-Rennen – 1× pro Kalendertag, 10 Minuten Echtzeit.
+  var RENNEN_DAUER_MS = 10 * 60 * 1000;
+  // Paket 11: Hof-Pass – monatliche 10-Stufen-Leiter (Berlin-Kalendermonat).
+  var PASS_STUFEN = [
+    { schwelle: 15,  art: 'geld',     cent: 10000, text: '100 €' },
+    { schwelle: 35,  art: 'geld',     cent: 15000, text: '150 €' },
+    { schwelle: 60,  art: 'kompost',  menge: 1, text: '1× Kompost' },
+    { schwelle: 90,  art: 'geld',     cent: 25000, text: '250 €' },
+    { schwelle: 125, art: 'duengung', menge: 1, text: '1× Gratis-Düngung' },
+    { schwelle: 165, art: 'geld',     cent: 40000, text: '400 €' },
+    { schwelle: 210, art: 'kompost',  menge: 2, text: '2× Kompost' },
+    { schwelle: 260, art: 'geld',     cent: 60000, text: '600 €' },
+    { schwelle: 315, art: 'duengung', menge: 2, text: '2× Gratis-Düngung' },
+    { schwelle: 375, art: 'goldlack', cent: 100000, text: '🥇 Gold-Lackierung für den Traktor (oder 1.000 €)' }
+  ];
+  var PASS_PUNKTE = { ernte: 1, auftrag: 5, verkauf: 2, riesen: 5 }; // Verkauf zählt nur über 100 €
+  // Paket 12: Hof-Titel aus der Hof-Wertung (reine Anzeige, keine Boni).
+  var HOF_TITEL = [
+    { min: 0,   emoji: '🌱', name: 'Kleinbauer' },
+    { min: 60,  emoji: '🚜', name: 'Bauer' },
+    { min: 160, emoji: '🌾', name: 'Gutsbesitzer' },
+    { min: 320, emoji: '🏰', name: 'Gutsherr' }
+  ];
+
   var ERFOLGE = [
     { id: 'erste-ernte',   name: 'Erste Ernte',          beschreibung: 'Ernte dein erstes Feld ab.',        pruefe: function (s) { return s.statistik.ernten >= 1; } },
     { id: 'ernten-25',     name: 'Fleißiger Bauer',      beschreibung: '25 Ernten gesamt.',                  pruefe: function (s) { return s.statistik.ernten >= 25; } },
@@ -199,7 +293,8 @@
     { id: 'auftrag-10',    name: 'Stamm-Lieferant',      beschreibung: 'Erfülle 10 Aufträge.',               pruefe: function (s) { return (s.statistik.auftraegeErfuellt || 0) >= 10; } },
     { id: 'honig-verkauf', name: 'Süßes Geschäft',       beschreibung: 'Verkaufe dein erstes Glas Honig.',   pruefe: function (s) { return (s.statistik.honigVerkauft || 0) >= 1; } },
     { id: 'muehle-gebaut', name: 'Müller',               beschreibung: 'Baue die Mühle.',                    pruefe: function (s) { return !!(s.verarbeitung && s.verarbeitung.muehle.gekauft); } },
-    { id: 'baum-1',        name: 'Obstbauer',            beschreibung: 'Pflanze deinen ersten Apfelbaum.',   pruefe: function (s) { return s.felder.some(function (f) { return !!f.baum; }); } }
+    { id: 'baum-1',        name: 'Obstbauer',            beschreibung: 'Pflanze deinen ersten Apfelbaum.',   pruefe: function (s) { return s.felder.some(function (f) { return !!f.baum; }); } },
+    { id: 'riesenjaeger',  name: 'Riesenjäger',          beschreibung: 'Ernte deine erste Riesen-Ernte (🌟).', pruefe: function (s) { return (s.statistik.riesenErnten || 0) >= 1; } }
   ];
 
   /* ---------- Level / XP ---------- */
@@ -293,6 +388,104 @@
     };
   }
 
+  // Stunde (0–23), wie sie in Europe/Berlin gerade gilt.
+  function berlinStunde(jetzt) {
+    try {
+      var fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hour12: false });
+      var teile = {};
+      fmt.formatToParts(new Date(jetzt)).forEach(function (p) { teile[p.type] = p.value; });
+      var h = parseInt(teile.hour, 10);
+      return isNaN(h) ? new Date(jetzt).getHours() : (h % 24);
+    } catch (e) {
+      return new Date(jetzt).getHours();
+    }
+  }
+  // Wochentag des Berliner Kalendertags (0 = Sonntag … 6 = Samstag), über das
+  // UTC-Datum des Berliner Tages bestimmt (wie bei berlinMontagDatum).
+  function berlinWochentag(jetzt) {
+    var t = berlinTeile(jetzt);
+    return new Date(Date.UTC(t.jahr, t.monat - 1, t.tag)).getUTCDay();
+  }
+
+  /* ---------- Runde 3, Paket 1: Glückstag (deterministisches Tagesglück) ---------- */
+
+  // Das Tagesglück steht für den ganzen Berliner Kalendertag fest (Datums-Hash,
+  // kein Neu-Würfeln beim Laden, offline-sicher). Verteilung: 15 % Top-Tag,
+  // 35 % gut, 35 % normal, 15 % Pech. Pech kippt nur die Zufalls-Chancen.
+  function tagesGlueck(jetzt) {
+    var datum = berlinDatum(jetzt);
+    var rng = samenRng('chantis-glueck-' + datum);
+    var wurf = rng();
+    var stufe = wurf < 0.15 ? 'top' : (wurf < 0.50 ? 'gut' : (wurf < 0.85 ? 'normal' : 'pech'));
+    var def = GLUECK_STUFEN[stufe];
+    var spruch = def.sprueche[Math.floor(rng() * def.sprueche.length)];
+    return {
+      stufe: stufe, datum: datum, name: def.name, emoji: def.emoji, spruch: spruch,
+      fundChance: def.fundChance, schaedlingChance: def.schaedlingChance,
+      marktFaktor: def.marktFaktor, qualitaetDelta: def.qualitaetDelta
+    };
+  }
+
+  /* ---------- Runde 3, Paket 3: Regenbogen & Sternschnuppe (nur live) ---------- */
+
+  function ueberraschungSicher(s) {
+    if (!s.ueberraschung || typeof s.ueberraschung !== 'object')
+      s.ueberraschung = { regenbogenSlot: null, schnuppeNacht: null };
+    if (typeof s.ueberraschung.regenbogenSlot === 'undefined') s.ueberraschung.regenbogenSlot = null;
+    if (typeof s.ueberraschung.schnuppeNacht === 'undefined') s.ueberraschung.schnuppeNacht = null;
+    return s.ueberraschung;
+  }
+
+  // Regenbogen: Endet ein Regen-Wetterfenster, erscheint im Folge-Slot mit
+  // 40 % Chance ein Regenbogen (deterministisch je Slot). Er bleibt für diesen
+  // Slot (bis zum nächsten Wetterwechsel, max. ein Fenster) und ist 1× abholbar.
+  function regenbogenInfo(jetzt) {
+    var slot = Math.floor(jetzt / WETTER_SLOT_MS);
+    if (wetterFuerSlot(slot - 1).id !== 'regen') return { aktiv: false };
+    var rng = samenRng('regenbogen-' + slot);
+    if (rng() >= 0.4) return { aktiv: false };
+    var betragCent = (25 + Math.floor(rng() * 51)) * 100; // 25–75 €
+    return { aktiv: true, slot: slot, betragCent: betragCent, endeAm: (slot + 1) * WETTER_SLOT_MS };
+  }
+
+  function regenbogenAbholen(s, jetzt) {
+    var info = regenbogenInfo(jetzt);
+    if (!info.aktiv) return { ok: false, fehler: 'Gerade ist kein Regenbogen über dem Hof.' };
+    var u = ueberraschungSicher(s);
+    if (u.regenbogenSlot === info.slot) return { ok: false, fehler: 'Den Schatz an diesem Regenbogen hast du schon geholt.' };
+    u.regenbogenSlot = info.slot;
+    s.geldCent += info.betragCent;
+    return { ok: true, betragCent: info.betragCent };
+  }
+
+  // Schlüssel der laufenden Nacht (21–6 Uhr): Abends zählt das Datum von heute,
+  // nach Mitternacht das von gestern – so gilt „1× pro Nacht“ über Mitternacht.
+  function nachtSchluessel(jetzt) {
+    return berlinStunde(jetzt) < 12 ? berlinDatum(jetzt - 6 * 60 * 60 * 1000) : berlinDatum(jetzt);
+  }
+
+  // Sternschnuppe: Nachts (21–6 Uhr Berlin) ist in manchen 5-Minuten-Slots eine
+  // Sternschnuppe sichtbar (deterministisch je Slot). Antippen gibt +20 XP,
+  // höchstens 1× pro Nacht. Läuft nur live – offline wird nichts nachgeholt.
+  function sternschnuppeInfo(jetzt) {
+    var stunde = berlinStunde(jetzt);
+    if (!(stunde >= 21 || stunde < 6)) return { aktiv: false };
+    var slot = Math.floor(jetzt / WETTER_SLOT_MS);
+    var rng = samenRng('schnuppe-' + slot);
+    return { aktiv: rng() < 0.3, slot: slot };
+  }
+
+  function sternschnuppeAbholen(s, jetzt) {
+    var info = sternschnuppeInfo(jetzt);
+    if (!info.aktiv) return { ok: false, fehler: 'Gerade ist keine Sternschnuppe zu sehen.' };
+    var u = ueberraschungSicher(s);
+    var schluessel = nachtSchluessel(jetzt);
+    if (u.schnuppeNacht === schluessel) return { ok: false, fehler: 'Deinen Wunsch für diese Nacht hast du schon frei.' };
+    u.schnuppeNacht = schluessel;
+    s.xp += 20;
+    return { ok: true, xp: 20 };
+  }
+
   /* ---------- Neues Spiel ---------- */
 
   function neuesFeld(id) {
@@ -300,6 +493,8 @@
       id: id, zustand: 'brach', pflanze: null,
       fortschrittMs: 0, gesamtMs: 0,
       geduengt: false, bewaessert: false, nachwuchs: false, befall: false,
+      duengerArt: null, // Runde 3: null | 'normal' | 'kompost' | 'wunder' (für Qualitäts-/Riesen-Chancen)
+      riesig: false, // Runde 3: Riesen-Ernte (Ertrag ×3), wird beim Erntereif-Werden bestimmt
       baum: null, // Welle 3: { gepflanztAm, naechsteAm, reif } – dauerhaftes Apfelbaum-Feld
       reben: null, // Runde 2: { gepflanztAm, naechsteAm, reif } – dauerhaftes Weinreben-Feld
       gewaechshaus: false, // Welle 3: Gewächshaus-Upgrade (dauerhaft)
@@ -317,6 +512,8 @@
     felder[2].gesamtMs = PFLANZEN.weizen.wachstumMs;
     var lager = {};
     ALLE_WAREN_IDS.forEach(function (id) { lager[id] = 0; });
+    var lagerSilber = {}, lagerGold = {}, qualitaetRest = {};
+    ROHWAREN_IDS.forEach(function (id) { lagerSilber[id] = 0; lagerGold[id] = 0; qualitaetRest[id] = { gold: 0, silber: 0 }; });
     var faktoren = {}, trends = {};
     ALLE_WAREN_IDS.forEach(function (id) { faktoren[id] = 1.0; trends[id] = 0; });
     return {
@@ -326,6 +523,9 @@
       felderBesitz: 3,
       felder: felder,
       lager: lager,
+      lagerSilber: lagerSilber, // Runde 3: Qualitäts-Bestände (nur Rohwaren)
+      lagerGold: lagerGold,
+      qualitaetRest: qualitaetRest, // Bruchteil-Übertrag der Qualitäts-Verteilung
       maschinen: { traktor: 1, saemaschine: 1, maehdrescher: 1 },
       siloStufe: 1,
       markt: { slot: Math.floor(jetzt / MARKT_SLOT_MS), faktoren: faktoren, trends: trends },
@@ -339,15 +539,35 @@
         baeckerei: { gekauft: false, laeuftBis: 0 },
         kocher: { gekauft: false, laeuftBis: 0 }
       },
-      funde: { naechstesSaenGratis: false, naechsterVerkaufBonus: false }, // Welle 3: aktive Fund-Boni
+      funde: { naechstesSaenGratis: false, naechsterVerkaufBonus: false, wunderduenger: 0 }, // Welle 3: aktive Fund-Boni; Runde 3: Wunderdünger-Vorrat (Händler Kalle)
       kompost: { gekauft: false, lager: 0, laeuftBis: 0, ware: null }, // Runde 2: Kompost-Tonne
-      helfer: { aktivBis: 0 }, // Runde 2: Erntehelfer Karl (Zeitstempel, bis wann er arbeitet)
+      helfer: { aktivBis: 0, karlAktionen: 0 }, // Runde 2: Erntehelfer Karl; Runde 3: Karl sammelt XP je Aktion
+      lisa: { aktivBis: 0 }, // Runde 3: Helferin Lisa (nur Bienen/Hühner/Verarbeitung/Kompost)
+      bello: { gekauft: false, naechsterFundAm: 0, letzterFundTag: null, streicheln: 0 }, // Runde 3: Hofhund
+      deko: { zaun: false, blumen: false, scheuche: false, schild: false, brunnen: false, windrad: false }, // Runde 3: nur Optik
+      skins: { // Runde 3: Fahrzeug-Lackierungen (Stufe-5-Sonderlackierung hat immer Vorrang)
+        traktor: { gekauft: { standard: true }, aktiv: 'standard' },
+        drescher: { gekauft: { standard: true }, aktiv: 'standard' },
+        goldFrei: false // Gold-Lackierung über den Hof-Pass (Stufe 10) freigeschaltet
+      },
+      kalle: { datum: null, ware: null, verkauft: 0, kompostGekauft: 0, wunderGekauft: 0 }, // Runde 3: Händler-Kontingente je Besuchstag
+      rennen: { datum: null, aktiv: null, fortschritt: 0 }, // Runde 3: Ernte-Rennen (datum = Tag des letzten Versuchs)
+      hofpass: { monat: null, punkte: 0, stufen: {} }, // Runde 3: Monats-Leiter, stufen = { stufeNr: true } abgeholt
+      ueberraschung: { regenbogenSlot: null, schnuppeNacht: null }, // Runde 3: abgeholte Live-Überraschungen
+      rekorde: { // Runde 3: zählen erst ab v10 (ältere Daten haben keine Datums-Werte)
+        groessteErnte: { wert: 0, datum: null },
+        wertvollsterVerkauf: { wert: 0, datum: null },
+        schnellsterAufstiegSek: null, schnellsterAufstiegDatum: null,
+        meisteAuftraegeWoche: { wert: 0, woche: null },
+        groessteRiesenErnte: { wert: 0, datum: null },
+        letztesLevel: null, letzterAufstiegAm: 0, auftragWoche: { woche: null, anzahl: 0 }
+      },
       geschenk: { tagIndex: 0, letztesAbholDatum: null, gratisDuengungen: 0 }, // Runde 2: Tagesgeschenk
       ziele: { woche: null, liste: [] }, // Runde 2: Wochen-Ziele (werden zeitgesteuert erzeugt)
       album: { gesammelt: {}, komplettBonus: false }, // Runde 2: Sammel-Album
       einstellungen: { ton: true, vibration: true }, // Runde 2: Sound & Vibration (Standard an)
       marktAnsicht: { sortierung: 'standard', nurBestand: false }, // Runde 2: Markt-Komfort
-      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0, schaetze: 0, honigVerkauft: 0, erntenStueck: 0, verkauftStueck: 0, geerntetProWare: {} },
+      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0, schaetze: 0, honigVerkauft: 0, erntenStueck: 0, verkauftStueck: 0, geerntetProWare: {}, riesenErnten: 0, belloFunde: 0, rennenGewonnen: 0 },
       erstelltAm: jetzt,
       zuletztAktualisiert: jetzt,
       zuletztGespeichert: jetzt
@@ -358,9 +578,95 @@
 
   function felderAnzahl(s) { return s.felderBesitz; }
   function siloKapazitaet(s) { return SILO_STUFEN[s.siloStufe - 1].kapazitaet; }
+
+  /* ---------- Runde 3, Paket 2: Qualitäts-Bestände (Silber & Gold) ---------- */
+
+  function qualitaetSicher(s) {
+    if (!s.lagerSilber || typeof s.lagerSilber !== 'object') s.lagerSilber = {};
+    if (!s.lagerGold || typeof s.lagerGold !== 'object') s.lagerGold = {};
+    if (!s.qualitaetRest || typeof s.qualitaetRest !== 'object') s.qualitaetRest = {};
+    ROHWAREN_IDS.forEach(function (id) {
+      if (typeof s.lagerSilber[id] !== 'number') s.lagerSilber[id] = 0;
+      if (typeof s.lagerGold[id] !== 'number') s.lagerGold[id] = 0;
+      if (!s.qualitaetRest[id] || typeof s.qualitaetRest[id] !== 'object') s.qualitaetRest[id] = { gold: 0, silber: 0 };
+      if (typeof s.qualitaetRest[id].gold !== 'number') s.qualitaetRest[id].gold = 0;
+      if (typeof s.qualitaetRest[id].silber !== 'number') s.qualitaetRest[id].silber = 0;
+    });
+    return s;
+  }
+  function istRohware(wareId) { return ROHWAREN_IDS.indexOf(wareId) >= 0; }
+  // Bestand einer Ware in einer Qualität ('normal' | 'silber' | 'gold').
+  function qualitaetBestand(s, wareId, qualitaet) {
+    qualitaetSicher(s);
+    if (qualitaet === 'silber') return s.lagerSilber[wareId] || 0;
+    if (qualitaet === 'gold') return s.lagerGold[wareId] || 0;
+    return s.lager[wareId] || 0;
+  }
+  // Gesamtbestand einer Ware über alle Qualitäten (für Aufträge, Silo, Badges).
+  function lagerGesamt(s, wareId) {
+    return (s.lager[wareId] || 0) + qualitaetBestand(s, wareId, 'silber') + qualitaetBestand(s, wareId, 'gold');
+  }
+  // Zieht eine Menge von einer Ware ab – immer zuerst Normal, dann Silber,
+  // dann Gold (Verarbeitung & Kompost vernichten so die Qualität ehrlich,
+  // und Aufträge liefern die wertvollen Stücke erst, wenn es sein muss).
+  function wareVerbrauchen(s, wareId, menge) {
+    qualitaetSicher(s);
+    var rest = menge, benutzt = { normal: 0, silber: 0, gold: 0 };
+    var n = Math.min(rest, s.lager[wareId] || 0);
+    s.lager[wareId] -= n; benutzt.normal = n; rest -= n;
+    if (rest > 0 && istRohware(wareId)) {
+      var si = Math.min(rest, s.lagerSilber[wareId] || 0);
+      s.lagerSilber[wareId] -= si; benutzt.silber = si; rest -= si;
+      if (rest > 0) {
+        var go = Math.min(rest, s.lagerGold[wareId] || 0);
+        s.lagerGold[wareId] -= go; benutzt.gold = go; rest -= go;
+      }
+    }
+    return benutzt;
+  }
+
+  // Gold-Chance einer Ernte (0–1): 1 % + 1 % je Spieler-Level (Basis max. 11 %),
+  // +5 Prozentpunkte gedüngt, +8 mit Kompost, +15 mit Wunderdünger (+5 Düngung
+  // und +10 Wunder-Bonus), +2/+4 durch den Präzisions-Drescher Stufe 4/5 und
+  // ±2 Prozentpunkte durch das Tagesglück. Für Baum-/Reben-Ernten (feld = null)
+  // zählen nur Level und Tagesglück (kein Dünger, kein Drescher im Spiel).
+  function goldChance(s, f, jetzt) {
+    var chance = Math.min(0.11, 0.01 + 0.01 * levelFuerXp(s.xp).level);
+    if (f) {
+      if (f.duengerArt === 'kompost') chance += 0.08;
+      else if (f.duengerArt === 'wunder') chance += 0.05 + WUNDER_GOLD_BONUS;
+      else if (f.geduengt) chance += 0.05;
+      var dstufe = s.maschinen.maehdrescher;
+      if (dstufe === 4) chance += 0.02;
+      else if (dstufe >= 5) chance += 0.04;
+    }
+    chance += tagesGlueck(jetzt).qualitaetDelta;
+    return Math.max(0, chance);
+  }
+  // Silber-Chance = 3× Gold-Chance, gedeckelt auf 33 %.
+  function silberChance(gold) { return Math.min(0.33, 3 * gold); }
+
+  // Verteilt eine Erntemenge auf die Qualitäten. Bewusst KEIN Zufalls-Wurf pro
+  // Stück, sondern eine faire Verteilung mit Bruchteil-Übertrag: Die Bruchteile
+  // sammeln sich je Ware an (qualitaetRest), bis ein ganzes Silber-/Gold-Stück
+  // zusammen ist. So gelten die Chancen im Erwartungswert exakt, kleine
+  // Chancen zahlen sich regelmäßig aus – und kein Zufalls-Stub wird gestört.
+  function qualitaetVerteilen(s, wareId, menge, goldCh, silberCh) {
+    qualitaetSicher(s);
+    var rest = s.qualitaetRest[wareId];
+    var goldRoh = menge * goldCh + rest.gold;
+    var gold = Math.floor(goldRoh);
+    rest.gold = goldRoh - gold;
+    var silberRoh = menge * silberCh + rest.silber;
+    var silber = Math.floor(silberRoh);
+    rest.silber = silberRoh - silber;
+    if (gold + silber > menge) silber = Math.max(0, menge - gold); // Deckel: nie mehr Stücke als geerntet
+    return { normal: menge - gold - silber, silber: silber, gold: gold };
+  }
+
   function siloBestand(s) {
     var n = 0;
-    ALLE_WAREN_IDS.forEach(function (id) { n += s.lager[id] || 0; });
+    ALLE_WAREN_IDS.forEach(function (id) { n += lagerGesamt(s, id); });
     return n;
   }
   function siloFrei(s) { return siloKapazitaet(s) - siloBestand(s); }
@@ -397,6 +703,7 @@
     if (f.befall) basis *= SCHAEDLING_FAKTOR; // Dünger-Bonus und Schädlings-Malus verrechnen sich multiplikativ
     basis *= (1 - drescherDaten(s).verlust);
     basis *= (1 + (drescherDaten(s).ertragBonus || 0)); // Präzisions-Ernte: +5 % (Stufe 4) / +10 % (Stufe 5)
+    if (f.riesig) basis *= RIESEN_FAKTOR; // Riesen-Ernte (Runde 3): Ertrag ×3
     return Math.max(1, Math.round(basis));
   }
 
@@ -405,12 +712,16 @@
   function ertragVorschau(s, f) {
     if (!f.pflanze) return null;
     var p = PFLANZEN[f.pflanze];
+    var goldCh = goldChance(s, f, s.zuletztAktualisiert || 0);
     return {
       basisStueck: p.ertrag * (f.nachwuchs ? (p.nachwuchsFaktor || 1) : 1),
       geduengt: !!f.geduengt,
       befall: !!f.befall,
       verlustProzent: Math.round(drescherDaten(s).verlust * 100),
       bonusProzent: Math.round((drescherDaten(s).ertragBonus || 0) * 100),
+      riesig: !!f.riesig, // Runde 3: Riesen-Ernte (Ertrag ×3) – Vorschau zeigt Chancen, nicht das Ergebnis
+      goldChanceProzent: Math.round(goldCh * 1000) / 10,
+      silberChanceProzent: Math.round(silberChance(goldCh) * 1000) / 10,
       endMenge: erwarteterErtrag(s, f)
     };
   }
@@ -496,6 +807,7 @@
       if (pflanzeDerWoche(jetzt) === wareId) preis *= WOCHEN_BONUS_FAKTOR;
       if (markttagAktiv(jetzt)) preis *= MARKTTAG_BONUS_FAKTOR;
     }
+    preis *= tagesGlueck(jetzt).marktFaktor; // Runde 3: am Top-Glückstag +5 % auf ALLE Marktpreise
     return Math.max(1, Math.round(preis));
   }
 
@@ -527,18 +839,45 @@
     var rng = optionen.rng || Math.random;
     var zeitpunkt = typeof optionen.zeitpunkt === 'number' ? optionen.zeitpunkt : s.zuletztAktualisiert;
     var pflanzeId = f.pflanze;
-    var menge = erwarteterErtrag(s, f);
+    var menge = erwarteterErtrag(s, f); // enthält bei Riesen-Ernte schon den ×3-Faktor
     var warNachwuchs = f.nachwuchs;
+    var warRiesig = !!f.riesig;
     f.befall = false; // Mit der Ernte ist der Befall vorbei (kein neuer Wurf für den Nachwuchs)
-    s.lager[pflanzeId] = (s.lager[pflanzeId] || 0) + menge;
+    f.riesig = false;
     s.xp += menge; // XP je Ernte = Ertrag des Felds
     s.statistik.ernten += 1;
     ernteZaehlen(s, pflanzeId, menge);
-    ereignisse.push({ typ: 'geerntet', feldId: f.id, pflanze: pflanzeId, menge: menge, helfer: !!optionen.helfer });
-    albumSammeln(s, pflanzeId, ereignisse);
-    // Zufalls-Fund (Welle 3, Paket 14): 5 % Chance bei eigener Feld-Ernte –
-    // auch bei der Nachwuchs-Ernte. Bei Äpfeln/Trauben gibt es keine Funde.
-    if (optionen.mitFund && rng() < FUND_CHANCE) {
+    // Zufalls-Fund (Welle 3, Paket 14): Chance je nach Tagesglück (Runde 3,
+    // Paket 1) bei eigener Feld-Ernte – auch bei der Nachwuchs-Ernte. Bei
+    // Äpfeln/Trauben gibt es keine Funde. WICHTIG: Der Fund-Wurf bleibt der
+    // erste rng-Verbraucher hier (Tests steuern ihn gezielt).
+    var fundGetroffen = false;
+    if (optionen.mitFund && rng() < tagesGlueck(zeitpunkt).fundChance) fundGetroffen = true;
+    // Qualitäts-Verteilung (Runde 3, Paket 2): faire Verteilung mit Übertrag,
+    // ganz ohne rng – Karl erntet mit denselben Regeln (nur Funde bleiben ihm
+    // verwehrt). Die Stücke landen getrennt in Normal/Silber/Gold.
+    var verteilung = { normal: menge, silber: 0, gold: 0 };
+    if (istRohware(pflanzeId)) {
+      var goldCh = goldChance(s, f, zeitpunkt);
+      verteilung = qualitaetVerteilen(s, pflanzeId, menge, goldCh, silberChance(goldCh));
+    }
+    s.lager[pflanzeId] = (s.lager[pflanzeId] || 0) + verteilung.normal;
+    if (verteilung.silber) s.lagerSilber[pflanzeId] = (s.lagerSilber[pflanzeId] || 0) + verteilung.silber;
+    if (verteilung.gold) s.lagerGold[pflanzeId] = (s.lagerGold[pflanzeId] || 0) + verteilung.gold;
+    ereignisse.push({ typ: 'geerntet', feldId: f.id, pflanze: pflanzeId, menge: menge, helfer: !!optionen.helfer, qualitaet: verteilung, riesig: warRiesig });
+    albumSammeln(s, pflanzeId, ereignisse); // Album zählt die Ware – egal in welcher Qualität
+    passPunkteGeben(s, PASS_PUNKTE.ernte, zeitpunkt); // Hof-Pass: +1 je Ernte
+    if (warRiesig) {
+      s.statistik.riesenErnten = (s.statistik.riesenErnten || 0) + 1;
+      passPunkteGeben(s, PASS_PUNKTE.riesen, zeitpunkt); // Hof-Pass: +5 für die Riesen-Ernte
+      rekordeSetzen(s, 'groessteRiesenErnte', menge, zeitpunkt);
+      ereignisse.push({ typ: 'riesen-ernte', feldId: f.id, pflanze: pflanzeId, menge: menge });
+    }
+    rekordeSetzen(s, 'groessteErnte', menge, zeitpunkt);
+    // Ernte-Rennen (Runde 3, Paket 10): zählen nur eigene Ernten (Handarbeit
+    // und Sammel-Ernte) – Karl und Lisa zählen NICHT mit.
+    if (!optionen.helfer) rennenErnteZaehlen(s, menge, zeitpunkt, ereignisse);
+    if (fundGetroffen) {
       var fund = FUNDE[Math.min(FUNDE.length - 1, Math.floor(rng() * FUNDE.length))];
       fundAnwenden(s, fund);
       s.statistik.schaetze = (s.statistik.schaetze || 0) + 1;
@@ -551,6 +890,7 @@
       f.fortschrittMs = 0;
       f.gesamtMs = p.nachwuchsMs;
       f.geduengt = false;
+      f.duengerArt = null;
       f.nachwuchs = true;
       return;
     }
@@ -559,6 +899,7 @@
     f.fortschrittMs = 0;
     f.gesamtMs = 0;
     f.geduengt = false;
+    f.duengerArt = null;
     f.nachwuchs = false;
     // Auto-Nachsaat (Sämaschine ab Stufe 3): gleiche Pflanze erneut säen, wenn bezahlbar.
     // Die Präzisions-Saat (Stufe 5) macht auch die Nachsaat 25 % günstiger.
@@ -584,10 +925,12 @@
       f.fortschrittMs = 0;
       f.gesamtMs = PFLANZEN[aktion.pflanze].wachstumMs;
       f.geduengt = false;
+      f.duengerArt = null;
       f.nachwuchs = false;
       // Schädlings-Ereignis: Beim Übergang in „wachsend“ (nach dem Säen) kann das
       // Feld von Blattläusen befallen werden (Ertrag −30 %, bis es behandelt wird).
-      f.befall = rng() < SCHAEDLING_CHANCE;
+      // Die Chance richtet sich nach dem Tagesglück (Runde 3, Paket 1).
+      f.befall = rng() < tagesGlueck(ende).schaedlingChance;
       ereignisse.push({ typ: 'gesaet', feldId: f.id, pflanze: aktion.pflanze });
       if (f.befall) ereignisse.push({ typ: 'befall', feldId: f.id, pflanze: aktion.pflanze });
     } else if (aktion.typ === 'ernten') {
@@ -599,6 +942,7 @@
   // Offline-Zeit (dt > 10 Min.) wächst neutral (Wetterfaktor 1,0), gedeckelt durch den Aufrufer.
   function aktualisiere(s, jetzt, rng) {
     var ereignisse = [];
+    rng = rng || Math.random;
     if (jetzt < s.zuletztAktualisiert) jetzt = s.zuletztAktualisiert;
     var startAktualisiert = s.zuletztAktualisiert;
     var dt = jetzt - s.zuletztAktualisiert;
@@ -628,7 +972,15 @@
         if (f.fortschrittMs >= f.gesamtMs) {
           f.fortschrittMs = f.gesamtMs;
           f.zustand = 'erntereif';
+          // Riesen-Ernte (Runde 3, Paket 4): Beim Erntereif-Werden steht fest,
+          // ob diese Ernte eine Riesen-Ernte wird (Ertrag ×3). Chance 1 %,
+          // gedüngt 3 %, mit Kompost 4 %. Gilt nicht für den Tomaten-Nachwuchs
+          // (der startet schon als „wachsend“ und läuft hier nicht durch).
+          var riesenChance = f.duengerArt === 'kompost' ? RIESEN_CHANCE_KOMPOST
+            : (f.geduengt ? RIESEN_CHANCE_GEDUENGT : RIESEN_CHANCE_NORMAL);
+          f.riesig = rng() < riesenChance;
           ereignisse.push({ typ: 'erntereif', feldId: f.id, pflanze: f.pflanze });
+          if (f.riesig) ereignisse.push({ typ: 'riesen-wuchs', feldId: f.id, pflanze: f.pflanze });
         }
       }
     });
@@ -668,6 +1020,23 @@
     // nach dem letzten Aktualisieren), erntet er jetzt alles Reife ein – auch
     // offline, bis seine Arbeitszeit abläuft. Funde löst er nicht aus.
     if (helferSicher(s).aktivBis > startAktualisiert) helferArbeiten(s, jetzt, ereignisse);
+
+    // Helferin Lisa (Runde 3, Paket 8): gleiche Aktiv-Regel wie Karl – sie
+    // sammelt nur Bienen/Hühner ein und holt fertige Verarbeitung ab.
+    if (lisaSicher(s).aktivBis > startAktualisiert) lisaArbeiten(s, jetzt, ereignisse);
+
+    // Hofhund Bello (Runde 3, Paket 5): Fund-Prüfung (max. 1 Fund pro Tag).
+    belloPruefen(s, jetzt, rng, ereignisse);
+
+    // Ernte-Rennen (Runde 3, Paket 10): abgelaufenes Rennen ehrlich beenden.
+    var renn = rennenSicher(s);
+    if (renn.aktiv && jetzt - renn.aktiv.startAm > RENNEN_DAUER_MS) {
+      ereignisse.push({ typ: 'rennen-vorbei', ziel: renn.aktiv.ziel });
+      renn.aktiv = null;
+    }
+
+    // Rekord-Tafel (Runde 3, Paket 12): Level-Aufstiege für den Zeit-Rekord merken
+    levelRekordPruefen(s, jetzt);
 
     // Aufträge pflegen: abgelaufene ersetzen, auf 2 aktive auffüllen (zeitgesteuert)
     auftraegePflegen(s, jetzt, rng);
@@ -753,13 +1122,17 @@
       s.auftraege.splice(idx, 1);
       return { ok: false, fehler: 'Der Auftrag ist leider abgelaufen.' };
     }
-    if ((s.lager[a.pflanze] || 0) < a.menge)
-      return { ok: false, fehler: 'Nicht genug ' + PFLANZEN[a.pflanze].name + ' im Silo (du hast ' + (s.lager[a.pflanze] || 0) + ' von ' + a.menge + ').' };
+    // Aufträge zählen die Gesamtmenge über alle Qualitäten (Runde 3, Paket 2).
+    // Geliefert wird zuerst Normal, dann Silber, dann Gold (wareVerbrauchen).
+    if (lagerGesamt(s, a.pflanze) < a.menge)
+      return { ok: false, fehler: 'Nicht genug ' + PFLANZEN[a.pflanze].name + ' im Silo (du hast ' + lagerGesamt(s, a.pflanze) + ' von ' + a.menge + ').' };
     var b = auftragBelohnung(s, a, jetzt);
-    s.lager[a.pflanze] -= a.menge;
+    wareVerbrauchen(s, a.pflanze, a.menge);
     s.geldCent += b.belohnungCent;
     s.xp += b.xp;
     s.statistik.auftraegeErfuellt = (s.statistik.auftraegeErfuellt || 0) + 1;
+    passPunkteGeben(s, PASS_PUNKTE.auftrag, jetzt); // Hof-Pass: +5 je erfülltem Auftrag
+    auftragWocheZaehlen(s, jetzt); // Rekord: meiste Aufträge in einer Woche
     s.auftraege.splice(idx, 1);
     return { ok: true, belohnungCent: b.belohnungCent, warenwertCent: b.warenwertCent, bonusCent: b.bonusCent, xp: b.xp, pflanze: a.pflanze, menge: a.menge };
   }
@@ -844,9 +1217,10 @@
 
   function fundeSicher(s) {
     if (!s.funde || typeof s.funde !== 'object')
-      s.funde = { naechstesSaenGratis: false, naechsterVerkaufBonus: false };
+      s.funde = { naechstesSaenGratis: false, naechsterVerkaufBonus: false, wunderduenger: 0 };
     if (typeof s.funde.naechstesSaenGratis !== 'boolean') s.funde.naechstesSaenGratis = false;
     if (typeof s.funde.naechsterVerkaufBonus !== 'boolean') s.funde.naechsterVerkaufBonus = false;
+    if (typeof s.funde.wunderduenger !== 'number') s.funde.wunderduenger = 0;
     return s.funde;
   }
 
@@ -926,11 +1300,14 @@
     if (!v.gekauft) return { ok: false, fehler: 'Du hast die ' + g.name + ' noch nicht gebaut.' };
     if (v.laeuftBis && jetzt < v.laeuftBis) return { ok: false, fehler: 'Die ' + g.name + ' arbeitet noch.' };
     if (v.laeuftBis) return { ok: false, fehler: 'Die Ware in der ' + g.name + ' ist fertig – hol sie erst ab.' };
-    if ((s.lager[g.von] || 0) < g.vonMenge)
-      return { ok: false, fehler: 'Nicht genug ' + wareName(g.von) + ' im Silo (du hast ' + (s.lager[g.von] || 0) + ' von ' + g.vonMenge + ').' };
+    // Verarbeitung vernichtet Qualität (Runde 3, Paket 2): Der Verbrauch zählt
+    // über alle Qualitäten und nimmt zuerst Normal, dann Silber, dann Gold –
+    // das Ergebnis ist immer Normal-Ware. Das steht auch so in der Ansicht.
+    if (lagerGesamt(s, g.von) < g.vonMenge)
+      return { ok: false, fehler: 'Nicht genug ' + wareName(g.von) + ' im Silo (du hast ' + lagerGesamt(s, g.von) + ' von ' + g.vonMenge + ').' };
     if (siloFrei(s) + g.vonMenge < g.zuMenge)
       return { ok: false, fehler: 'Das Silo ist zu voll – das Ergebnis hätte keinen Platz. Erst verkaufen oder Silo ausbauen.' };
-    s.lager[g.von] -= g.vonMenge;
+    wareVerbrauchen(s, g.von, g.vonMenge);
     v.laeuftBis = jetzt + g.dauerMs;
     return { ok: true, endeAm: v.laeuftBis };
   }
@@ -989,11 +1366,19 @@
     if (f.baum.reif <= 0) return { ok: false, fehler: 'Noch keine reifen Äpfel am Baum.' };
     if (siloFrei(s) < f.baum.reif) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
     var menge = f.baum.reif;
-    s.lager.aepfel = (s.lager.aepfel || 0) + menge;
+    // Äpfel sind Rohware (Runde 3, Paket 2): Die Ernte verteilt sich auf
+    // Normal/Silber/Gold – nur Level- und Tagesglück-Boni (kein Dünger/Drescher).
+    var goldChA = goldChance(s, null, s.zuletztAktualisiert || 0);
+    var vertA = qualitaetVerteilen(s, 'aepfel', menge, goldChA, silberChance(goldChA));
+    s.lager.aepfel = (s.lager.aepfel || 0) + vertA.normal;
+    if (vertA.silber) s.lagerSilber.aepfel = (s.lagerSilber.aepfel || 0) + vertA.silber;
+    if (vertA.gold) s.lagerGold.aepfel = (s.lagerGold.aepfel || 0) + vertA.gold;
     f.baum.reif = 0;
     ernteZaehlen(s, 'aepfel', menge);
+    passPunkteGeben(s, PASS_PUNKTE.ernte, s.zuletztAktualisiert || 0);
+    rekordeSetzen(s, 'groessteErnte', menge, s.zuletztAktualisiert || 0);
     var albumA = albumSammeln(s, 'aepfel', null);
-    return { ok: true, menge: menge, albumNeu: albumA.neu, albumBonusCent: albumA.bonusCent };
+    return { ok: true, menge: menge, qualitaet: vertA, albumNeu: albumA.neu, albumBonusCent: albumA.bonusCent };
   }
 
   /* ---------- Welle 3: Gewächshaus-Feld ---------- */
@@ -1052,11 +1437,18 @@
     if (f.reben.reif <= 0) return { ok: false, fehler: 'Noch keine reifen Trauben an den Reben.' };
     if (siloFrei(s) < f.reben.reif) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
     var menge = f.reben.reif;
-    s.lager.trauben = (s.lager.trauben || 0) + menge;
+    // Trauben sind Rohware (Runde 3, Paket 2): Qualitäts-Verteilung wie bei Äpfeln.
+    var goldChT = goldChance(s, null, s.zuletztAktualisiert || 0);
+    var vertT = qualitaetVerteilen(s, 'trauben', menge, goldChT, silberChance(goldChT));
+    s.lager.trauben = (s.lager.trauben || 0) + vertT.normal;
+    if (vertT.silber) s.lagerSilber.trauben = (s.lagerSilber.trauben || 0) + vertT.silber;
+    if (vertT.gold) s.lagerGold.trauben = (s.lagerGold.trauben || 0) + vertT.gold;
     f.reben.reif = 0;
     ernteZaehlen(s, 'trauben', menge);
+    passPunkteGeben(s, PASS_PUNKTE.ernte, s.zuletztAktualisiert || 0);
+    rekordeSetzen(s, 'groessteErnte', menge, s.zuletztAktualisiert || 0);
     var albumT = albumSammeln(s, 'trauben', null);
-    return { ok: true, menge: menge, albumNeu: albumT.neu, albumBonusCent: albumT.bonusCent };
+    return { ok: true, menge: menge, qualitaet: vertT, albumNeu: albumT.neu, albumBonusCent: albumT.bonusCent };
   }
 
   /* ---------- Runde 2, Paket 10: Kompost-Tonne ---------- */
@@ -1112,16 +1504,19 @@
     if (k.lager >= KOMPOST_MAX) return { ok: false, fehler: 'Das Kompost-Lager ist voll (max. ' + KOMPOST_MAX + ' Stück).' };
     if (KOMPOST_WAREN.indexOf(wareId) < 0)
       return { ok: false, fehler: 'In die Kompost-Tonne kommen nur Feld-, Baum- und Rebenfrüchte – keine verarbeiteten Waren, kein Honig, keine Eier.' };
-    if ((s.lager[wareId] || 0) < KOMPOST_EINGABE)
-      return { ok: false, fehler: 'Nicht genug ' + wareName(wareId) + ' im Silo (du hast ' + (s.lager[wareId] || 0) + ' von ' + KOMPOST_EINGABE + ').' };
-    s.lager[wareId] -= KOMPOST_EINGABE;
+    // Kompost-Erzeugung vernichtet Qualität wie die Verarbeitung (Runde 3,
+    // Paket 2): Verbrauch über alle Qualitäten, zuerst Normal, dann Silber/Gold.
+    if (lagerGesamt(s, wareId) < KOMPOST_EINGABE)
+      return { ok: false, fehler: 'Nicht genug ' + wareName(wareId) + ' im Silo (du hast ' + lagerGesamt(s, wareId) + ' von ' + KOMPOST_EINGABE + ').' };
+    wareVerbrauchen(s, wareId, KOMPOST_EINGABE);
     k.laeuftBis = jetzt + KOMPOST_DAUER_MS;
     k.ware = wareId;
     return { ok: true, endeAm: k.laeuftBis };
   }
 
   // Mit Kompost düngen: wirkt exakt wie die 15-€-Düngung (+50 % Ertrag), kostet
-  // aber 1 Kompost statt Geld.
+  // aber 1 Kompost statt Geld. Merkt sich die Dünger-Art (Runde 3: Kompost gibt
+  // +8 Prozentpunkte Gold-Chance statt +5).
   function duengenMitKompost(s, feldId) {
     var f = feld(s, feldId);
     if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
@@ -1131,6 +1526,27 @@
     if (k.lager <= 0) return { ok: false, fehler: 'Du hast keinen Kompost da.' };
     k.lager -= 1;
     f.geduengt = true;
+    f.duengerArt = 'kompost';
+    return { ok: true };
+  }
+
+  // Mit Wunderdünger düngen (Runde 3, Paket 9): wirkt wie die normale Düngung
+  // (+50 % Ertrag) und gibt zusätzlich +10 Prozentpunkte Gold-Chance für diese
+  // Ernte. Der Wunderdünger wird beim Düngen verbraucht (wie die Gratis-Düngung)
+  // und stapelt nicht mit sich selbst – ein Feld kann nur einmal gedüngt sein.
+  // VORRANG-REGEL (dokumentiert): Wunderdünger und Kompost haben eigene Knöpfe
+  // im Feld-Blatt; der normale „Düngen“-Knopf nutzt zuerst die Gratis-Düngung
+  // (Fund), sonst Geld – nie automatisch Wunderdünger oder Kompost.
+  function duengenMitWunder(s, feldId) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (f.zustand !== 'wachsend' || f.aktion) return { ok: false, fehler: 'Düngen geht nur, während die Pflanze wächst.' };
+    if (f.geduengt) return { ok: false, fehler: 'Dieses Feld ist schon gedüngt.' };
+    var fu = fundeSicher(s);
+    if ((fu.wunderduenger || 0) <= 0) return { ok: false, fehler: 'Du hast keinen Wunderdünger da – Händler Kalle verkauft ihn mittwochs und samstags.' };
+    fu.wunderduenger -= 1;
+    f.geduengt = true;
+    f.duengerArt = 'wunder';
     return { ok: true };
   }
 
@@ -1174,28 +1590,56 @@
 
   function helferSicher(s) {
     if (!s.helfer || typeof s.helfer !== 'object' || typeof s.helfer.aktivBis !== 'number')
-      s.helfer = { aktivBis: 0 };
+      s.helfer = { aktivBis: 0, karlAktionen: 0 };
+    if (typeof s.helfer.karlAktionen !== 'number') s.helfer.karlAktionen = 0;
     return s.helfer;
   }
   function helferAktiv(s, jetzt) { return helferSicher(s).aktivBis > jetzt; }
 
-  // Karl anheuern oder verlängern: 150 € je 30 Min. Die Gesamt-Restzeit darf
-  // 2 Stunden nicht überschreiten (max. 2 Std. am Stück buchbar).
+  // Runde 3, Paket 8: Karl sammelt XP pro erledigter Aktion (Ernte/Abholung)
+  // und steigt in 5 Leveln auf. Je Level wird sein Lohn 5 % günstiger
+  // (150 € → 142,50 € → 135 € → 127,50 € → 120 €). Ab Karl-Level 3 behandelt
+  // er befallene Felder automatisch (10 €, nur wenn das Guthaben reicht).
+  function karlLevelInfo(s) {
+    var aktionen = helferSicher(s).karlAktionen;
+    var level = 1;
+    for (var i = 0; i < KARL_XP_SCHWELLEN.length; i++) if (aktionen >= KARL_XP_SCHWELLEN[i]) level = i + 2;
+    if (level > 5) level = 5;
+    var naechste = level < 5 ? KARL_XP_SCHWELLEN[level - 1] : null;
+    return { level: level, aktionen: aktionen, naechsteSchwelle: naechste, preisCent: Math.round(HELFER_PREIS_CENT * (1 - 0.05 * (level - 1))) };
+  }
+
+  // Karl anheuern oder verlängern: Lohn je 30 Min. nach seinem Level (Runde 3).
+  // Die Gesamt-Restzeit darf 2 Stunden nicht überschreiten.
   function helferAnheuern(s, jetzt) {
     var h = helferSicher(s);
     var neuBis = Math.max(jetzt, h.aktivBis) + HELFER_DAUER_MS;
     if (neuBis - jetzt > HELFER_MAX_MS) return { ok: false, fehler: 'Karl kann höchstens 2 Stunden am Stück arbeiten – mehr geht nicht auf einmal.' };
-    if (s.geldCent < HELFER_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für den Erntehelfer (150 €).' };
-    s.geldCent -= HELFER_PREIS_CENT;
+    var preis = karlLevelInfo(s).preisCent;
+    if (s.geldCent < preis) return { ok: false, fehler: 'Nicht genug Geld für den Erntehelfer (' + euro(preis) + ').' };
+    s.geldCent -= preis;
     h.aktivBis = neuBis;
-    return { ok: true, preisCent: HELFER_PREIS_CENT, aktivBis: neuBis };
+    return { ok: true, preisCent: preis, aktivBis: neuBis };
   }
 
   // Ein Helfer-Durchlauf: erntet erntereife Felder, holt reife Äpfel/Trauben,
   // fertige Verarbeitung und Honig/Eier ins Silo – alles nur mit Silo-Platz.
-  // Er pflügt/sät/düngt NICHT und löst KEINE Zufalls-Funde aus.
+  // Er pflügt/sät/düngt NICHT und löst KEINE Zufalls-Funde aus. Karl erntet
+  // Qualität wie der Spieler (gleiche Regeln, Runde 3) und sammelt XP je
+  // Aktion; ab Level 3 behandelt er Blattläuse automatisch.
   function helferArbeiten(s, jetzt, ereignisse) {
     var gearbeitet = 0;
+    var h = helferSicher(s);
+    // Blattlaus-Auto-Behandlung (ab Karl-Level 3): kostet die üblichen 10 €,
+    // nur wenn das Guthaben reicht – und wird gemeldet.
+    if (karlLevelInfo(s).level >= 3) {
+      s.felder.forEach(function (f) {
+        if (f.id > s.felderBesitz || !f.befall) return;
+        if (s.geldCent < SCHAEDLING_BEHANDLUNG_CENT) return;
+        var rb = schaedlingBehandeln(s, f.id);
+        if (rb.ok) ereignisse.push({ typ: 'karl-behandlung', feldId: f.id, pflanze: f.pflanze });
+      });
+    }
     s.felder.forEach(function (f) {
       if (f.id > s.felderBesitz) return;
       if (f.baum && f.baum.reif > 0) {
@@ -1224,6 +1668,52 @@
     if (s.huehner && s.huehner.gekauft && s.huehner.menge > 0) {
       var re = eierSammeln(s);
       if (re.ok) { gearbeitet++; ereignisse.push({ typ: 'helfer-abgeholt', ware: 'eier', menge: re.menge }); }
+    }
+    h.karlAktionen += gearbeitet; // Karl-XP: +1 je erledigter Aktion
+    return gearbeitet;
+  }
+
+  /* ---------- Runde 3, Paket 8: Helferin Lisa ---------- */
+
+  function lisaSicher(s) {
+    if (!s.lisa || typeof s.lisa !== 'object' || typeof s.lisa.aktivBis !== 'number')
+      s.lisa = { aktivBis: 0 };
+    return s.lisa;
+  }
+  function lisaAktiv(s, jetzt) { return lisaSicher(s).aktivBis > jetzt; }
+
+  // Lisa anheuern oder verlängern: ab Spieler-Level 6, 200 € je 30 Min.,
+  // Gesamt-Restzeit höchstens 2 Stunden (wie bei Karl).
+  function lisaAnheuern(s, jetzt) {
+    if (levelFuerXp(s.xp).level < LISA_LEVEL) return { ok: false, fehler: 'Helferin Lisa gibt es erst ab Level ' + LISA_LEVEL + '.' };
+    var l = lisaSicher(s);
+    var neuBis = Math.max(jetzt, l.aktivBis) + LISA_DAUER_MS;
+    if (neuBis - jetzt > LISA_MAX_MS) return { ok: false, fehler: 'Lisa kann höchstens 2 Stunden am Stück arbeiten – mehr geht nicht auf einmal.' };
+    if (s.geldCent < LISA_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für Helferin Lisa (200 €).' };
+    s.geldCent -= LISA_PREIS_CENT;
+    l.aktivBis = neuBis;
+    return { ok: true, preisCent: LISA_PREIS_CENT, aktivBis: neuBis };
+  }
+
+  // Lisas Durchlauf: Sie sammelt NUR Honig/Eier ein und holt fertige
+  // Verarbeitung ab (alles mit Silo-Platz-Prüfung der jeweiligen Funktion).
+  // Fertiger Kompost landet ohnehin automatisch im Kompost-Lager (Tick).
+  // Sie erntet KEINE Felder, keine Äpfel und keine Trauben.
+  function lisaArbeiten(s, jetzt, ereignisse) {
+    var gearbeitet = 0;
+    Object.keys(VERARBEITUNG).forEach(function (gid) {
+      if (verarbeitungStatus(s, gid, jetzt).zustand === 'fertig') {
+        var rv = verarbeitungAbholen(s, gid, jetzt);
+        if (rv.ok) { gearbeitet++; ereignisse.push({ typ: 'lisa-abgeholt', gebaeude: gid, ware: rv.ware, menge: rv.menge }); }
+      }
+    });
+    if (s.bienen && s.bienen.gekauft && s.bienen.menge > 0) {
+      var rh = honigErnten(s);
+      if (rh.ok) { gearbeitet++; ereignisse.push({ typ: 'lisa-abgeholt', ware: 'honig', menge: rh.menge }); }
+    }
+    if (s.huehner && s.huehner.gekauft && s.huehner.menge > 0) {
+      var re = eierSammeln(s);
+      if (re.ok) { gearbeitet++; ereignisse.push({ typ: 'lisa-abgeholt', ware: 'eier', menge: re.menge }); }
     }
     return gearbeitet;
   }
@@ -1334,7 +1824,7 @@
     });
     var auftraegeBadge = 0;
     (s.auftraege || []).forEach(function (a) {
-      if (a.ablaufAm > jetzt && (s.lager[a.pflanze] || 0) >= a.menge) auftraegeBadge++;
+      if (a.ablaufAm > jetzt && lagerGesamt(s, a.pflanze) >= a.menge) auftraegeBadge++;
     });
     var verarbeitungBadge = 0;
     Object.keys(VERARBEITUNG).forEach(function (gid) {
@@ -1491,11 +1981,13 @@
     if (g.gratisDuengungen > 0) {
       g.gratisDuengungen -= 1;
       f.geduengt = true;
+      f.duengerArt = 'normal';
       return { ok: true, gratis: true };
     }
     if (s.geldCent < DUENGER_KOSTEN_CENT) return { ok: false, fehler: 'Nicht genug Geld für Dünger (15 €).' };
     s.geldCent -= DUENGER_KOSTEN_CENT;
     f.geduengt = true;
+    f.duengerArt = 'normal';
     return { ok: true };
   }
 
@@ -1579,16 +2071,47 @@
     return { ok: true };
   }
 
-  function verkaufen(s, wareId, menge, jetzt) {
+  // Verkaufen: optional mit Qualität ('normal' | 'silber' | 'gold', nur bei
+  // Rohwaren sinnvoll). Ohne Qualitäts-Angabe verkauft die Funktion wie bisher
+  // den Normal-Bestand – und bei menge 'alles' ALLE Qualitäten zusammen.
+  // Silber bringt ×1,5, Gold ×2,0 auf den effektiven Marktpreis.
+  function verkaufen(s, wareId, menge, jetzt, qualitaet) {
     var p = PFLANZEN[wareId] || WAREN[wareId];
     if (!p) return { ok: false, fehler: 'Unbekannte Ware.' };
-    var bestand = s.lager[wareId] || 0;
-    if (menge === 'alles') menge = bestand;
-    menge = Math.floor(menge);
-    if (!menge || menge <= 0) return { ok: false, fehler: 'Nichts zu verkaufen da.' };
-    if (menge > bestand) return { ok: false, fehler: 'So viel ist nicht im Silo.' };
-    var preis = marktPreisCent(s, wareId, jetzt);
-    var umsatz = preis * menge;
+    qualitaetSicher(s);
+    var preisBasis = marktPreisCent(s, wareId, jetzt);
+    var umsatz = 0, verkauftGesamt = 0;
+    var verkauftProQualitaet = { normal: 0, silber: 0, gold: 0 };
+    function teilVerkauf(q, n) {
+      if (n <= 0) return;
+      var faktor = QUALITAET_FAKTOREN[q] || 1;
+      var preisQ = Math.max(1, Math.round(preisBasis * faktor));
+      umsatz += preisQ * n;
+      verkauftGesamt += n;
+      verkauftProQualitaet[q] = n;
+      if (q === 'silber') s.lagerSilber[wareId] -= n;
+      else if (q === 'gold') s.lagerGold[wareId] -= n;
+      else s.lager[wareId] -= n;
+    }
+    if (qualitaet === 'silber' || qualitaet === 'gold') {
+      var bestandQ = qualitaetBestand(s, wareId, qualitaet);
+      var mQ = menge === 'alles' ? bestandQ : Math.floor(menge);
+      if (!mQ || mQ <= 0) return { ok: false, fehler: 'Nichts zu verkaufen da.' };
+      if (mQ > bestandQ) return { ok: false, fehler: 'So viel ist nicht im Silo.' };
+      teilVerkauf(qualitaet, mQ);
+    } else if (menge === 'alles') {
+      teilVerkauf('normal', s.lager[wareId] || 0);
+      if (istRohware(wareId)) { teilVerkauf('silber', s.lagerSilber[wareId] || 0); teilVerkauf('gold', s.lagerGold[wareId] || 0); }
+      if (verkauftGesamt <= 0) return { ok: false, fehler: 'Nichts zu verkaufen da.' };
+    } else {
+      var bestand = s.lager[wareId] || 0;
+      var m = Math.floor(menge);
+      if (!m || m <= 0) return { ok: false, fehler: 'Nichts zu verkaufen da.' };
+      if (m > bestand) return { ok: false, fehler: 'So viel ist nicht im Silo.' };
+      teilVerkauf('normal', m);
+    }
+    menge = verkauftGesamt;
+    var preis = preisBasis;
     // Fund-Bonus „Glücksklee": der nächste Verkauf bringt +10 % (wird verbraucht).
     var fundBonusCent = 0;
     if (fundeSicher(s).naechsterVerkaufBonus) {
@@ -1596,7 +2119,6 @@
       umsatz += fundBonusCent;
       s.funde.naechsterVerkaufBonus = false;
     }
-    s.lager[wareId] -= menge;
     s.geldCent += umsatz;
     s.xp += Math.floor(umsatz / 1000); // XP je Verkauf = Umsatz ÷ 10 (in €)
     s.statistik.verdientGesamtCent += umsatz;
@@ -1604,13 +2126,389 @@
     s.statistik.verkauftStueck = (s.statistik.verkauftStueck || 0) + menge;
     if (wareId === 'honig') s.statistik.honigVerkauft = (s.statistik.honigVerkauft || 0) + menge;
     if (umsatz > s.statistik.groessterVerkaufCent) s.statistik.groessterVerkaufCent = umsatz;
-    return { ok: true, umsatzCent: umsatz, preisCent: preis, menge: menge, fundBonusCent: fundBonusCent };
+    rekordeSetzen(s, 'wertvollsterVerkauf', umsatz, jetzt); // Runde 3: Rekord-Tafel
+    if (umsatz > 10000) passPunkteGeben(s, PASS_PUNKTE.verkauf, jetzt); // Hof-Pass: Verkauf über 100 € = +2
+    return { ok: true, umsatzCent: umsatz, preisCent: preis, menge: menge, fundBonusCent: fundBonusCent, qualitaeten: verkauftProQualitaet };
   }
 
   function erfolgePruefen(s) {
     return ERFOLGE.map(function (e) {
       return { id: e.id, name: e.name, beschreibung: e.beschreibung, erreicht: !!e.pruefe(s) };
     });
+  }
+
+  /* ---------- Runde 3, Paket 12: Rekorde & Hof-Titel ---------- */
+
+  function rekordeSicher(s) {
+    if (!s.rekorde || typeof s.rekorde !== 'object') s.rekorde = {};
+    var r = s.rekorde;
+    ['groessteErnte', 'wertvollsterVerkauf', 'groessteRiesenErnte'].forEach(function (k) {
+      if (!r[k] || typeof r[k] !== 'object' || typeof r[k].wert !== 'number') r[k] = { wert: 0, datum: null };
+    });
+    if (!r.meisteAuftraegeWoche || typeof r.meisteAuftraegeWoche !== 'object') r.meisteAuftraegeWoche = { wert: 0, woche: null };
+    if (typeof r.schnellsterAufstiegSek === 'undefined') r.schnellsterAufstiegSek = null;
+    if (typeof r.schnellsterAufstiegDatum === 'undefined') r.schnellsterAufstiegDatum = null;
+    if (typeof r.letztesLevel === 'undefined') r.letztesLevel = null;
+    if (typeof r.letzterAufstiegAm !== 'number') r.letzterAufstiegAm = 0;
+    if (!r.auftragWoche || typeof r.auftragWoche !== 'object') r.auftragWoche = { woche: null, anzahl: 0 };
+    return r;
+  }
+  // Setzt einen „größter Wert"-Rekord (mit Berliner Datum). Rekorde zählen erst
+  // ab diesem Update (v10) – ältere Spielstände starten ehrlich bei null.
+  function rekordeSetzen(s, schluessel, wert, jetzt) {
+    var r = rekordeSicher(s);
+    if (r[schluessel] && wert > r[schluessel].wert) {
+      r[schluessel] = { wert: wert, datum: berlinDatum(jetzt) };
+      return true;
+    }
+    return false;
+  }
+  function auftragWocheZaehlen(s, jetzt) {
+    var r = rekordeSicher(s);
+    var woche = wochenSchluessel(jetzt);
+    if (r.auftragWoche.woche !== woche) r.auftragWoche = { woche: woche, anzahl: 0 };
+    r.auftragWoche.anzahl += 1;
+    if (r.auftragWoche.anzahl > r.meisteAuftraegeWoche.wert)
+      r.meisteAuftraegeWoche = { wert: r.auftragWoche.anzahl, woche: woche };
+  }
+  // Schnellster Level-Aufstieg: misst die Zeit zwischen zwei Level-Ups.
+  // Läuft in aktualisiere() mit; der Startpunkt ist der erste Tick nach dem
+  // Update (ältere Zeiten sind nicht bekannt und werden nicht erfunden).
+  function levelRekordPruefen(s, jetzt) {
+    var r = rekordeSicher(s);
+    var lvl = levelFuerXp(s.xp).level;
+    if (r.letztesLevel === null) { r.letztesLevel = lvl; r.letzterAufstiegAm = jetzt; return; }
+    if (lvl > r.letztesLevel) {
+      var dauerSek = Math.max(0, Math.round((jetzt - r.letzterAufstiegAm) / 1000));
+      if (dauerSek > 0 && (r.schnellsterAufstiegSek === null || dauerSek < r.schnellsterAufstiegSek)) {
+        r.schnellsterAufstiegSek = dauerSek;
+        r.schnellsterAufstiegDatum = berlinDatum(jetzt);
+      }
+      r.letztesLevel = lvl;
+      r.letzterAufstiegAm = jetzt;
+    }
+  }
+  // Hof-Titel: reine Anzeige-Wertung aus Hof-Ausbau (keine Boni).
+  // Felder 10 P., Gebäude 15 P., Bienen/Hühner je 10 P., Kompost-Tonne 8 P.,
+  // Maschinen-Stufen je 5 P., Deko je 6 P., Album-Waren je 2 P.
+  function hofWertung(s) {
+    var punkte = s.felderBesitz * 10;
+    var v = verarbeitungSicher(s);
+    Object.keys(VERARBEITUNG).forEach(function (gid) { if (v[gid].gekauft) punkte += 15; });
+    if (s.bienen && s.bienen.gekauft) punkte += 10;
+    if (s.huehner && s.huehner.gekauft) punkte += 10;
+    if (kompostSicher(s).gekauft) punkte += 8;
+    punkte += (s.maschinen.traktor + s.maschinen.saemaschine + s.maschinen.maehdrescher) * 5;
+    var d = dekoSicher(s);
+    Object.keys(DEKO).forEach(function (id) { if (d[id]) punkte += 6; });
+    punkte += albumFortschritt(s).anzahl * 2;
+    var titel = HOF_TITEL[0];
+    HOF_TITEL.forEach(function (t) { if (punkte >= t.min) titel = t; });
+    return { punkte: punkte, titel: titel.name, emoji: titel.emoji };
+  }
+
+  /* ---------- Runde 3, Paket 11: Hof-Pass (Monats-Leiter) ---------- */
+
+  function passSicher(s, jetzt) {
+    if (!s.hofpass || typeof s.hofpass !== 'object') s.hofpass = { monat: null, punkte: 0, stufen: {} };
+    var monat = berlinTeile(jetzt);
+    var schluessel = monat.jahr + '-' + String(monat.monat).padStart(2, '0');
+    if (s.hofpass.monat !== schluessel) {
+      // Neuer Monat = neue Leiter; nicht abgeholte Belohnungen verfallen.
+      s.hofpass = { monat: schluessel, punkte: 0, stufen: {} };
+    }
+    if (typeof s.hofpass.punkte !== 'number') s.hofpass.punkte = 0;
+    if (!s.hofpass.stufen || typeof s.hofpass.stufen !== 'object') s.hofpass.stufen = {};
+    return s.hofpass;
+  }
+  function passPunkteGeben(s, punkte, jetzt) {
+    if (!punkte) return;
+    passSicher(s, jetzt).punkte += punkte;
+  }
+  function passInfo(s, jetzt) {
+    var p = passSicher(s, jetzt);
+    var stufen = PASS_STUFEN.map(function (st, i) {
+      return {
+        nr: i + 1, punkte: st.schwelle, art: st.art,
+        menge: st.art === 'geld' || st.art === 'goldlack' ? st.cent : st.menge,
+        text: st.text,
+        erreicht: p.punkte >= st.schwelle,
+        abgeholt: !!p.stufen[i + 1]
+      };
+    });
+    return { monat: p.monat, punkte: p.punkte, stufen: stufen };
+  }
+  function passAbholen(s, stufeNr, jetzt) {
+    var p = passSicher(s, jetzt);
+    var st = PASS_STUFEN[stufeNr - 1];
+    if (!st) return { ok: false, fehler: 'Diese Stufe gibt es nicht.' };
+    if (p.punkte < st.schwelle) return { ok: false, fehler: 'Für Stufe ' + stufeNr + ' fehlen noch Punkte.' };
+    if (p.stufen[stufeNr]) return { ok: false, fehler: 'Diese Belohnung hast du schon abgeholt.' };
+    p.stufen[stufeNr] = true;
+    if (st.art === 'geld') { s.geldCent += st.cent; return { ok: true, art: 'geld', menge: st.cent }; }
+    if (st.art === 'kompost') { kompostSicher(s).lager += st.menge; return { ok: true, art: 'kompost', menge: st.menge }; }
+    if (st.art === 'duengung') { geschenkSicher(s).gratisDuengungen += st.menge; return { ok: true, art: 'duengung', menge: st.menge }; }
+    if (st.art === 'goldlack') {
+      var sk = skinsSicher(s);
+      if (sk.goldFrei) { s.geldCent += st.cent; return { ok: true, art: 'geld', menge: st.cent, ersatz: true }; }
+      sk.goldFrei = true;
+      return { ok: true, art: 'goldlack', menge: 1 };
+    }
+    return { ok: false, fehler: 'Unbekannte Belohnung.' };
+  }
+
+  /* ---------- Runde 3, Paket 10: Ernte-Rennen ---------- */
+
+  function rennenSicher(s) {
+    if (!s.rennen || typeof s.rennen !== 'object') s.rennen = { datum: null, aktiv: null, fortschritt: 0 };
+    if (typeof s.rennen.fortschritt !== 'number') s.rennen.fortschritt = 0;
+    return s.rennen;
+  }
+  function rennenZiel(s) { return Math.min(60, 15 + 5 * levelFuerXp(s.xp).level); }
+  function rennenBelohnungCent(s) { return Math.min(50000, 15000 + 2500 * levelFuerXp(s.xp).level); }
+  function rennenInfo(s, jetzt) {
+    var r = rennenSicher(s);
+    var aktiv = !!r.aktiv;
+    return {
+      ziel: rennenZiel(s),
+      belohnungCent: rennenBelohnungCent(s),
+      xp: 20 + 5 * levelFuerXp(s.xp).level,
+      aktiv: aktiv,
+      fortschritt: aktiv ? r.fortschritt : 0,
+      restMs: aktiv ? Math.max(0, r.aktiv.startAm + RENNEN_DAUER_MS - jetzt) : 0,
+      heuteVersucht: r.datum === berlinDatum(jetzt)
+    };
+  }
+  // Das Rennen läuft in Echtzeit weiter, auch wenn die App geschlossen ist
+  // (10 Minuten sind kurz) – der Versuch zählt für den Tag, sobald er startet.
+  function rennenStarten(s, jetzt) {
+    var r = rennenSicher(s);
+    if (r.aktiv) {
+      if (jetzt - r.aktiv.startAm <= RENNEN_DAUER_MS) return { ok: false, fehler: 'Dein Ernte-Rennen läuft schon.' };
+      r.aktiv = null; // abgelaufen – der Tages-Versuch bleibt verbraucht
+    }
+    if (r.datum === berlinDatum(jetzt)) return { ok: false, fehler: 'Das Ernte-Rennen hast du heute schon versucht – morgen wieder.' };
+    r.datum = berlinDatum(jetzt);
+    r.aktiv = { startAm: jetzt, ziel: rennenZiel(s) };
+    r.fortschritt = 0;
+    return { ok: true, ziel: r.aktiv.ziel, belohnungCent: rennenBelohnungCent(s) };
+  }
+  // Zählen nur eigene Feld-Ernten (Handarbeit und Sammel-Ernte) – Karl und
+  // Lisa zählen NICHT mit. Wird aus ernteAusfuehren nur ohne helfer-Flag gerufen.
+  function rennenErnteZaehlen(s, menge, jetzt, ereignisse) {
+    var r = rennenSicher(s);
+    if (!r.aktiv) return;
+    if (jetzt - r.aktiv.startAm > RENNEN_DAUER_MS) {
+      var zielVorbei = r.aktiv.ziel;
+      r.aktiv = null;
+      ereignisse.push({ typ: 'rennen-vorbei', ziel: zielVorbei });
+      return;
+    }
+    r.fortschritt += menge;
+    if (r.fortschritt >= r.aktiv.ziel) {
+      var belohnung = rennenBelohnungCent(s);
+      var xp = 20 + 5 * levelFuerXp(s.xp).level;
+      s.geldCent += belohnung;
+      s.xp += xp;
+      s.statistik.rennenGewonnen = (s.statistik.rennenGewonnen || 0) + 1;
+      ereignisse.push({ typ: 'rennen-geschafft', belohnungCent: belohnung, xp: xp, fortschritt: r.fortschritt, ziel: r.aktiv.ziel });
+      r.aktiv = null;
+    }
+  }
+
+  /* ---------- Runde 3, Paket 5: Hofhund Bello ---------- */
+
+  function belloSicher(s) {
+    if (!s.bello || typeof s.bello !== 'object')
+      s.bello = { gekauft: false, naechsterFundAm: 0, letzterFundTag: null, streicheln: 0 };
+    if (typeof s.bello.gekauft !== 'boolean') s.bello.gekauft = false;
+    if (typeof s.bello.naechsterFundAm !== 'number') s.bello.naechsterFundAm = 0;
+    if (typeof s.bello.streicheln !== 'number') s.bello.streicheln = 0;
+    return s.bello;
+  }
+  function belloKaufen(s) {
+    var b = belloSicher(s);
+    if (b.gekauft) return { ok: false, fehler: 'Bello gehört schon zu deinem Hof.' };
+    if (levelFuerXp(s.xp).level < BELLO_LEVEL) return { ok: false, fehler: 'Bello gibt es erst ab Level ' + BELLO_LEVEL + '.' };
+    if (s.geldCent < BELLO_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für Bello (2.000 €).' };
+    s.geldCent -= BELLO_PREIS_CENT;
+    b.gekauft = true;
+    b.naechsterFundAm = 0; // erster Fund-Timer startet beim nächsten Tick
+    return { ok: true, preisCent: BELLO_PREIS_CENT };
+  }
+  function belloStreicheln(s) {
+    var b = belloSicher(s);
+    if (!b.gekauft) return { ok: false, fehler: 'Du hast noch keinen Hofhund.' };
+    b.streicheln += 1;
+    return { ok: true, streicheln: b.streicheln };
+  }
+  // Bellos Fund-Prüfung läuft in aktualisiere() mit: Alle 2–4 Std. würfelt er
+  // mit 50 % Chance einen Fund – höchstens 1 Fund pro Kalendertag. Offline-Zeit
+  // zählt mit (der Timer ist ein Zeitstempel), aber nie mehr als 1 pro Tag.
+  function belloPruefen(s, jetzt, rng, ereignisse) {
+    var b = belloSicher(s);
+    if (!b.gekauft) return;
+    var heute = berlinDatum(jetzt);
+    if (b.letzterFundTag === heute) return;
+    if (!b.naechsterFundAm) { b.naechsterFundAm = jetzt + BELLO_MIN_MS + rng() * (BELLO_MAX_MS - BELLO_MIN_MS); return; }
+    if (jetzt < b.naechsterFundAm) return;
+    if (rng() < 0.5) {
+      var wurf = rng();
+      var fund = BELLO_FUNDE[BELLO_FUNDE.length - 1], kumuliert = 0;
+      for (var i = 0; i < BELLO_FUNDE.length; i++) {
+        kumuliert += BELLO_FUNDE[i].anteil;
+        if (wurf < kumuliert) { fund = BELLO_FUNDE[i]; break; }
+      }
+      if (fund.geldCent) s.geldCent += fund.geldCent;
+      if (fund.xp) s.xp += fund.xp;
+      b.letzterFundTag = heute;
+      s.statistik.belloFunde = (s.statistik.belloFunde || 0) + 1;
+      ereignisse.push({ typ: 'bello-fund', fundId: fund.id, name: fund.name, text: fund.text, geldCent: fund.geldCent || 0, xp: fund.xp || 0 });
+    }
+    b.naechsterFundAm = jetzt + BELLO_MIN_MS + rng() * (BELLO_MAX_MS - BELLO_MIN_MS);
+  }
+
+  /* ---------- Runde 3, Paket 9: Wandernder Händler Kalle ---------- */
+
+  function kalleSicher(s, jetzt) {
+    if (!s.kalle || typeof s.kalle !== 'object')
+      s.kalle = { datum: null, ware: null, verkauft: 0, kompostGekauft: 0, wunderGekauft: 0 };
+    var heute = berlinDatum(jetzt);
+    if (s.kalle.datum !== heute) {
+      var rng = samenRng('kalle-' + heute);
+      s.kalle = {
+        datum: heute,
+        ware: ROHWAREN_IDS[Math.floor(rng() * ROHWAREN_IDS.length)],
+        verkauft: 0, kompostGekauft: 0, wunderGekauft: 0
+      };
+    }
+    return s.kalle;
+  }
+  // Kalle steht mittwochs und samstags (Berlin) am Hof.
+  function kalleInfo(s, jetzt) {
+    var wd = berlinWochentag(jetzt);
+    var da = wd === 3 || wd === 6;
+    var k = kalleSicher(s, jetzt);
+    var basis = (PFLANZEN[k.ware] || WAREN[k.ware]).basisCent;
+    return {
+      da: da,
+      ware: k.ware,
+      preisCent: Math.round(basis * 2), // Festpreis: 200 % des Basispreises
+      maxStueck: KALLE_MAX_STUECK,
+      verkauft: k.verkauft,
+      restVerkauf: Math.max(0, KALLE_MAX_STUECK - k.verkauft),
+      kompostPreisCent: KALLE_KOMPOST_PREIS_CENT, kompostRest: Math.max(0, KALLE_KOMPOST_MAX - k.kompostGekauft),
+      wunderPreisCent: KALLE_WUNDER_PREIS_CENT, wunderRest: Math.max(0, KALLE_WUNDER_MAX - k.wunderGekauft)
+    };
+  }
+  function kalleVerkaufen(s, menge, jetzt) {
+    var info = kalleInfo(s, jetzt);
+    if (!info.da) return { ok: false, fehler: 'Kalle ist heute nicht am Hof – er kommt mittwochs und samstags.' };
+    var k = kalleSicher(s, jetzt);
+    menge = Math.floor(menge);
+    if (!menge || menge <= 0) return { ok: false, fehler: 'Nichts zu verkaufen da.' };
+    if (menge > info.restVerkauf) return { ok: false, fehler: 'Kalle kauft heute höchstens noch ' + info.restVerkauf + ' Stück.' };
+    if (lagerGesamt(s, k.ware) < menge) return { ok: false, fehler: 'So viel ' + wareName(k.ware) + ' ist nicht im Silo.' };
+    wareVerbrauchen(s, k.ware, menge); // nimmt zuerst Normal, dann Silber, dann Gold
+    var umsatz = info.preisCent * menge;
+    k.verkauft += menge;
+    s.geldCent += umsatz;
+    s.xp += Math.floor(umsatz / 1000);
+    s.statistik.verdientGesamtCent += umsatz;
+    s.statistik.verkaeufe += 1;
+    s.statistik.verkauftStueck = (s.statistik.verkauftStueck || 0) + menge;
+    if (umsatz > s.statistik.groessterVerkaufCent) s.statistik.groessterVerkaufCent = umsatz;
+    rekordeSetzen(s, 'wertvollsterVerkauf', umsatz, jetzt);
+    if (umsatz > 10000) passPunkteGeben(s, PASS_PUNKTE.verkauf, jetzt);
+    return { ok: true, umsatzCent: umsatz, preisCent: info.preisCent, menge: menge, ware: k.ware };
+  }
+  function kalleKompostKaufen(s, menge, jetzt) {
+    var info = kalleInfo(s, jetzt);
+    if (!info.da) return { ok: false, fehler: 'Kalle ist heute nicht am Hof – er kommt mittwochs und samstags.' };
+    menge = Math.floor(menge);
+    if (!menge || menge <= 0) return { ok: false, fehler: 'Bitte eine Menge wählen.' };
+    if (menge > info.kompostRest) return { ok: false, fehler: 'Kalle hat heute höchstens noch ' + info.kompostRest + ' Kompost.' };
+    var kosten = KALLE_KOMPOST_PREIS_CENT * menge;
+    if (s.geldCent < kosten) return { ok: false, fehler: 'Nicht genug Geld für den Kompost.' };
+    s.geldCent -= kosten;
+    kalleSicher(s, jetzt).kompostGekauft += menge;
+    kompostSicher(s).lager += menge; // Kompost ist ein Verbrauchs-Gut – auch ohne Tonne lagerbar
+    return { ok: true, menge: menge, kostenCent: kosten };
+  }
+  function kalleWunderKaufen(s, menge, jetzt) {
+    var info = kalleInfo(s, jetzt);
+    if (!info.da) return { ok: false, fehler: 'Kalle ist heute nicht am Hof – er kommt mittwochs und samstags.' };
+    menge = Math.floor(menge);
+    if (!menge || menge <= 0) return { ok: false, fehler: 'Bitte eine Menge wählen.' };
+    if (menge > info.wunderRest) return { ok: false, fehler: 'Kalle hat heute höchstens noch ' + info.wunderRest + ' Wunderdünger.' };
+    var kosten = KALLE_WUNDER_PREIS_CENT * menge;
+    if (s.geldCent < kosten) return { ok: false, fehler: 'Nicht genug Geld für den Wunderdünger.' };
+    s.geldCent -= kosten;
+    kalleSicher(s, jetzt).wunderGekauft += menge;
+    fundeSicher(s).wunderduenger = (fundeSicher(s).wunderduenger || 0) + menge;
+    return { ok: true, menge: menge, kostenCent: kosten };
+  }
+
+  /* ---------- Runde 3, Paket 7: Hof-Dekoration & Fahrzeug-Skins ---------- */
+
+  function dekoSicher(s) {
+    if (!s.deko || typeof s.deko !== 'object') s.deko = {};
+    Object.keys(DEKO).forEach(function (id) { if (typeof s.deko[id] !== 'boolean') s.deko[id] = false; });
+    return s.deko;
+  }
+  function dekoKaufen(s, dekoId) {
+    var def = DEKO[dekoId];
+    if (!def) return { ok: false, fehler: 'Diese Dekoration gibt es nicht.' };
+    var d = dekoSicher(s);
+    if (d[dekoId]) return { ok: false, fehler: 'Die ' + def.name + ' steht schon auf deinem Hof.' };
+    if (s.geldCent < def.preisCent) return { ok: false, fehler: 'Nicht genug Geld für die ' + def.name + ' (' + euro(def.preisCent) + ').' };
+    s.geldCent -= def.preisCent;
+    d[dekoId] = true;
+    return { ok: true, preisCent: def.preisCent };
+  }
+  function skinsSicher(s) {
+    if (!s.skins || typeof s.skins !== 'object') s.skins = {};
+    ['traktor', 'drescher'].forEach(function (fz) {
+      if (!s.skins[fz] || typeof s.skins[fz] !== 'object') s.skins[fz] = { gekauft: { standard: true }, aktiv: 'standard' };
+      if (!s.skins[fz].gekauft || typeof s.skins[fz].gekauft !== 'object') s.skins[fz].gekauft = { standard: true };
+      s.skins[fz].gekauft.standard = true;
+      if (!skinDef(fz, s.skins[fz].aktiv)) s.skins[fz].aktiv = 'standard';
+    });
+    if (typeof s.skins.goldFrei !== 'boolean') s.skins.goldFrei = false;
+    return s.skins;
+  }
+  function skinKaufen(s, fahrzeug, skinId) {
+    var def = skinDef(fahrzeug, skinId);
+    if (!def) return { ok: false, fehler: 'Diese Lackierung gibt es nicht.' };
+    if (def.nurPass) return { ok: false, fehler: 'Die Gold-Lackierung gibt es nur über den Hof-Pass (Stufe 10).' };
+    var sk = skinsSicher(s);
+    if (sk[fahrzeug].gekauft[skinId]) return { ok: false, fehler: 'Diese Lackierung hast du schon.' };
+    if (s.geldCent < def.preisCent) return { ok: false, fehler: 'Nicht genug Geld für die Lackierung (' + euro(def.preisCent) + ').' };
+    s.geldCent -= def.preisCent;
+    sk[fahrzeug].gekauft[skinId] = true;
+    sk[fahrzeug].aktiv = skinId;
+    return { ok: true, preisCent: def.preisCent };
+  }
+  function skinWaehlen(s, fahrzeug, skinId) {
+    var def = skinDef(fahrzeug, skinId);
+    if (!def) return { ok: false, fehler: 'Diese Lackierung gibt es nicht.' };
+    var sk = skinsSicher(s);
+    var frei = sk[fahrzeug].gekauft[skinId] || (skinId === 'gold' && sk.goldFrei);
+    if (!frei) return { ok: false, fehler: 'Diese Lackierung hast du noch nicht.' };
+    sk[fahrzeug].aktiv = skinId;
+    return { ok: true };
+  }
+  // Effektive Lack-Farbe für die Ansicht: Die Stufe-5-Sonderlackierung bleibt
+  // den Stufe-5-Fahrzeugen vorbehalten und wird von Skins NIE überschrieben.
+  // „Standard“ heißt: kein Skin – es gilt die Lackierung der Maschinen-Stufe
+  // (Rückgabe null). Sonst liefert die Funktion die Skin-Farbe als Hex-Zahl.
+  function skinFarbe(s, fahrzeug) {
+    var sk = skinsSicher(s);
+    var stufe = fahrzeug === 'traktor' ? s.maschinen.traktor : s.maschinen.maehdrescher;
+    if (stufe >= 5) return fahrzeug === 'traktor' ? 0x1e5631 : 0x2b2b2b;
+    if (sk[fahrzeug].aktiv === 'standard') return null;
+    var def = skinDef(fahrzeug, sk[fahrzeug].aktiv) || skinDef(fahrzeug, 'standard');
+    return def.farbe;
   }
 
   /* ---------- Export / Import ---------- */
@@ -1697,6 +2595,29 @@
         if (typeof w !== 'number' || isNaN(w)) w = 1;
         s.maschinen[mid] = Math.max(1, Math.min(MASCHINEN[mid].stufen.length, Math.floor(w)));
       });
+      // v10 (Runde 3): Qualitäts-Lager, Tagesglück-Zustände und alle neuen
+      // Spielstand-Teile mit Standardwerten auffüllen. Bestehende Lager-Bestände
+      // bleiben komplett „Normal“ – Silber/Gold starten bei 0 (Verlust-frei).
+      qualitaetSicher(s);
+      belloSicher(s);
+      dekoSicher(s);
+      skinsSicher(s);
+      lisaSicher(s);
+      rennenSicher(s);
+      rekordeSicher(s);
+      ueberraschungSicher(s);
+      fundeSicher(s);
+      s.felder.forEach(function (f) {
+        if (typeof f.duengerArt === 'undefined') f.duengerArt = f.geduengt ? 'normal' : null;
+        if (typeof f.riesig !== 'boolean') f.riesig = false;
+      });
+      if (typeof s.statistik.riesenErnten !== 'number') s.statistik.riesenErnten = 0;
+      if (typeof s.statistik.belloFunde !== 'number') s.statistik.belloFunde = 0;
+      if (typeof s.statistik.rennenGewonnen !== 'number') s.statistik.rennenGewonnen = 0;
+      // Hof-Pass/Kalle setzen sich über ihre Sicher-Funktionen beim ersten
+      // Zugriff mit Zeitstempel selbst auf (Monats-/Tages-Schlüssel).
+      passSicher(s, Date.now());
+      kalleSicher(s, Date.now());
       // Album rückwirkend aus dem aktuellen Silo-Bestand säen (ohne Bonus-Auszahlung):
       // Was schon im Silo liegt, wurde nachweislich schon einmal gesammelt.
       ALLE_WAREN_IDS.forEach(function (id) { if ((s.lager[id] || 0) > 0) s.album.gesammelt[id] = true; });
@@ -1801,7 +2722,34 @@
     siloKaufen: siloKaufen, bewaesserungKaufen: bewaesserungKaufen,
     verkaufen: verkaufen, erfolgePruefen: erfolgePruefen,
     exportieren: exportieren, importieren: importieren,
-    formatGeld: formatGeld, formatDauer: formatDauer
+    formatGeld: formatGeld, formatDauer: formatDauer,
+    // Runde 3 (v10)
+    GLUECK_STUFEN: GLUECK_STUFEN, ROHWAREN_IDS: ROHWAREN_IDS,
+    QUALITAET_FAKTOREN: QUALITAET_FAKTOREN,
+    RIESEN_CHANCE_BASIS: RIESEN_CHANCE_NORMAL, RIESEN_CHANCE_GEDUENGT: RIESEN_CHANCE_GEDUENGT,
+    RIESEN_CHANCE_KOMPOST: RIESEN_CHANCE_KOMPOST, RIESEN_FAKTOR: RIESEN_FAKTOR,
+    BELLO_PREIS_CENT: BELLO_PREIS_CENT, BELLO_LEVEL: BELLO_LEVEL, BELLO_FUNDE: BELLO_FUNDE,
+    DEKO: DEKO, SKINS: SKINS, SKIN_PREIS_CENT: SKIN_PREIS_CENT,
+    KARL_XP_SCHWELLEN: KARL_XP_SCHWELLEN,
+    LISA_PREIS_CENT: LISA_PREIS_CENT, LISA_LEVEL: LISA_LEVEL, LISA_DAUER_MS: LISA_DAUER_MS, LISA_MAX_MS: LISA_MAX_MS,
+    KALLE_MAX_STUECK: KALLE_MAX_STUECK, KALLE_KOMPOST_PREIS_CENT: KALLE_KOMPOST_PREIS_CENT,
+    KALLE_WUNDER_PREIS_CENT: KALLE_WUNDER_PREIS_CENT, KALLE_KOMPOST_MAX: KALLE_KOMPOST_MAX, KALLE_WUNDER_MAX: KALLE_WUNDER_MAX,
+    WUNDER_GOLD_BONUS: WUNDER_GOLD_BONUS,
+    RENNEN_DAUER_MS: RENNEN_DAUER_MS, PASS_STUFEN: PASS_STUFEN, PASS_PUNKTE: PASS_PUNKTE,
+    HOF_TITEL: HOF_TITEL,
+    tagesGlueck: tagesGlueck, berlinStunde: berlinStunde, berlinWochentag: berlinWochentag, nachtSchluessel: nachtSchluessel,
+    regenbogenInfo: regenbogenInfo, regenbogenAbholen: regenbogenAbholen,
+    sternschnuppeInfo: sternschnuppeInfo, sternschnuppeAbholen: sternschnuppeAbholen,
+    lagerGesamt: lagerGesamt, qualitaetBestand: qualitaetBestand, istRohware: istRohware,
+    goldChance: goldChance, silberChance: silberChance,
+    duengenMitWunder: duengenMitWunder,
+    belloKaufen: belloKaufen, belloStreicheln: belloStreicheln,
+    dekoKaufen: dekoKaufen, skinKaufen: skinKaufen, skinWaehlen: skinWaehlen, skinFarbe: skinFarbe,
+    karlLevelInfo: karlLevelInfo, lisaAktiv: lisaAktiv, lisaAnheuern: lisaAnheuern,
+    kalleInfo: kalleInfo, kalleVerkaufen: kalleVerkaufen,
+    kalleKompostKaufen: kalleKompostKaufen, kalleWunderKaufen: kalleWunderKaufen,
+    rennenInfo: rennenInfo, rennenStarten: rennenStarten,
+    passInfo: passInfo, passAbholen: passAbholen, hofWertung: hofWertung
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

@@ -88,6 +88,17 @@
     };
   }
 
+  /* ---------- Runde 3, Paket 6: Tag-/Nacht-Stimmung (rein optisch) ---------- */
+
+  // Lichtstimmung nach Berliner Uhrzeit – reine Anzeige, KEIN Spieleinfluss.
+  function stimmungFuerStunde(stunde) {
+    stunde = ((Math.floor(stunde) % 24) + 24) % 24;
+    if (stunde >= 6 && stunde < 9)   return { name: 'morgen', hintergrund: 0x3a4a2c, sonne: 0xffd9a0, sonneStaerke: 1.15, hemiStaerke: 0.85, nacht: false };
+    if (stunde >= 9 && stunde < 18)  return { name: 'tag',    hintergrund: 0x27331f, sonne: 0xfff1d6, sonneStaerke: 1.35, hemiStaerke: 0.95, nacht: false };
+    if (stunde >= 18 && stunde < 21) return { name: 'abend',  hintergrund: 0x40342a, sonne: 0xff9e5e, sonneStaerke: 0.95, hemiStaerke: 0.7, nacht: false };
+    return { name: 'nacht', hintergrund: 0x101a2a, sonne: 0x8fb4ff, sonneStaerke: 0.35, hemiStaerke: 0.4, nacht: true };
+  }
+
   /* ---------- Szenen-Aufbau ---------- */
 
   function baueSzene(THREE, L) {
@@ -95,11 +106,14 @@
     szene.background = new THREE.Color(0x27331f);
 
     // Licht: eine helle „Sonne“ + Umgebungslicht (keine Schatten-Maps –
-    // Schatten sind als dunkle Flächen unter Fahrzeugen/Bäumen gefakt)
+    // Schatten sind als dunkle Flächen unter Fahrzeugen/Bäumen gefakt).
+    // Runde 3, Paket 6: Die Lichtstimmung folgt der echten Berliner Uhrzeit.
     var sonne = new THREE.DirectionalLight(0xfff1d6, 1.35);
     sonne.position.set(18, 32, 12);
     szene.add(sonne);
-    szene.add(new THREE.HemisphereLight(0xd8ecff, 0x39512a, 0.95));
+    var hemi = new THREE.HemisphereLight(0xd8ecff, 0x39512a, 0.95);
+    szene.add(hemi);
+    var aktuelleStimmung = stimmungFuerStunde(12);
 
     // Gemeinsame Geometrien (werden von allen Meshes geteilt)
     var GEO = {
@@ -152,6 +166,245 @@
     wiese.position.y = -0.32;
     szene.add(wiese);
 
+    /* ----- Runde 3: Hof-Leben (Stimmung, Bello, Deko, Überraschungen) ----- */
+
+    // Hof-Ausdehnung (für Zaun & Co.): Raster aus feldPosition abgeleitet
+    var HOF = { x: (SPALTEN - 1) / 2 * (FELD_B + LUECKE) + FELD_B / 2, z: 1.5 * (FELD_T + LUECKE) + FELD_T / 2 };
+
+    // Sterne (nur nachts sichtbar): feste Punkte hoch über dem Hof
+    var sterneGruppe = new THREE.Group();
+    (function () {
+      var rngS = feldZufall(777);
+      var sternMat = new THREE.MeshBasicMaterial({ color: 0xdceaff });
+      for (var i = 0; i < 90; i++) {
+        var st = new THREE.Mesh(GEO.kugel, sternMat);
+        var r = 0.08 + rngS() * 0.12;
+        st.scale.set(r, r, r);
+        st.position.set((rngS() - 0.5) * 150, 26 + rngS() * 22, (rngS() - 0.5) * 150);
+        sterneGruppe.add(st);
+      }
+    })();
+    sterneGruppe.visible = false;
+    szene.add(sterneGruppe);
+
+    // Schmetterlinge (tagsüber): zwei flatternde Flügel an einem Körper
+    var schmetterlinge = [];
+    var schmetterlingGruppe = new THREE.Group();
+    (function () {
+      var farben = [0xff8a65, 0xfff176, 0x81d4fa, 0xf48fb1];
+      for (var i = 0; i < 4; i++) {
+        var g = new THREE.Group();
+        var fm = mat(farben[i % farben.length], { roughness: 0.6 });
+        var fl = kiste(GEO.box, fm, 0.34, 0.03, 0.24, -0.18, 0, 0);
+        var fr = kiste(GEO.box, fm, 0.34, 0.03, 0.24, 0.18, 0, 0);
+        var koerper = kiste(GEO.box, mat(0x37474f), 0.07, 0.07, 0.3, 0, 0, 0);
+        g.add(fl); g.add(fr); g.add(koerper);
+        g.userData = { fluegelL: fl, fluegelR: fr, phase: i * 1.7, basisX: -14 + i * 9, basisZ: -8 + (i % 2) * 14 };
+        schmetterlingGruppe.add(g);
+        schmetterlinge.push(g);
+      }
+    })();
+    szene.add(schmetterlingGruppe);
+
+    // Glühwürmchen (nachts): kleine leuchtende Punkte über den Feldern
+    var gluehwuermchen = [];
+    var gluehGruppe = new THREE.Group();
+    (function () {
+      var rngG = feldZufall(4242);
+      var gm = new THREE.MeshBasicMaterial({ color: 0xd8ff9e });
+      for (var i = 0; i < 14; i++) {
+        var p = new THREE.Mesh(GEO.kugel, gm);
+        p.scale.set(0.13, 0.13, 0.13);
+        p.userData = { phase: rngG() * 6.28, x: (rngG() - 0.5) * 34, z: (rngG() - 0.5) * 30, y: 0.8 + rngG() * 1.6 };
+        gluehGruppe.add(p);
+        gluehwuermchen.push(p);
+      }
+    })();
+    gluehGruppe.visible = false;
+    szene.add(gluehGruppe);
+
+    // Hofhund Bello (Paket 5): Low-Poly-Hund, Schwanz wedelt, läuft Wegpunkte
+    function belloBauen() {
+      var g = new THREE.Group();
+      var fell = mat(0xa9805a), fellDunkel = mat(0x8a6844);
+      var koerper = kiste(GEO.box, fell, 0.95, 0.55, 0.5, 0, 0.62, 0);
+      g.add(koerper);
+      var kopf = new THREE.Group();
+      kopf.position.set(0.62, 0.85, 0);
+      kopf.add(kiste(GEO.box, fell, 0.48, 0.44, 0.46, 0, 0, 0));
+      kopf.add(kiste(GEO.box, fellDunkel, 0.3, 0.24, 0.3, 0.3, -0.08, 0)); // Schnauze
+      kopf.add(kiste(GEO.box, mat(0x263238), 0.1, 0.1, 0.12, 0.46, -0.02, 0)); // Nase
+      var ohrL = kiste(GEO.box, fellDunkel, 0.16, 0.34, 0.08, -0.08, 0.3, -0.2);
+      var ohrR = kiste(GEO.box, fellDunkel, 0.16, 0.34, 0.08, -0.08, 0.3, 0.2);
+      kopf.add(ohrL); kopf.add(ohrR);
+      g.add(kopf);
+      [[-0.32, -0.18], [-0.32, 0.18], [0.32, -0.18], [0.32, 0.18]].forEach(function (b) {
+        g.add(kiste(GEO.box, fellDunkel, 0.13, 0.4, 0.13, b[0], 0.2, b[1]));
+      });
+      var schwanz = new THREE.Group();
+      schwanz.position.set(-0.5, 0.78, 0);
+      var schwanzMesh = kiste(GEO.box, fell, 0.42, 0.1, 0.1, -0.2, 0.1, 0);
+      schwanz.add(schwanzMesh);
+      schwanz.rotation.z = 0.5;
+      g.add(schwanz);
+      var sch = new THREE.Mesh(GEO.schatten, schattenMat);
+      sch.scale.set(1.5, 1, 0.9); sch.position.y = 0.03; sch.renderOrder = 1;
+      g.add(sch);
+      // Unsichtbare Treffer-Box: Antippen = Streicheln
+      var treffer = new THREE.Mesh(GEO.box, trefferMat);
+      treffer.scale.set(1.7, 1.6, 1.2);
+      treffer.position.y = 0.7;
+      treffer.userData.feldId = 'bello';
+      g.add(treffer);
+      return { gruppe: g, schwanz: schwanz, treffer: treffer };
+    }
+    var bello3d = null;
+
+    // Treffer-Fläche in die Raycast-Liste ein-/aushängen (Bello/Regenbogen/Schnuppe)
+    function trefferSync(mesh, aktiv) {
+      if (!mesh) return;
+      var i = trefferMeshes.indexOf(mesh);
+      if (aktiv && i < 0) trefferMeshes.push(mesh);
+      if (!aktiv && i >= 0) trefferMeshes.splice(i, 1);
+    }
+
+    // Regenbogen (Paket 3): drei Bögen über dem Hof + Treffer-Box
+    var regenbogenGruppe = new THREE.Group();
+    (function () {
+      var farben = [0xe53935, 0xfb8c00, 0xfdd835, 0x43a047, 0x1e88e5];
+      farben.forEach(function (farbe, i) {
+        var bogen = new THREE.Mesh(
+          new THREE.TorusGeometry(17 - i * 0.55, 0.28, 6, 32, Math.PI),
+          new THREE.MeshBasicMaterial({ color: farbe, transparent: true, opacity: 0.75 })
+        );
+        regenbogenGruppe.add(bogen);
+      });
+      regenbogenGruppe.position.set(0, 0.5, -6);
+      var treffer = new THREE.Mesh(GEO.box, trefferMat);
+      treffer.scale.set(36, 15, 2);
+      treffer.position.set(0, 7, 0);
+      treffer.userData.feldId = 'regenbogen';
+      regenbogenGruppe.add(treffer);
+      regenbogenGruppe.userData.treffer = treffer;
+    })();
+    regenbogenGruppe.visible = false;
+    szene.add(regenbogenGruppe);
+
+    // Sternschnuppe (Paket 3): leuchtende Kugel mit Schweif, nur nachts
+    var schnuppeGruppe = new THREE.Group();
+    (function () {
+      var kern = new THREE.Mesh(GEO.kugel, new THREE.MeshBasicMaterial({ color: 0xfffde7 }));
+      kern.scale.set(0.55, 0.55, 0.55);
+      schnuppeGruppe.add(kern);
+      var schweif = kiste(GEO.box, new THREE.MeshBasicMaterial({ color: 0xfff9c4, transparent: true, opacity: 0.5 }), 4.5, 0.12, 0.12, -2.4, 0.35, 0);
+      schnuppeGruppe.add(schweif);
+      var treffer = new THREE.Mesh(GEO.box, trefferMat);
+      treffer.scale.set(6, 3, 3);
+      treffer.userData.feldId = 'schnuppe';
+      schnuppeGruppe.add(treffer);
+      schnuppeGruppe.userData.treffer = treffer;
+      schnuppeGruppe.position.set(-16, 21, -14);
+      schnuppeGruppe.rotation.z = 0.15;
+    })();
+    schnuppeGruppe.visible = false;
+    szene.add(schnuppeGruppe);
+
+    // Hof-Dekoration (Paket 7): feste Plätze, reine Optik
+    var dekoGruppe = new THREE.Group();
+    szene.add(dekoGruppe);
+    var dekoSignatur = '';
+    var windradFluegel = null;
+    function dekoBauen(deko) {
+      gruppeLeerenDeko(dekoGruppe);
+      windradFluegel = null;
+      var holz = mat(0x8a6844), holzHell = mat(0xa9805a);
+      if (deko.zaun) { // Zaun rund um den Hof
+        var zaunM = holz;
+        var laengeX = (HOF.x + 1.6) * 2, laengeZ = (HOF.z + 1.6) * 2;
+        [[0, -(HOF.z + 1.6), laengeX, 0], [0, HOF.z + 1.6, laengeX, 0]].forEach(function (s) {
+          dekoGruppe.add(kiste(GEO.box, zaunM, s[2], 0.14, 0.1, s[0], 0.55, s[1]));
+          dekoGruppe.add(kiste(GEO.box, zaunM, s[2], 0.14, 0.1, s[0], 0.95, s[1]));
+        });
+        [[-(HOF.x + 1.6), 0], [HOF.x + 1.6, 0]].forEach(function (s) {
+          dekoGruppe.add(kiste(GEO.box, zaunM, 0.1, 0.14, laengeZ, s[0], 0.55, s[1]));
+          dekoGruppe.add(kiste(GEO.box, zaunM, 0.1, 0.14, laengeZ, s[0], 0.95, s[1]));
+        });
+        for (var px = -HOF.x - 1.6; px <= HOF.x + 1.6; px += 3.4) {
+          dekoGruppe.add(kiste(GEO.box, zaunM, 0.16, 1.1, 0.16, px, 0.55, -(HOF.z + 1.6)));
+          dekoGruppe.add(kiste(GEO.box, zaunM, 0.16, 1.1, 0.16, px, 0.55, HOF.z + 1.6));
+        }
+      }
+      if (deko.blumen) { // Blumenbeete: bunte Punkte entlang der vorderen Hofkante
+        var blumenFarben = [0xef5350, 0xfdd835, 0xab47bc, 0xff8a65, 0xffffff];
+        var rngB = feldZufall(99);
+        for (var i = 0; i < 26; i++) {
+          var bl = new THREE.Mesh(GEO.kugel, mat(blumenFarben[i % blumenFarben.length], { roughness: 0.6 }));
+          var br = 0.16 + rngB() * 0.1;
+          bl.scale.set(br, br, br);
+          bl.position.set(-HOF.x + rngB() * HOF.x * 2, 0.35, HOF.z + 0.7 + rngB() * 0.5);
+          dekoGruppe.add(bl);
+          dekoGruppe.add(kiste(GEO.box, mat(0x4e7d32), 0.08, 0.35, 0.08, bl.position.x, 0.17, bl.position.z));
+        }
+      }
+      if (deko.scheuche) { // Vogelscheuche am ersten Feld
+        var g = new THREE.Group();
+        var p1 = feldPosition(1);
+        g.position.set(p1.x + FELD_B / 2 - 0.7, 0, p1.z - FELD_T / 2 + 0.7);
+        g.add(kiste(GEO.box, holz, 0.14, 2.0, 0.14, 0, 1.0, 0));
+        g.add(kiste(GEO.box, holz, 1.3, 0.12, 0.12, 0, 1.55, 0));
+        g.add(kiste(GEO.box, mat(0x5d7fa3), 0.55, 0.8, 0.3, 0, 1.05, 0)); // Jacke
+        var kopfS = new THREE.Mesh(GEO.kugel, mat(0xe8c07a));
+        kopfS.scale.set(0.5, 0.5, 0.5); kopfS.position.y = 1.95;
+        g.add(kopfS);
+        var hut = new THREE.Mesh(GEO.zylinder, mat(0xd9a92c));
+        hut.scale.set(0.85, 0.1, 0.85); hut.position.y = 2.18;
+        g.add(hut);
+        dekoGruppe.add(g);
+      }
+      if (deko.schild) { // Hofschild am vorderen Hofrand
+        var gs = new THREE.Group();
+        gs.position.set(-HOF.x + 2.5, 0, HOF.z + 1.2);
+        gs.add(kiste(GEO.box, holz, 0.16, 1.7, 0.16, -0.8, 0.85, 0));
+        gs.add(kiste(GEO.box, holz, 0.16, 1.7, 0.16, 0.8, 0.85, 0));
+        gs.add(kiste(GEO.box, holzHell, 2.1, 0.95, 0.12, 0, 1.45, 0));
+        gs.add(kiste(GEO.box, mat(0xd9a92c), 1.7, 0.55, 0.05, 0, 1.45, 0.08));
+        dekoGruppe.add(gs);
+      }
+      if (deko.brunnen) { // Brunnen an der Hofmitte (versetzt, Felder bleiben frei)
+        var gb = new THREE.Group();
+        gb.position.set(0, 0, HOF.z + 0.4);
+        var rand = new THREE.Mesh(GEO.zylinder, mat(0x9e9e9e, { roughness: 0.7 }));
+        rand.scale.set(2.2, 0.7, 2.2); rand.position.y = 0.35;
+        gb.add(rand);
+        var wasser = new THREE.Mesh(GEO.zylinder, mat(0x4fc3f7, { roughness: 0.15 }));
+        wasser.scale.set(1.9, 0.1, 1.9); wasser.position.y = 0.62;
+        gb.add(wasser);
+        gb.add(kiste(GEO.box, holz, 0.14, 1.5, 0.14, 0, 1.1, 0));
+        gb.add(kiste(GEO.box, holz, 1.6, 0.1, 0.5, 0, 1.9, 0));
+        dekoGruppe.add(gb);
+      }
+      if (deko.windrad) { // Windrad in der hinteren Hofecke – Flügel drehen sich
+        var gw = new THREE.Group();
+        gw.position.set(HOF.x + 0.5, 0, -(HOF.z + 0.5));
+        gw.add(kiste(GEO.box, mat(0x78909c, { roughness: 0.4, metalness: 0.4 }), 0.22, 5.6, 0.22, 0, 2.8, 0));
+        var fluegel = new THREE.Group();
+        fluegel.position.set(0, 5.4, 0.35);
+        for (var w = 0; w < 4; w++) {
+          var blatt = kiste(GEO.box, mat(0xdfe9dc, { roughness: 0.4 }), 0.34, 1.5, 0.05, 0, 0.85, 0);
+          var halter = new THREE.Group();
+          halter.rotation.z = (w / 4) * Math.PI * 2;
+          halter.add(blatt);
+          fluegel.add(halter);
+        }
+        gw.add(fluegel);
+        windradFluegel = fluegel;
+        dekoGruppe.add(gw);
+      }
+    }
+    function gruppeLeerenDeko(g) {
+      for (var i = g.children.length - 1; i >= 0; i--) g.remove(g.children[i]);
+    }
+
     /* ----- Fahrzeug-Modelle (Low-Poly, lokal zeigt +x nach vorn) ----- */
 
     function radBauen(radius, breite, nabenFarbe) {
@@ -197,7 +450,7 @@
       return { gruppe: gruppe, mat: leuchtMat, spinner: spinner };
     }
 
-    function baueTraktor(stufe) {
+    function baueTraktor(stufe, farbe) {
       stufe = stufe || 1;
       var g = new THREE.Group();
       // Farbgebung je Stufe: 1/2 Basis-Grün, 3 dunkler/kräftiger, 4 mit Chrom,
@@ -210,6 +463,11 @@
         { koerper: 0x2e7d32, hell: 0x43a047, nabe: 0xd7dde3 },
         { koerper: 0x14401c, hell: 0x1d5c29, nabe: 0xe3b341 }
       ][stufe];
+      // Runde 3, Paket 7: Gekaufte Lackierung ersetzt Körper/Haube – aber NIE
+      // die Stufe-5-Sonderlackierung (die bleibt Stufe 5 vorbehalten).
+      if (typeof farbe === 'number' && stufe < 5) {
+        lack = { koerper: farbe, hell: new THREE.Color(farbe).offsetHSL(0, 0, 0.09).getHex(), nabe: lack.nabe };
+      }
       var gruen = mat(lack.koerper), gruenHell = mat(lack.hell), dunkel = mat(0x37474f);
       var chrom = mat(0xd7dde3, { roughness: 0.25, metalness: 0.7 });
       var gold = mat(0xe3b341, { roughness: 0.35, metalness: 0.45 });
@@ -261,10 +519,10 @@
         leuchte.gruppe.position.set(-0.58, 2.37, 0);
         g.add(leuchte.gruppe);
       }
-      return { gruppe: g, raeder: raeder, haspel: null, halbLaenge: 1.45 * skalierung, typ: 'traktor', stufe: stufe, leuchte: leuchte };
+      return { gruppe: g, raeder: raeder, haspel: null, halbLaenge: 1.45 * skalierung, typ: 'traktor', stufe: stufe, leuchte: leuchte, farbe: typeof farbe === 'number' ? farbe : null, lichtMat: lichtMat };
     }
 
-    function baueDrescher(stufe) {
+    function baueDrescher(stufe, farbe) {
       stufe = stufe || 1;
       var g = new THREE.Group();
       // Farbgebung je Stufe: 1/2 Basis-Gold, 3 tieferes Gold, 4 mit Silber-Details,
@@ -277,6 +535,10 @@
         { koerper: 0xc9971f, dunkel: 0x8f6a12, nabe: 0xd7dde3 },
         { koerper: 0x212121, dunkel: 0xe3b341, nabe: 0xe3b341 }
       ][stufe];
+      // Runde 3, Paket 7: Skin wie beim Traktor – Stufe 5 bleibt unberührt.
+      if (typeof farbe === 'number' && stufe < 5) {
+        lack = { koerper: farbe, dunkel: new THREE.Color(farbe).offsetHSL(0, 0, -0.09).getHex(), nabe: lack.nabe };
+      }
       var gold = mat(lack.koerper), goldDunkel = mat(lack.dunkel), dunkel = mat(0x37474f);
       var chrom = mat(0xd7dde3, { roughness: 0.25, metalness: 0.7 });
       var skalierung = stufe >= 5 ? 1.12 : (stufe >= 4 ? 1.07 : 1);
@@ -289,6 +551,10 @@
       // Kabine vorn oben mit Glasfront
       g.add(kiste(GEO.box, dunkel, 0.95, 0.95, 1.6, 1.0, 2.3, 0));
       g.add(kiste(GEO.box, fensterMat, 0.2, 0.7, 1.45, 1.5, 2.32, 0));
+      // Frontlichter (Runde 3: leuchten nachts stärker)
+      var lichtMatD = mat(0xfff3a6, { emissive: new THREE.Color(0xccaa33), emissiveIntensity: 0.7 });
+      g.add(kiste(GEO.box, lichtMatD, 0.08, 0.16, 0.22, 1.52, 1.85, -0.55));
+      g.add(kiste(GEO.box, lichtMatD, 0.08, 0.16, 0.22, 1.52, 1.85, 0.55));
       // Auswurfrohr an der Seite (ab Stufe 4 in Chrom)
       var rohr = new THREE.Mesh(GEO.zylinder, stufe >= 4 ? chrom : goldDunkel);
       rohr.scale.set(0.16, 1.9, 0.16);
@@ -328,7 +594,7 @@
         leuchte.gruppe.position.set(1.0, 2.8, 0);
         g.add(leuchte.gruppe);
       }
-      return { gruppe: g, raeder: raeder, haspel: haspel, halbLaenge: 2.15 * skalierung, typ: 'maehdrescher', stufe: stufe, leuchte: leuchte };
+      return { gruppe: g, raeder: raeder, haspel: haspel, halbLaenge: 2.15 * skalierung, typ: 'maehdrescher', stufe: stufe, leuchte: leuchte, farbe: typeof farbe === 'number' ? farbe : null, lichtMat: lichtMatD };
     }
 
     /* ----- Parzellen-Inhalte ----- */
@@ -369,6 +635,7 @@
       mesh.frustumCulled = false;
       var faktor = [0.3, 0.55, 0.85, 1.15][stufe];
       if (f.pflanze === 'mais') faktor *= 1.25;
+      if (f.riesig) faktor *= 1.9; // Riesen-Ernte (Runde 3, Paket 4): übergroße Pflanzen
       var pos = pflanzenPositionen(f.id);
       pos.forEach(function (p, i) {
         dummy.position.set(p.x, 0.42 * faktor, p.z);
@@ -698,7 +965,7 @@
         var fr = Math.min(1, Math.max(0, (jetzt - f.reben.gepflanztAm) / L.REBEN_WACHSEN_MS));
         return 'reben:r' + f.reben.reif + ':w' + Math.floor(fr * 12);
       }
-      var s = f.zustand + ':' + (f.pflanze || '') + ':' + (f.gewaechshaus ? 'g' : '') + ':' + (f.befall ? 'b' : '');
+      var s = f.zustand + ':' + (f.pflanze || '') + ':' + (f.gewaechshaus ? 'g' : '') + ':' + (f.befall ? 'b' : '') + ':' + (f.riesig ? 'R' : '');
       if (f.aktion) s += ':akt:' + f.aktion.typ + ':' + (f.aktion.pflanze || '');
       else if (f.zustand === 'wachsend') s += ':st' + wachstumsStufe(f);
       return s;
@@ -714,12 +981,12 @@
       }
     }
 
-    function fahrzeugAktualisieren(e, f, jetzt, stufe) {
+    function fahrzeugAktualisieren(e, f, jetzt, stufe, farbe) {
       var typ = f.aktion.typ === 'ernten' ? 'maehdrescher' : 'traktor';
       stufe = stufe || 1;
-      if (!e.fahrzeug || e.fahrzeug.typ !== typ || e.fahrzeug.stufe !== stufe) {
+      if (!e.fahrzeug || e.fahrzeug.typ !== typ || e.fahrzeug.stufe !== stufe || e.fahrzeug.farbe !== (typeof farbe === 'number' ? farbe : null)) {
         fahrzeugEntfernen(e);
-        e.fahrzeug = typ === 'maehdrescher' ? baueDrescher(stufe) : baueTraktor(stufe);
+        e.fahrzeug = typ === 'maehdrescher' ? baueDrescher(stufe, farbe) : baueTraktor(stufe, farbe);
         e.gruppe.add(e.fahrzeug.gruppe);
       }
       var anteil = aktionsAnteil(f, jetzt);
@@ -747,6 +1014,8 @@
           fz.leuchte.mat.emissiveIntensity = (Math.floor(jetzt / 450) % 2 === 0) ? 1.7 : 0.1;
         }
       }
+      // Frontlichter: nachts deutlich heller (Runde 3, Paket 6 – nur Optik)
+      if (fz.lichtMat) fz.lichtMat.emissiveIntensity = aktuelleStimmung.nacht ? 2.4 : 0.7;
       e.fahrzeugPos = { anteil: anteil, x01: pos.x01, z01: pos.z01, bahn: pos.bahn };
       if (e.dynamik) dynamikSetzen(e, anteil);
       return true; // Bewegung → neu rendern
@@ -754,8 +1023,125 @@
 
     /* ----- Haupt-Abgleich: Spielstand → Szene ----- */
 
+    // Bello läuft Wegpunkte zwischen den eigenen Feldern ab (zeitstempel-
+    // basiert, Segment = 6 Sek.) und wedelt mit dem Schwanz.
+    function belloPosition(zustand, jetzt) {
+      var punkte = [{ x: 0, z: HOF.z + 0.4 }];
+      zustand.felder.forEach(function (f) {
+        if (f.id <= zustand.felderBesitz) {
+          var p = feldPosition(f.id);
+          punkte.push({ x: p.x + FELD_B / 2 + 0.9, z: p.z });
+        }
+      });
+      punkte.push({ x: -HOF.x - 0.5, z: 0 }, { x: HOF.x + 0.5, z: -HOF.z / 2 });
+      var seg = Math.floor(jetzt / 6000);
+      var a = punkte[seg % punkte.length];
+      var b = punkte[(seg + 1) % punkte.length];
+      var t = (jetzt % 6000) / 6000;
+      var lauf = t < 0.7 ? (t / 0.7) : 1; // 70 % laufen, 30 % stehen/schnüffeln
+      return {
+        x: a.x + (b.x - a.x) * lauf,
+        z: a.z + (b.z - a.z) * lauf,
+        winkel: Math.atan2(-(b.z - a.z), b.x - a.x),
+        laeuft: t < 0.7
+      };
+    }
+
     function aktualisiere(zustand, jetzt) {
       var geaendert = false;
+      // Tag-/Nacht-Stimmung (Paket 6): nur Licht/Himmel – kein Spieleinfluss
+      var stunde = L.berlinStunde ? L.berlinStunde(jetzt) : 12;
+      var stimmung = stimmungFuerStunde(stunde);
+      if (stimmung.name !== aktuelleStimmung.name) {
+        aktuelleStimmung = stimmung;
+        szene.background = new THREE.Color(stimmung.hintergrund);
+        sonne.color = new THREE.Color(stimmung.sonne);
+        sonne.intensity = stimmung.sonneStaerke;
+        hemi.intensity = stimmung.hemiStaerke;
+        sterneGruppe.visible = stimmung.nacht;
+        gluehGruppe.visible = stimmung.nacht;
+        schmetterlingGruppe.visible = !stimmung.nacht;
+        geaendert = true;
+      }
+      if (schmetterlingGruppe.visible) { // flattern (deterministisch aus der Zeit)
+        schmetterlinge.forEach(function (fl) {
+          var u = fl.userData;
+          fl.position.set(
+            u.basisX + Math.sin(jetzt / 2600 + u.phase) * 3.2,
+            1.5 + Math.sin(jetzt / 480 + u.phase * 2) * 0.45,
+            u.basisZ + Math.cos(jetzt / 3400 + u.phase) * 2.6
+          );
+          fl.rotation.y = Math.sin(jetzt / 2600 + u.phase) * 0.8;
+          var schlag = Math.sin(jetzt / 55 + u.phase) * 0.75;
+          u.fluegelL.rotation.z = schlag;
+          u.fluegelR.rotation.z = -schlag;
+        });
+        geaendert = true;
+      }
+      if (gluehGruppe.visible) {
+        gluehwuermchen.forEach(function (p) {
+          var u = p.userData;
+          p.position.set(
+            u.x + Math.sin(jetzt / 1900 + u.phase) * 1.6,
+            u.y + Math.sin(jetzt / 700 + u.phase) * 0.3,
+            u.z + Math.cos(jetzt / 2300 + u.phase) * 1.6
+          );
+        });
+        geaendert = true;
+      }
+      // Hofhund Bello (Paket 5)
+      var belloDa = !!(zustand.bello && zustand.bello.gekauft);
+      if (belloDa && !bello3d) {
+        bello3d = belloBauen();
+        szene.add(bello3d.gruppe);
+        trefferMeshes.push(bello3d.treffer);
+        geaendert = true;
+      } else if (!belloDa && bello3d) {
+        szene.remove(bello3d.gruppe);
+        var ti = trefferMeshes.indexOf(bello3d.treffer);
+        if (ti >= 0) trefferMeshes.splice(ti, 1);
+        bello3d = null;
+        geaendert = true;
+      }
+      if (bello3d) {
+        var bp = belloPosition(zustand, jetzt);
+        bello3d.gruppe.position.set(bp.x, 0, bp.z);
+        bello3d.gruppe.rotation.y = bp.winkel;
+        bello3d.schwanz.rotation.z = 0.5 + Math.sin(jetzt / 130) * 0.45; // Schwanz wedelt
+        bello3d.gruppe.position.y = bp.laeuft ? Math.abs(Math.sin(jetzt / 140)) * 0.06 : 0; // Traben
+        geaendert = true;
+      }
+      // Regenbogen (Paket 3): sichtbar, solange der Slot läuft und der Schatz offen ist
+      var rbInfo = L.regenbogenInfo ? L.regenbogenInfo(jetzt) : { aktiv: false };
+      var rbOffen = rbInfo.aktiv && (!zustand.ueberraschung || zustand.ueberraschung.regenbogenSlot !== rbInfo.slot);
+      if (rbOffen !== regenbogenGruppe.visible) {
+        regenbogenGruppe.visible = rbOffen;
+        trefferSync(regenbogenGruppe.userData.treffer, rbOffen);
+        geaendert = true;
+      }
+      // Sternschnuppe (Paket 3): sichtbar im aktiven Nacht-Slot, solange der Wunsch offen ist
+      var snInfo = L.sternschnuppeInfo ? L.sternschnuppeInfo(jetzt) : { aktiv: false };
+      var snOffen = snInfo.aktiv && (!zustand.ueberraschung || !L.nachtSchluessel || zustand.ueberraschung.schnuppeNacht !== L.nachtSchluessel(jetzt));
+      if (snOffen !== schnuppeGruppe.visible) {
+        schnuppeGruppe.visible = snOffen;
+        trefferSync(schnuppeGruppe.userData.treffer, snOffen);
+        geaendert = true;
+      }
+      if (schnuppeGruppe.visible) {
+        var snT = (jetzt % L.WETTER_SLOT_MS) / L.WETTER_SLOT_MS;
+        schnuppeGruppe.position.x = -16 + snT * 26;
+        schnuppeGruppe.position.y = 21 - snT * 5;
+        geaendert = true;
+      }
+      // Hof-Dekoration (Paket 7): bei Änderung neu aufbauen
+      var dSig = zustand.deko ? Object.keys(zustand.deko).filter(function (k) { return zustand.deko[k]; }).sort().join(',') : '';
+      if (dSig !== dekoSignatur) {
+        dekoSignatur = dSig;
+        dekoBauen(zustand.deko || {});
+        geaendert = true;
+      }
+      if (windradFluegel) { windradFluegel.rotation.z = jetzt / 900; geaendert = true; }
+
       zustand.felder.forEach(function (f) {
         var e = felder[f.id];
         if (!e) { e = felder[f.id] = neuerEintrag(f); geaendert = true; }
@@ -767,7 +1153,9 @@
         }
         if (f.aktion && f.id <= zustand.felderBesitz) {
           var fzStufe = f.aktion.typ === 'ernten' ? zustand.maschinen.maehdrescher : zustand.maschinen.traktor;
-          fahrzeugAktualisieren(e, f, jetzt, fzStufe);
+          var fzTyp = f.aktion.typ === 'ernten' ? 'drescher' : 'traktor';
+          var fzFarbe = L.skinFarbe ? L.skinFarbe(zustand, fzTyp) : null;
+          fahrzeugAktualisieren(e, f, jetzt, fzStufe, fzFarbe);
           geaendert = true;
         } else if (e.fahrzeug) {
           fahrzeugEntfernen(e);
@@ -782,7 +1170,16 @@
       felder: felder,
       trefferMeshes: trefferMeshes,
       aktualisiere: aktualisiere,
-      feldPosition: feldPosition
+      feldPosition: feldPosition,
+      // Runde 3: für Tests und Fehlersuche sichtbar
+      stimmung: function () { return aktuelleStimmung; },
+      belloGruppe: function () { return bello3d ? bello3d.gruppe : null; },
+      regenbogenGruppe: regenbogenGruppe,
+      schnuppeGruppe: schnuppeGruppe,
+      dekoGruppe: dekoGruppe,
+      sterneGruppe: sterneGruppe,
+      gluehGruppe: gluehGruppe,
+      schmetterlingGruppe: schmetterlingGruppe
     };
   }
 
@@ -850,6 +1247,7 @@
     bahnDeckung: bahnDeckung,
     bahnRichtung: bahnRichtung,
     aktionsAnteil: aktionsAnteil,
+    stimmungFuerStunde: stimmungFuerStunde,
     baueSzene: baueSzene,
     starte: starte
   };

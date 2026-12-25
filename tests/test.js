@@ -103,7 +103,8 @@ const MIN = 60 * 1000;
   gleich(s.felder[0].zustand, 'erntereif', 'Tomaten reif');
   L.erntenStarten(s, 1, t);
   t = warteAktionFertig(s, t, 1, 60000);
-  gleich(s.lager.tomaten, 11, 'Tomaten-Ertrag 12 × 0,9 = 10,8 → 11');
+  gleich(L.lagerGesamt(s, 'tomaten'), 11, 'Tomaten-Ertrag 12 × 0,9 = 10,8 → 11 (gesamt über alle Qualitäten)');
+  gleich(s.lagerSilber.tomaten, 1, 'Qualität (Runde 3): Auf Level 3 wird 1 von 11 Tomaten Silber (12 % Silber-Chance)');
   gleich(s.felder[0].zustand, 'wachsend', 'Tomaten wachsen nach (Nachwuchs)');
   gleich(s.felder[0].nachwuchs, true, 'Nachwuchs-Flag gesetzt');
   gleich(L.erwarteterErtrag(s, s.felder[0]), 5, 'Nachwuchs-Ertrag halb: 12 × 0,5 × 0,9 = 5,4 → 5');
@@ -112,7 +113,7 @@ const MIN = 60 * 1000;
   L.erntenStarten(s, 1, t);
   t = warteAktionFertig(s, t, 1, 60000);
   gleich(s.felder[0].zustand, 'brach', 'Nach 2. Ernte brach');
-  gleich(s.lager.tomaten, 16, 'Gesamt Tomaten 11 + 5 = 16');
+  gleich(L.lagerGesamt(s, 'tomaten'), 16, 'Gesamt Tomaten 11 + 5 = 16 (alle Qualitäten)');
 }
 
 /* ---------- Level-Sperren bei Pflanzen ---------- */
@@ -441,7 +442,8 @@ const MIN = 60 * 1000;
   gleich(s.felder[0].zustand, 'erntereif', 'Erdbeeren reif');
   L.erntenStarten(s, 1, t);
   t = warteAktionFertig(s, t, 1, 60000);
-  gleich(s.lager.erdbeeren, 8, 'Erdbeeren-Ertrag 9 × 0,9 = 8,1 → 8');
+  gleich(L.lagerGesamt(s, 'erdbeeren'), 8, 'Erdbeeren-Ertrag 9 × 0,9 = 8,1 → 8 (gesamt über alle Qualitäten)');
+  gleich(s.lagerSilber.erdbeeren, 1, 'Qualität (Runde 3): Auf Level 4 wird 1 von 8 Erdbeeren Silber (15 % Silber-Chance)');
   gleich(s.felder[0].zustand, 'wachsend', 'Erdbeeren wachsen nach (Nachwuchs)');
   gleich(s.felder[0].nachwuchs, true, 'Erdbeeren: Nachwuchs-Flag gesetzt');
   gleich(L.erwarteterErtrag(s, s.felder[0]), 4, 'Erdbeeren-Nachwuchs: 9 × 0,5 × 0,9 = 4,05 → 4');
@@ -449,7 +451,7 @@ const MIN = 60 * 1000;
   L.erntenStarten(s, 1, t);
   t = warteAktionFertig(s, t, 1, 60000);
   gleich(s.felder[0].zustand, 'brach', 'Nach 2. Erdbeer-Ernte brach');
-  gleich(s.lager.erdbeeren, 12, 'Gesamt Erdbeeren 8 + 4 = 12');
+  gleich(L.lagerGesamt(s, 'erdbeeren'), 12, 'Gesamt Erdbeeren 8 + 4 = 12 (alle Qualitäten)');
 }
 
 /* ---------- Welle 1, Paket 3: Pflanze der Woche (deterministisch, +30 %) ---------- */
@@ -1015,7 +1017,7 @@ const MIN = 60 * 1000;
 
 /* ---------- Welle 3: 5 neue Erfolge (Liste wächst auf 15) ---------- */
 {
-  gleich(L.ERFOLGE.length, 15, 'Jetzt 15 Erfolge');
+  gleich(L.ERFOLGE.length, 16, 'Jetzt 16 Erfolge (Runde 3: + Riesenjäger)');
   const s = L.neuesSpiel(T0);
   const hat = id => L.erfolgePruefen(s).find(e => e.id === id).erreicht;
   gleich(hat('auftrag-1'), false, 'Erfolg „Dorfliebling" am Anfang offen');
@@ -1569,6 +1571,526 @@ const MIN = 60 * 1000;
   roh.maschinen.traktor = 99;
   const s3 = L.importieren(JSON.stringify(roh));
   gleich(s3.maschinen.traktor, 5, 'Migration: überhöhte Stufe wird auf das neue Maximum 5 geklemmt');
+}
+
+/* ================= RUNDE 3 (v10): Die 12 Spaß-Pakete ================= */
+
+/* ---------- Paket 1: Glückstag (Determinismus + Effekte) ---------- */
+{
+  const g1 = L.tagesGlueck(T0);
+  const g2 = L.tagesGlueck(T0 + 60 * 1000); // gleicher Berliner Tag
+  gleich(g1.stufe, g2.stufe, 'Glückstag: gleiche Stufe am selben Tag (deterministisch)');
+  gleich(g1.spruch, g2.spruch, 'Glückstag: gleicher Wahrsager-Spruch am selben Tag');
+  gleich(g1.stufe, 'normal', 'Glückstag am Test-Basistag 17.12.2025 ist „normal" (Bestandstests bauen darauf)');
+  gleich(g1.fundChance, 0.05, 'Glückstag normal: Fund-Chance 5 %');
+  gleich(g1.schaedlingChance, 0.12, 'Glückstag normal: Schädlings-Chance 12 %');
+  // Verteilung über 200 Tage: alle 4 Stufen kommen vor, Top-Tage sind selten
+  const zaehler = { top: 0, gut: 0, normal: 0, pech: 0 };
+  for (let i = 0; i < 200; i++) zaehler[L.tagesGlueck(T0 + i * 24 * 60 * MIN).stufe]++;
+  ok(zaehler.top > 0 && zaehler.gut > 0 && zaehler.normal > 0 && zaehler.pech > 0, 'Glückstag: alle 4 Stufen kommen über 200 Tage vor');
+  ok(zaehler.top < 60, 'Glückstag: Top-Tage bleiben die Ausnahme (< 30 %)');
+  // Einen Top- und einen Pech-Tag suchen und die Effekte prüfen
+  let topTag = 0, pechTag = 0;
+  for (let i = 0; i < 400 && (!topTag || !pechTag); i++) {
+    const t = T0 + i * 24 * 60 * MIN;
+    const st = L.tagesGlueck(t).stufe;
+    if (st === 'top' && !topTag) topTag = t;
+    if (st === 'pech' && !pechTag) pechTag = t;
+  }
+  ok(topTag > 0 && pechTag > 0, 'Glückstag: Top- und Pech-Tag im Suchfenster gefunden');
+  const sTop = L.neuesSpiel(topTag);
+  gleich(L.marktPreisCent(sTop, 'honig', topTag), Math.round(2500 * 1.05), 'Glückstag top: +5 % auf alle Marktpreise');
+  const sPech = L.neuesSpiel(pechTag);
+  gleich(L.marktPreisCent(sPech, 'honig', pechTag), 2500, 'Glückstag Pech: kein Marktpreis-Malus (nur Chancen kippen)');
+  gleich(L.tagesGlueck(pechTag).fundChance, 0.025, 'Glückstag Pech: Fund-Chance 2,5 %');
+  gleich(L.tagesGlueck(pechTag).schaedlingChance, 0.18, 'Glückstag Pech: Schädlings-Chance 18 %');
+  gleich(L.tagesGlueck(topTag).fundChance, 0.10, 'Glückstag top: Fund-Chance 10 %');
+  gleich(L.tagesGlueck(topTag).schaedlingChance, 0.05, 'Glückstag top: Schädlings-Chance 5 %');
+}
+
+/* ---------- Paket 2: Qualitäts-Ernte (Formel, Verteilung, Verkauf, Verbrauch) ---------- */
+{
+  // Chancen-Formel an einem wachsenden Feld (Basistag = Glück „normal", Delta 0)
+  const s = L.neuesSpiel(T0);
+  const f = s.felder[2]; // Tutorial-Weizen wächst
+  gleich(Math.round(L.goldChance(s, f, T0) * 1000), 20, 'Gold-Chance Level 1 ohne Dünger: 2 %');
+  f.geduengt = true; f.duengerArt = 'normal';
+  gleich(Math.round(L.goldChance(s, f, T0) * 1000), 70, 'Gold-Chance gedüngt: +5 Prozentpunkte → 7 %');
+  f.duengerArt = 'kompost';
+  gleich(Math.round(L.goldChance(s, f, T0) * 1000), 100, 'Gold-Chance mit Kompost: +8 → 10 %');
+  f.duengerArt = 'wunder';
+  gleich(Math.round(L.goldChance(s, f, T0) * 1000), 170, 'Gold-Chance mit Wunderdünger: +5 +10 → 17 %');
+  f.duengerArt = 'normal';
+  s.maschinen.maehdrescher = 4;
+  gleich(Math.round(L.goldChance(s, f, T0) * 1000), 90, 'Gold-Chance mit Drescher Stufe 4: +2 → 9 %');
+  s.maschinen.maehdrescher = 5;
+  gleich(Math.round(L.goldChance(s, f, T0) * 1000), 110, 'Gold-Chance mit Drescher Stufe 5: +4 → 11 %');
+  gleich(Math.round(L.silberChance(0.17) * 1000), 330, 'Silber-Chance ist auf 33 % gedeckelt (3× 17 % wären 51 %)');
+  s.xp = L.xpSchwelle(20);
+  s.maschinen.maehdrescher = 1; // Drescher-Bonus hier ausklammern
+  const f2 = { geduengt: false, duengerArt: null };
+  gleich(Math.round(L.goldChance(s, f2, T0) * 1000), 110, 'Gold-Chance Basis ist auf 11 % gedeckelt (Level-Cap)');
+}
+{
+  // Verteilung mit Bruchteil-Übertrag: Level 10 → Gold 11 %, Silber 33 %
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(10);
+  let t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  L.erntenStarten(s, 3, t);
+  t = warteAktionFertig(s, t, 3, 60000);
+  // 9 Stück: Gold 9×0,11 = 0,99 → 0; Silber 9×0,33 = 2,97 → 2; Normal 7
+  gleich(s.lager.weizen, 7, 'Qualitäts-Verteilung: 7 von 9 Weizen Normal');
+  gleich(s.lagerSilber.weizen, 2, 'Qualitäts-Verteilung: 2 von 9 Weizen Silber');
+  gleich(s.lagerGold.weizen, 0, 'Qualitäts-Verteilung: 0 Gold (0,99 Übertrag sammelt sich)');
+  gleich(L.lagerGesamt(s, 'weizen'), 9, 'Qualitäts-Verteilung: Gesamtmenge bleibt exakt 9');
+  // Zweite Ernte: Übertrag wirkt – Gold 0,99+0,99 = 1,98 → 1 Gold; Silber 0,97+2,97 = 3,94 → 3
+  s.felder[2].zustand = 'erntereif'; s.felder[2].pflanze = 'weizen';
+  L.erntenStarten(s, 3, t);
+  t = warteAktionFertig(s, t, 3, 60000);
+  gleich(s.lagerGold.weizen, 1, 'Qualitäts-Übertrag: nach 2 Ernten ist 1 Gold-Weizen da');
+  gleich(s.lagerSilber.weizen, 5, 'Qualitäts-Übertrag: Silber gesamt 2 + 3 = 5');
+  gleich(L.lagerGesamt(s, 'weizen'), 18, 'Qualitäts-Übertrag: Gesamt 18 nach 2 Ernten');
+}
+{
+  // Verkauf je Qualität: Silber ×1,5, Gold ×2,0; „alles" verkauft alle Qualitäten
+  const s = L.neuesSpiel(T0);
+  s.lager.weizen = 3; s.lagerSilber.weizen = 10; s.lagerGold.weizen = 10;
+  const preis = L.marktPreisCent(s, 'weizen', T0);
+  const rS = L.verkaufen(s, 'weizen', 4, T0, 'silber');
+  gleich(rS.umsatzCent, 4 * Math.round(preis * 1.5), 'Silber-Verkauf bringt ×1,5 auf den Marktpreis');
+  gleich(s.lagerSilber.weizen, 6, 'Silber-Bestand nach Verkauf korrekt');
+  const rG = L.verkaufen(s, 'weizen', 2, T0, 'gold');
+  gleich(rG.umsatzCent, 2 * Math.round(preis * 2.0), 'Gold-Verkauf bringt ×2,0 auf den Marktpreis');
+  const rA = L.verkaufen(s, 'weizen', 'alles', T0);
+  gleich(rA.umsatzCent, 3 * preis + 6 * Math.round(preis * 1.5) + 8 * Math.round(preis * 2.0), '„Alles verkaufen" verkauft alle drei Qualitäten zum jeweiligen Faktor');
+  gleich(L.lagerGesamt(s, 'weizen'), 0, 'Nach „alles" ist der Weizen komplett verkauft');
+  // Verarbeitete Waren haben keine Qualität: Silber-Verkauf von Mehl schlägt fehl
+  const rF = L.verkaufen(s, 'mehl', 1, T0, 'silber');
+  gleich(rF.ok, false, 'Mehl (keine Rohware) hat keinen Silber-Bestand');
+}
+{
+  // Auftrag liefern über Qualitäten: zuerst Normal, dann Silber, dann Gold
+  const s = L.neuesSpiel(T0);
+  s.lager.weizen = 2; s.lagerSilber.weizen = 2; s.lagerGold.weizen = 2;
+  s.auftraege = [{ id: 77, auftraggeber: 'Test', pflanze: 'weizen', menge: 5, erstelltAm: T0, ablaufAm: T0 + 60 * MIN }];
+  const r = L.auftragLiefern(s, 77, T0);
+  gleich(r.ok, true, 'Auftrag mit gemischten Qualitäten lieferbar (Gesamtmenge zählt)');
+  gleich(s.lager.weizen, 0, 'Liefern nimmt zuerst Normal (2 weg)');
+  gleich(s.lagerSilber.weizen, 0, 'Liefern nimmt dann Silber (2 weg)');
+  gleich(s.lagerGold.weizen, 1, 'Liefern nimmt zuletzt Gold (1 von 2 weg)');
+  // Verarbeitung verbraucht in derselben Reihenfolge und macht Normal-Ware
+  const s2 = L.neuesSpiel(T0);
+  s2.geldCent = 100000000; s2.xp = L.xpSchwelle(7);
+  L.gebaeudeKaufen(s2, 'muehle');
+  s2.lager.weizen = 4; s2.lagerSilber.weizen = 6;
+  gleich(L.verarbeitungStarten(s2, 'muehle', T0).ok, true, 'Mühle startet mit gemischten Qualitäten (Gesamt 10)');
+  gleich(s2.lager.weizen, 0, 'Verarbeitung verbraucht zuerst Normal');
+  gleich(s2.lagerSilber.weizen, 0, 'Verarbeitung verbraucht dann Silber (Qualität geht verloren)');
+  const ab = L.verarbeitungAbholen(s2, 'muehle', T0 + 3 * MIN);
+  gleich(ab.ok && s2.lager.mehl, 5, 'Verarbeitungs-Ergebnis ist Normal-Ware (5 Mehl)');
+  // Kompost-Erzeugung genauso
+  const s3 = L.neuesSpiel(T0);
+  s3.geldCent = 100000000; s3.xp = L.xpSchwelle(3);
+  L.kompostKaufen(s3);
+  s3.lager.tomaten = 3; s3.lagerSilber.tomaten = 5;
+  gleich(L.kompostStarten(s3, 'tomaten', T0).ok, true, 'Kompost startet mit gemischten Qualitäten (Gesamt 8)');
+  gleich(s3.lager.tomaten + s3.lagerSilber.tomaten, 0, 'Kompost verbraucht Normal zuerst, dann Silber');
+  // Karl erntet Qualität wie der Spieler
+  const s4 = L.neuesSpiel(T0);
+  s4.xp = L.xpSchwelle(10);
+  s4.felder[2].zustand = 'erntereif'; s4.felder[2].pflanze = 'weizen'; s4.felder[2].aktion = null;
+  s4.helfer.aktivBis = T0 + 30 * MIN;
+  L.aktualisiere(s4, T0 + 1000);
+  gleich(L.lagerGesamt(s4, 'weizen'), 9, 'Karl-Ernte: Gesamtmenge 9 im Silo');
+  gleich(s4.lagerSilber.weizen, 2, 'Karl-Ernte: auch Silber-Anteil (2) wie bei eigener Ernte');
+  gleich(s4.helfer.karlAktionen, 1, 'Karl-XP: +1 Aktion für die Ernte');
+}
+
+/* ---------- Paket 4: Riesen-Ernte ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  let t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  s.felder[2].riesig = true;
+  gleich(L.erwarteterErtrag(s, s.felder[2]), 27, 'Riesen-Ernte: Ertrag ×3 (9 → 27)');
+  L.erntenStarten(s, 3, t);
+  const ev = [];
+  t = warteAktionFertig(s, t, 3, 60000);
+  gleich(L.lagerGesamt(s, 'weizen'), 27, 'Riesen-Ernte lagert 27 Stück ein');
+  gleich(s.statistik.riesenErnten, 1, 'Riesen-Ernte wird in der Statistik gezählt');
+  ok(L.erfolgePruefen(s).find(e => e.id === 'riesenjaeger').erreicht, 'Erfolg „Riesenjäger" nach der ersten Riesen-Ernte erreicht');
+  gleich(s.rekorde.groessteRiesenErnte.wert, 27, 'Rekord: größte Riesen-Ernte = 27');
+  // Wurf beim Erntereif-Werden: gedüngt 3 % – Wurf 0,02 trifft, 0,5 nicht
+  const s2 = L.neuesSpiel(T0);
+  const f2 = s2.felder[2];
+  f2.zustand = 'wachsend'; f2.geduengt = true; f2.duengerArt = 'normal';
+  f2.fortschrittMs = f2.gesamtMs - 1;
+  L.aktualisiere(s2, T0 + 5000, () => 0.02);
+  gleich(f2.riesig, true, 'Riesen-Wurf: 0,02 < 3 % (gedüngt) → Riesen-Pflanze');
+  const s3 = L.neuesSpiel(T0);
+  const f3 = s3.felder[2];
+  f3.zustand = 'wachsend'; f3.fortschrittMs = f3.gesamtMs - 1;
+  L.aktualisiere(s3, T0 + 5000, () => 0.5);
+  gleich(f3.riesig, false, 'Riesen-Wurf: 0,5 → keine Riesen-Pflanze');
+}
+
+/* ---------- Paket 5: Hofhund Bello ---------- */
+{
+  const rngQ = function (w) { let i = 0; return function () { return i < w.length ? w[i++] : 0.5; }; };
+  const s = L.neuesSpiel(T0);
+  gleich(L.belloKaufen(s).ok, false, 'Bello: Kauf vor Level 3 gesperrt');
+  s.xp = L.xpSchwelle(3); s.geldCent = 500000;
+  const rk = L.belloKaufen(s);
+  gleich(rk.ok, true, 'Bello: Kauf ab Level 3 ok');
+  gleich(s.geldCent, 300000, 'Bello kostet 2.000 €');
+  gleich(L.belloKaufen(s).ok, false, 'Bello: kein zweiter Kauf');
+  // Fund-Ablauf: Timer abgelaufen, Wurf 0,4 trifft (50 %), Wurf 0,3 → Münze (+50 €)
+  s.bello.naechsterFundAm = T0 - 1000;
+  const geldVorher = s.geldCent;
+  const ev = L.aktualisiere(s, T0 + 1000, rngQ([0.4, 0.3, 0.5]));
+  ok(ev.some(e => e.typ === 'bello-fund' && e.fundId === 'muenze'), 'Bello-Fund wird als Ereignis gemeldet (Münze)');
+  gleich(s.geldCent, geldVorher + 5000, 'Bello-Fund Münze: +50 €');
+  gleich(s.bello.letzterFundTag, L.berlinDatum(T0 + 1000), 'Bello: Fund-Tag ist gesetzt');
+  // Am selben Tag kein zweiter Fund – auch nicht mit abgelaufenem Timer
+  s.bello.naechsterFundAm = T0 - 1000;
+  const geld2 = s.geldCent;
+  const ev2 = L.aktualisiere(s, T0 + 2000, rngQ([0.4, 0.3, 0.5]));
+  ok(!ev2.some(e => e.typ === 'bello-fund'), 'Bello: höchstens 1 Fund pro Kalendertag');
+  gleich(s.geldCent, geld2, 'Bello: kein zweiter Fund am selben Tag');
+  // Offline: lange Abwesenheit bringt trotzdem nur 1 Fund
+  const s2 = L.neuesSpiel(T0);
+  s2.xp = L.xpSchwelle(3); s2.geldCent = 500000;
+  L.belloKaufen(s2);
+  s2.bello.naechsterFundAm = T0 - 1000;
+  s2.felder[2].zustand = 'brach'; s2.felder[2].pflanze = null; // Wachstums-Würfe ausklammern (rng-Reihenfolge)
+  const g2 = s2.geldCent;
+  L.aktualisiere(s2, T0 + 8 * 60 * MIN, rngQ([0.4, 0.3, 0.5]));
+  gleich(s2.geldCent, g2 + 5000, 'Bello offline: nach 8 Std. genau 1 Fund (nicht mehrere)');
+  // Streicheln zählt nur, keine Pflichten
+  gleich(L.belloStreicheln(s).ok, true, 'Bello streicheln ok');
+  gleich(s.bello.streicheln, 1, 'Streichel-Zähler läuft');
+}
+
+/* ---------- Paket 3: Regenbogen & Sternschnuppe (nur live) ---------- */
+{
+  // Regenbogen-Slot suchen: Vorgänger-Slot muss Regen sein, Folgewurf < 40 %
+  let rbJetzt = 0;
+  for (let slot = Math.floor(T0 / L.WETTER_SLOT_MS); slot < Math.floor(T0 / L.WETTER_SLOT_MS) + 500 && !rbJetzt; slot++) {
+    const kandidat = (slot + 1) * L.WETTER_SLOT_MS + 1000;
+    if (L.regenbogenInfo(kandidat).aktiv) rbJetzt = kandidat;
+  }
+  ok(rbJetzt > 0, 'Regenbogen: ein aktiver Slot wurde gefunden');
+  const s = L.neuesSpiel(rbJetzt);
+  const info = L.regenbogenInfo(rbJetzt);
+  ok(info.betragCent >= 2500 && info.betragCent <= 7500, 'Regenbogen-Schatz liegt bei 25–75 €');
+  const gVorher = s.geldCent;
+  const r = L.regenbogenAbholen(s, rbJetzt);
+  gleich(r.ok, true, 'Regenbogen antippen ok');
+  gleich(s.geldCent, gVorher + info.betragCent, 'Regenbogen-Schatz wird gutgeschrieben');
+  gleich(L.regenbogenAbholen(s, rbJetzt).ok, false, 'Regenbogen: nur 1× pro Bogen abholbar');
+  // Sternschnuppe: nachts aktiv-Slot suchen (23:00 Uhr Berlin am 17.12.2025)
+  let snJetzt = 0;
+  const nachtStart = Date.UTC(2025, 11, 17, 22, 0);
+  for (let m = 0; m < 300 && !snJetzt; m++) {
+    const kandidat = nachtStart + m * 60 * 1000;
+    if (L.sternschnuppeInfo(kandidat).aktiv) snJetzt = kandidat;
+  }
+  ok(snJetzt > 0, 'Sternschnuppe: ein aktiver Nacht-Slot wurde gefunden');
+  const s2 = L.neuesSpiel(snJetzt);
+  const xpVorher = s2.xp;
+  gleich(L.sternschnuppeAbholen(s2, snJetzt).ok, true, 'Sternschnuppe antippen ok');
+  gleich(s2.xp, xpVorher + 20, 'Sternschnuppe gibt +20 XP');
+  gleich(L.sternschnuppeAbholen(s2, snJetzt).ok, false, 'Sternschnuppe: nur 1× pro Nacht');
+  gleich(L.sternschnuppeInfo(Date.UTC(2025, 11, 17, 11, 0)).aktiv, false, 'Sternschnuppe: tagsüber (12 Uhr Berlin) nie aktiv');
+}
+
+/* ---------- Paket 7: Deko & Skins ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 1000000;
+  gleich(L.dekoKaufen(s, 'zaun').ok, true, 'Deko: Zaun kaufbar');
+  gleich(s.geldCent, 1000000 - 80000, 'Deko: Zaun kostet 800 €');
+  gleich(L.dekoKaufen(s, 'zaun').ok, false, 'Deko: kein Doppelkauf');
+  gleich(L.dekoKaufen(s, 'windrad').ok, true, 'Deko: Windrad kaufbar (4.000 €)');
+  // Skins: Kauf setzt aktiv, Standard bleibt kostenlos, Stufe 5 hat Vorrang
+  gleich(L.skinFarbe(s, 'traktor'), null, 'Skin: Standard = Stufen-Lackierung (null)');
+  const rk = L.skinKaufen(s, 'traktor', 'rot');
+  gleich(rk.ok, true, 'Skin: Traktor Rot kaufbar');
+  gleich(rk.preisCent, 75000, 'Skin kostet 750 €');
+  gleich(s.skins.traktor.aktiv, 'rot', 'Skin: Kauf setzt die Farbe aktiv');
+  gleich(L.skinFarbe(s, 'traktor'), 0xc23b2e, 'Skin-Farbe Rot wird geliefert');
+  gleich(L.skinKaufen(s, 'traktor', 'gold').ok, false, 'Gold-Lackierung ist nicht kaufbar (nur Hof-Pass)');
+  s.maschinen.traktor = 5;
+  gleich(L.skinFarbe(s, 'traktor'), 0x1e5631, 'Stufe-5-Sonderlackierung wird vom Skin NICHT überschrieben');
+  s.maschinen.traktor = 1;
+  s.skins.goldFrei = true;
+  gleich(L.skinWaehlen(s, 'traktor', 'gold').ok, true, 'Gold-Lackierung nach Hof-Pass-Freischaltung wählbar');
+  gleich(L.skinFarbe(s, 'traktor'), 0xd4af37, 'Gold-Lackierung wird geliefert');
+  gleich(L.skinWaehlen(s, 'traktor', 'standard').ok, true, 'Zurück auf Standard geht immer');
+  gleich(L.skinFarbe(s, 'traktor'), null, 'Standard nach Wahl wieder Stufen-Lackierung');
+}
+
+/* ---------- Paket 8: Karl-Level & Lisa ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 1000000;
+  gleich(L.karlLevelInfo(s).level, 1, 'Karl startet auf Level 1');
+  gleich(L.karlLevelInfo(s).preisCent, 15000, 'Karl-Lohn Level 1: 150 €');
+  s.helfer.karlAktionen = 10;
+  gleich(L.karlLevelInfo(s).level, 2, 'Karl-Level 2 ab 10 Aktionen');
+  gleich(L.karlLevelInfo(s).preisCent, 14250, 'Karl-Lohn Level 2: 142,50 € (−5 %)');
+  s.helfer.karlAktionen = 30;
+  gleich(L.karlLevelInfo(s).preisCent, 13500, 'Karl-Lohn Level 3: 135 €');
+  s.helfer.karlAktionen = 70;
+  gleich(L.karlLevelInfo(s).preisCent, 12750, 'Karl-Lohn Level 4: 127,50 €');
+  s.helfer.karlAktionen = 150;
+  gleich(L.karlLevelInfo(s).level, 5, 'Karl-Level 5 ab 150 Aktionen');
+  gleich(L.karlLevelInfo(s).preisCent, 12000, 'Karl-Lohn Level 5: 120 € (Minimum)');
+  // Anheuern nutzt den rabattierten Lohn
+  const gVorher = s.geldCent;
+  const rh = L.helferAnheuern(s, T0);
+  gleich(rh.preisCent, 12000, 'Anheuern auf Karl-Level 5 kostet nur 120 €');
+  gleich(s.geldCent, gVorher - 12000, 'Rabattierter Lohn wird abgebucht');
+  // Auto-Behandlung ab Karl-Level 3
+  const s2 = L.neuesSpiel(T0);
+  s2.geldCent = 5000;
+  s2.helfer.karlAktionen = 30; // Karl-Level 3
+  s2.helfer.aktivBis = T0 + 30 * MIN;
+  const f2 = s2.felder[1]; // Feld 2 ist im frischen Spiel brach (Feld 1 wächst schon)
+  f2.zustand = 'wachsend'; f2.pflanze = 'weizen'; f2.befall = true; f2.aktion = null; f2.fortschrittMs = 0; f2.gesamtMs = 300000;
+  const ev2 = L.aktualisiere(s2, T0 + 1000);
+  gleich(f2.befall, false, 'Karl (Level 3) behandelt Blattläuse automatisch');
+  gleich(s2.geldCent, 4000, 'Auto-Behandlung kostet die üblichen 10 €');
+  ok(ev2.some(e => e.typ === 'karl-behandlung'), 'Auto-Behandlung wird als Ereignis gemeldet');
+  // Unter Karl-Level 3 keine Auto-Behandlung
+  const s3 = L.neuesSpiel(T0);
+  s3.geldCent = 5000;
+  s3.helfer.karlAktionen = 10; // nur Level 2
+  s3.helfer.aktivBis = T0 + 30 * MIN;
+  const f3 = s3.felder[1];
+  f3.zustand = 'wachsend'; f3.pflanze = 'weizen'; f3.befall = true; f3.aktion = null; f3.fortschrittMs = 0; f3.gesamtMs = 300000;
+  L.aktualisiere(s3, T0 + 1000);
+  gleich(f3.befall, true, 'Karl unter Level 3 behandelt NICHT automatisch');
+  // Lisa: Level-Sperre, Preis, Aufgaben-Grenze (keine Feld-Ernte!)
+  const s4 = L.neuesSpiel(T0);
+  s4.geldCent = 1000000;
+  gleich(L.lisaAnheuern(s4, T0).ok, false, 'Lisa: vor Spieler-Level 6 gesperrt');
+  s4.xp = L.xpSchwelle(6);
+  const rl = L.lisaAnheuern(s4, T0);
+  gleich(rl.ok, true, 'Lisa: ab Level 6 anheuerbar');
+  gleich(rl.preisCent, 20000, 'Lisa kostet 200 € pro 30 Min.');
+  s4.bienen = { gekauft: true, menge: 3, fortschrittMs: 0 };
+  s4.felder[2].zustand = 'erntereif'; s4.felder[2].pflanze = 'weizen'; s4.felder[2].aktion = null;
+  L.aktualisiere(s4, T0 + 1000);
+  gleich(s4.lager.honig, 3, 'Lisa sammelt Honig ein');
+  gleich(s4.felder[2].zustand, 'erntereif', 'Lisa erntet KEINE Felder (Feld bleibt erntereif)');
+  gleich(L.lagerGesamt(s4, 'weizen'), 0, 'Lisa: kein Weizen durch Lisa im Silo');
+}
+
+/* ---------- Paket 9: Händler Kalle ---------- */
+{
+  // 17.12.2025 ist ein Mittwoch, 20.12.2025 ein Samstag, 18.12. ein Donnerstag
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 1000000;
+  const infoMi = L.kalleInfo(s, T0);
+  gleich(infoMi.da, true, 'Kalle: mittwochs am Hof (17.12.2025)');
+  gleich(L.kalleInfo(s, Date.UTC(2025, 11, 20, 12)).da, true, 'Kalle: samstags am Hof (20.12.2025)');
+  gleich(L.kalleInfo(s, Date.UTC(2025, 11, 18, 12)).da, false, 'Kalle: donnerstags NICHT am Hof');
+  gleich(L.kalleInfo(s, T0).ware, infoMi.ware, 'Kalle: Ware ist pro Besuchstag fest (deterministisch)');
+  gleich(infoMi.preisCent, Math.round((L.PFLANZEN[infoMi.ware] || L.WAREN[infoMi.ware]).basisCent * 2), 'Kalle: Festpreis = 200 % des Basispreises');
+  gleich(L.kalleVerkaufen(s, 1, Date.UTC(2025, 11, 18, 12)).ok, false, 'Kalle: Verkauf nur am Besuchstag');
+  // Verkaufen: max. 30 Stück, aus allen Qualitäten (zuerst Normal)
+  s.lager[infoMi.ware] = 25; s.lagerSilber[infoMi.ware] = 10;
+  const gVorher = s.geldCent;
+  const rv = L.kalleVerkaufen(s, 30, T0);
+  gleich(rv.ok, true, 'Kalle-Verkauf von 30 Stück ok');
+  gleich(rv.umsatzCent, 30 * infoMi.preisCent, 'Kalle-Verkauf: Umsatz = 30 × Festpreis');
+  gleich(s.geldCent, gVorher + rv.umsatzCent, 'Kalle-Verkauf wird gutgeschrieben');
+  gleich(s.lager[infoMi.ware], 0, 'Kalle nimmt zuerst Normal (25 weg)');
+  gleich(s.lagerSilber[infoMi.ware], 5, 'Kalle nimmt dann Silber (5 von 10 weg)');
+  gleich(L.kalleVerkaufen(s, 1, T0).ok, false, 'Kalle: Tages-Kontingent von 30 Stück ist erschöpft');
+  // Kompost & Wunderdünger kaufen (Kontingente)
+  const rk2 = L.kalleKompostKaufen(s, 5, T0);
+  gleich(rk2.ok, true, 'Kalle: 5× Kompost kaufbar');
+  gleich(zustandKompost(s), 5, 'Kalle-Kompost liegt im Kompost-Lager');
+  function zustandKompost(st) { return st.kompost.lager; }
+  gleich(L.kalleKompostKaufen(s, 1, T0).ok, false, 'Kalle: Kompost-Kontingent (5) erschöpft');
+  const rw = L.kalleWunderKaufen(s, 3, T0);
+  gleich(rw.ok, true, 'Kalle: 3× Wunderdünger kaufbar');
+  gleich(s.funde.wunderduenger, 3, 'Wunderdünger-Vorrat = 3');
+  gleich(L.kalleWunderKaufen(s, 1, T0).ok, false, 'Kalle: Wunderdünger-Kontingent (3) erschöpft');
+  // Wunderdünger-Verbrauch beim Düngen + Gold-Bonus
+  const f = s.felder[2];
+  f.zustand = 'wachsend'; f.pflanze = 'weizen'; f.geduengt = false; f.duengerArt = null; f.aktion = null;
+  const rd = L.duengenMitWunder(s, 3);
+  gleich(rd.ok, true, 'Mit Wunderdünger düngen ok');
+  gleich(s.funde.wunderduenger, 2, 'Wunderdünger wird beim Düngen verbraucht');
+  gleich(f.duengerArt, 'wunder', 'Feld merkt sich die Wunder-Düngung');
+  s.xp = 0; // Level 1 für die reine Formel
+  gleich(Math.round(L.goldChance(s, f, T0) * 1000), 170, 'Wunder-Feld: Gold-Chance 2 % + 5 + 10 = 17 %');
+  gleich(L.duengenMitWunder(s, 3).ok, false, 'Kein zweites Düngen auf demselben Feld (kein Stapeln)');
+}
+
+/* ---------- Paket 10: Ernte-Rennen ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  const info = L.rennenInfo(s, T0);
+  gleich(info.ziel, 20, 'Rennen-Ziel Level 1: 15 + 5 = 20 Stück');
+  gleich(info.belohnungCent, 17500, 'Rennen-Belohnung Level 1: 150 € + 25 € = 175 €');
+  gleich(L.rennenStarten(s, T0).ok, true, 'Rennen startet');
+  gleich(L.rennenStarten(s, T0).ok, false, 'Rennen läuft schon – kein Doppelstart');
+  // Eigene Ernten zählen (manuell), Karl-Ernten nicht
+  let t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  L.erntenStarten(s, 3, t);
+  t = warteAktionFertig(s, t, 3, 60000);
+  gleich(L.rennenInfo(s, t).fortschritt, 9, 'Rennen: eigene Ernte zählt (+9)');
+  // Sammel-Ernte zählt auch und schafft das Ziel (2 weitere Felder à 9 Stück)
+  s.felder[0].zustand = 'erntereif'; s.felder[0].pflanze = 'weizen';
+  s.felder[1].zustand = 'erntereif'; s.felder[1].pflanze = 'weizen';
+  const gVorher = s.geldCent;
+  const rr2 = L.alleErnten(s, t, () => 0.5);
+  gleich(rr2.geerntet, 2, 'Sammel-Ernte erntet beide Felder');
+  const infoNach = L.rennenInfo(s, t);
+  gleich(infoNach.aktiv, false, 'Rennen nach Ziel-Erreichen beendet');
+  gleich(s.geldCent, gVorher + 17500, 'Rennen-Belohnung 175 € ausgezahlt');
+  gleich(s.statistik.rennenGewonnen, 1, 'Rennen-Sieg wird gezählt');
+  gleich(L.rennenStarten(s, t).ok, false, 'Rennen: nach einem Versuch ist der Tag verbraucht');
+  gleich(L.rennenStarten(s, t + 24 * 60 * MIN).ok, true, 'Rennen: am nächsten Tag wieder startbar');
+  // Karl-Ernte zählt nicht
+  const s2 = L.neuesSpiel(T0);
+  L.rennenStarten(s2, T0);
+  s2.felder[2].zustand = 'erntereif'; s2.felder[2].pflanze = 'weizen'; s2.felder[2].aktion = null;
+  s2.helfer.aktivBis = T0 + 30 * MIN;
+  L.aktualisiere(s2, T0 + 1000);
+  gleich(L.lagerGesamt(s2, 'weizen'), 9, 'Karl hat geerntet (Kontrolle)');
+  gleich(L.rennenInfo(s2, T0 + 1000).fortschritt, 0, 'Rennen: Karl-Ernte zählt NICHT mit');
+  // Caps: Ziel max. 60, Belohnung max. 500 €
+  const s3 = L.neuesSpiel(T0);
+  s3.xp = L.xpSchwelle(20);
+  const info3 = L.rennenInfo(s3, T0);
+  gleich(info3.ziel, 60, 'Rennen-Ziel ist auf 60 Stück gedeckelt');
+  gleich(info3.belohnungCent, 50000, 'Rennen-Belohnung ist auf 500 € gedeckelt');
+}
+
+/* ---------- Paket 11: Hof-Pass ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  let t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  L.erntenStarten(s, 3, t);
+  t = warteAktionFertig(s, t, 3, 60000);
+  gleich(L.passInfo(s, t).punkte, 1, 'Hof-Pass: +1 Punkt für eine Ernte');
+  // Verkauf über 100 € gibt +2 (10 Gläser, damit es auch bei Tiefpreisen über 100 € bleibt)
+  s.lager.honig = 10;
+  const punkteVorher = L.passInfo(s, t).punkte;
+  L.verkaufen(s, 'honig', 10, t);
+  gleich(L.passInfo(s, t).punkte, punkteVorher + 2, 'Hof-Pass: +2 Punkte für einen Verkauf über 100 €');
+  // Stufen abholen
+  const pi = L.passInfo(s, t);
+  s.hofpass.punkte = 400; // alle Stufen erreicht (Test-Abkürzung)
+  const gVorher = s.geldCent;
+  const ra = L.passAbholen(s, 1, t);
+  gleich(ra.ok && ra.art, 'geld', 'Hof-Pass Stufe 1: Geld-Belohnung');
+  gleich(s.geldCent, gVorher + 10000, 'Hof-Pass Stufe 1 zahlt 100 €');
+  gleich(L.passAbholen(s, 1, t).ok, false, 'Hof-Pass: Stufe nur 1× abholbar');
+  const kompVorher = s.kompost.lager;
+  gleich(L.passAbholen(s, 3, t).art, 'kompost', 'Hof-Pass Stufe 3: Kompost');
+  gleich(s.kompost.lager, kompVorher + 1, 'Hof-Pass Stufe 3 gibt 1 Kompost');
+  const duengVorher = s.geschenk.gratisDuengungen;
+  gleich(L.passAbholen(s, 5, t).art, 'duengung', 'Hof-Pass Stufe 5: Gratis-Düngung');
+  gleich(s.geschenk.gratisDuengungen, duengVorher + 1, 'Hof-Pass Stufe 5 gibt 1 Gratis-Düngung');
+  const r10 = L.passAbholen(s, 10, t);
+  gleich(r10.art, 'goldlack', 'Hof-Pass Stufe 10: Gold-Lackierung wird freigeschaltet');
+  gleich(s.skins.goldFrei, true, 'Gold-Lackierung ist nach Stufe 10 frei');
+  // Stufe 10 mit schon freier Gold-Lackierung → 1.000 € Ersatz
+  const s2 = L.neuesSpiel(T0);
+  s2.skins.goldFrei = true;
+  L.passInfo(s2, T0); // Monats-Leiter initialisieren, dann Punkte setzen
+  s2.hofpass.punkte = 400;
+  const g2 = s2.geldCent;
+  const r10b = L.passAbholen(s2, 10, T0);
+  gleich(r10b.ersatz, true, 'Hof-Pass Stufe 10: Ersatz-Regel greift, wenn Gold schon frei ist');
+  gleich(s2.geldCent, g2 + 100000, 'Hof-Pass Stufe 10 Ersatz: +1.000 €');
+  // Monatswechsel: neue Leiter, Punkte zurück auf 0
+  const piJan = L.passInfo(s, Date.UTC(2026, 0, 15, 12));
+  gleich(piJan.punkte, 0, 'Hof-Pass: neuer Monat startet bei 0 Punkten');
+  gleich(piJan.monat, '2026-01', 'Hof-Pass: Monats-Schlüssel wechselt');
+  gleich(L.passAbholen(s, 1, Date.UTC(2026, 0, 15, 12)).ok, false, 'Hof-Pass: alte Belohnungen verfallen im neuen Monat');
+}
+
+/* ---------- Paket 12: Rekorde & Hof-Titel ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  const w0 = L.hofWertung(s);
+  gleich(w0.punkte, 45, 'Hof-Wertung Start: 3 Felder × 10 + 3 Maschinen-Stufen × 5 = 45');
+  gleich(w0.titel, 'Kleinbauer', 'Hof-Titel am Anfang: Kleinbauer');
+  // Rekorde durch echtes Spielen
+  let t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  L.erntenStarten(s, 3, t);
+  t = warteAktionFertig(s, t, 3, 60000);
+  gleich(s.rekorde.groessteErnte.wert, 9, 'Rekord: größte Einzel-Ernte = 9 Stück');
+  gleich(s.rekorde.groessteErnte.datum, '2025-12-17', 'Rekord trägt das Berliner Datum');
+  L.verkaufen(s, 'weizen', 'alles', t);
+  ok(s.rekorde.wertvollsterVerkauf.wert > 0, 'Rekord: wertvollster Verkauf ist gesetzt');
+  // Schnellster Level-Aufstieg: Levelwechsel nach 60 Sek. Spielzeit
+  const s2 = L.neuesSpiel(T0);
+  L.aktualisiere(s2, T0 + 1000); // Startpunkt wird gesetzt
+  s2.xp = L.xpSchwelle(2);
+  L.aktualisiere(s2, T0 + 61000);
+  gleich(s2.rekorde.schnellsterAufstiegSek, 60, 'Rekord: schnellster Aufstieg = 60 Sek. zwischen den Leveln');
+  // Voll ausgebauter Hof → Gutsherr
+  const s3 = L.neuesSpiel(T0);
+  s3.felderBesitz = 12;
+  s3.maschinen = { traktor: 5, saemaschine: 5, maehdrescher: 5 };
+  s3.bienen.gekauft = true; s3.huehner.gekauft = true; s3.kompost.gekauft = true;
+  ['muehle', 'presse', 'baeckerei', 'kocher'].forEach(gid => { s3.verarbeitung[gid].gekauft = true; });
+  Object.keys(L.DEKO).forEach(id => { s3.deko[id] = true; });
+  L.ALLE_WAREN_IDS.forEach(id => { s3.album.gesammelt[id] = true; });
+  const w3 = L.hofWertung(s3);
+  gleich(w3.punkte, 355, 'Hof-Wertung Maximum: 355 Punkte');
+  gleich(w3.titel, 'Gutsherr', 'Hof-Titel Maximum: Gutsherr');
+}
+
+/* ---------- Paket 6 (Logik-Seite): Tag/Nacht ändert keine Spielwerte ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  const vorher = JSON.stringify([s.geldCent, s.xp, s.lager]);
+  // Wetter & Glück hängen an Datum/Slot – nicht an der Anzeige-Stunde der Szene.
+  gleich(L.wetterJetzt(T0).id, L.wetterJetzt(T0).id, 'Wetter bleibt von der Tag/Nacht-Anzeige unberührt');
+  gleich(JSON.stringify([s.geldCent, s.xp, s.lager]), vorher, 'Keine Spielwerte ändern sich durch die Stimmungs-Anzeige');
+}
+
+/* ---------- v10: Migration – v9-Spielstand ohne Runde-3-Felder ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.lager.weizen = 7;
+  s.geldCent = 123456;
+  const roh = JSON.parse(L.exportieren(s));
+  // Alle Runde-3-Felder entfernen, wie in einem echten v9-Spielstand
+  delete roh.lagerSilber; delete roh.lagerGold; delete roh.qualitaetRest;
+  delete roh.bello; delete roh.deko; delete roh.skins; delete roh.lisa;
+  delete roh.rennen; delete roh.hofpass; delete roh.kalle; delete roh.rekorde; delete roh.ueberraschung;
+  delete roh.funde.wunderduenger;
+  roh.felder.forEach(f => { delete f.duengerArt; delete f.riesig; });
+  delete roh.helfer.karlAktionen;
+  delete roh.statistik.riesenErnten; delete roh.statistik.belloFunde; delete roh.statistik.rennenGewonnen;
+  const s2 = L.importieren(JSON.stringify(roh));
+  ok(s2 !== null, 'v9-Spielstand (ohne Runde-3-Felder) importiert fehlerfrei');
+  gleich(s2.geldCent, 123456, 'Migration: Geld bleibt erhalten');
+  gleich(s2.lager.weizen, 7, 'Migration: bisheriger Bestand bleibt komplett Normal');
+  gleich(s2.lagerSilber.weizen, 0, 'Migration: Silber startet bei 0');
+  gleich(s2.lagerGold.weizen, 0, 'Migration: Gold startet bei 0');
+  gleich(s2.bello.gekauft, false, 'Migration: Bello nicht gekauft');
+  gleich(s2.skins.traktor.aktiv, 'standard', 'Migration: Skin-Auswahl Standard');
+  gleich(s2.hofpass.punkte, 0, 'Migration: Hof-Pass startet bei 0');
+  gleich(s2.rekorde.groessteErnte.wert, 0, 'Migration: Rekorde starten ehrlich bei 0 (alte Daten zählen nicht)');
+  gleich(s2.felder[0].riesig, false, 'Migration: Feld-Flag Riesen-Ernte = false');
+  // v10-Roundtrip: Qualitäts-Bestände überstehen Export/Import
+  const s3 = L.neuesSpiel(T0);
+  s3.lagerSilber.weizen = 4; s3.lagerGold.weizen = 2; s3.deko.zaun = true; s3.bello.gekauft = true;
+  const s4 = L.importieren(L.exportieren(s3));
+  gleich(s4.lagerSilber.weizen, 4, 'Roundtrip: Silber-Bestand bleibt');
+  gleich(s4.lagerGold.weizen, 2, 'Roundtrip: Gold-Bestand bleibt');
+  gleich(s4.deko.zaun, true, 'Roundtrip: Deko bleibt');
+  gleich(s4.bello.gekauft, true, 'Roundtrip: Bello bleibt');
 }
 
 console.log('---');

@@ -244,10 +244,10 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
   const traktorKnopf = document.querySelector('#maschinenListe [data-maschine="traktor"]');
   ok(!!traktorKnopf && traktorKnopf.disabled, 'Traktor-Stufe 2 auf Level 1 gesperrt (erst ab Level 2)');
 
-  /* --- Welle 3: Statistik mit Schatz-Zähler & 15 Erfolgen --- */
+  /* --- Welle 3: Statistik mit Schatz-Zähler & Erfolgen (Runde 3: 16 mit Riesenjäger) --- */
   document.querySelector('.navi-knopf[data-ansicht="statistik"]').click();
   ok(document.getElementById('statistikKarte').textContent.includes('Gefundene Schätze'), 'Statistik zeigt den Schatz-Zähler');
-  ok(document.querySelectorAll('#erfolgeListe .erfolg').length === 15, 'Erfolgsliste hat jetzt 15 Erfolge (waren: ' + document.querySelectorAll('#erfolgeListe .erfolg').length + ')');
+  ok(document.querySelectorAll('#erfolgeListe .erfolg').length === 16, 'Erfolgsliste hat jetzt 16 Erfolge (waren: ' + document.querySelectorAll('#erfolgeListe .erfolg').length + ')');
   ok(document.querySelectorAll('#albumListe .album-chip').length === 18, 'Sammel-Album zeigt alle 18 Waren (Runde 2)');
   ok(!!document.getElementById('tonSchalter'), 'Einstellungen haben den Ton-Schalter (Runde 2)');
   ok(!!document.getElementById('vibrationSchalter'), 'Einstellungen haben den Vibrations-Schalter (Runde 2)');
@@ -339,6 +339,75 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
   ok(saatText.includes('−25 % Präzisions-Saat'), 'Sä-Menü zeigt den Präzisions-Saat-Rabatt');
   ok(saatText.includes('7,50'), 'Sä-Menü zeigt den reduzierten Weizen-Preis (7,50 €)');
   window4.close();
+
+  /* --- Runde 3 (v10): Fünfter Spielstand – Glückstag, Qualität, Kalle, Helfer, Skins, Pass, Rekorde --- */
+  const spiel5 = L.neuesSpiel(jetzt0);
+  spiel5.geldCent = 10000000;
+  spiel5.xp = L.xpSchwelle(6); // Level 6: Lisa-Karte sichtbar
+  spiel5.lagerSilber.weizen = 4; // Qualitäts-Bestände für die Markt-Ansicht
+  spiel5.lagerGold.weizen = 2;
+  L.passInfo(spiel5, jetzt0); // Monats-Leiter anlegen …
+  spiel5.hofpass.punkte = 20; // … und Stufe 1 erreichbar machen (Abhol-Knopf)
+  const dom5 = new JSDOM(html, { url: 'https://farm.local/', runScripts: 'dangerously', pretendToBeVisual: true });
+  const window5 = dom5.window;
+  const document5 = window5.document;
+  window5.HTMLCanvasElement.prototype.getContext = function () { return ersatzKontext(this); };
+  window5.localStorage.setItem('chantis-farm-v1', L.exportieren(spiel5));
+  window5.eval(logikCode);
+  window5.eval(appCode);
+  await warten(80);
+  // Kopfzeile: Hof-Titel + Glückstag (Pakete 12 + 1)
+  ok(document5.getElementById('hofTitel').textContent.includes('Kleinbauer'),
+    'Kopfzeile zeigt den Hof-Titel (Neuling = Kleinbauer)');
+  const glueckText = document5.getElementById('glueckAnzeige').textContent;
+  ok(glueckText.includes('Funde') && glueckText.includes('Blattläuse'),
+    'Kopfzeile zeigt den Glückstag mit Fund-/Schädlings-Chancen');
+  // Felder-Ansicht: Ernte-Rennen-Karte (Paket 10)
+  ok(document5.getElementById('hofExtras').textContent.includes('Ernte-Rennen'),
+    'Felder-Ansicht hat die Ernte-Rennen-Karte');
+  ok(!!document5.querySelector('#hofExtras [data-rennen-starten]'),
+    'Rennen-Karte hat einen Start-Knopf (1× pro Tag)');
+  // Markt: Qualitäts-Knöpfe + Kalle-Karte (Pakete 2 + 9)
+  document5.querySelector('.navi-knopf[data-ansicht="markt"]').click();
+  ok(!!document5.querySelector('#marktListe [data-verkauf-qualitaet="silber"][data-ware="weizen"]'),
+    'Markt: eigener Silber-Verkaufs-Knopf für Weizen');
+  ok(!!document5.querySelector('#marktListe [data-verkauf-qualitaet="gold"][data-ware="weizen"]'),
+    'Markt: eigener Gold-Verkaufs-Knopf für Weizen');
+  ok(document5.getElementById('marktListe').textContent.includes('Silber') &&
+     document5.getElementById('marktListe').textContent.includes('Gold'),
+    'Markt zeigt Silber-/Gold-Bestände als Chips');
+  ok(document5.getElementById('kalleKarte').textContent.includes('Kalle'),
+    'Markt hat die Händler-Kalle-Karte (Besuchstag oder Hinweis)');
+  // Upgrades: Lisa-, Bello- und Deko-Karten (Pakete 8, 5, 7)
+  document5.querySelector('.navi-knopf[data-ansicht="upgrades"]').click();
+  ok(!!document5.querySelector('#upgradeListe [data-lisa]'), 'Upgrades: Lisa-Karte mit Anheuer-Knopf (ab Level 6)');
+  ok(!!document5.querySelector('#upgradeListe [data-bello-kaufen]'), 'Upgrades: Bello-Karte mit Adoptions-Knopf');
+  ok(document5.querySelectorAll('#upgradeListe [data-deko-kaufen]').length === 6,
+    'Upgrades: Deko-Laden mit allen 6 Deko-Stücken');
+  ok(document5.getElementById('upgradeListe').textContent.includes('kein Spielvorteil'),
+    'Deko ist ehrlich als „Nur Deko – kein Spielvorteil" beschriftet');
+  // Maschinen: Skin-Laden (Paket 7)
+  document5.querySelector('.navi-knopf[data-ansicht="maschinen"]').click();
+  ok(document5.querySelectorAll('#skinShop [data-skin-kaufen]').length >= 4,
+    'Maschinen: Skin-Laden mit kaufbaren Lackierungen');
+  ok(document5.getElementById('skinShop').textContent.includes('Stufe-5-Sonderlackierung'),
+    'Skin-Laden vermerkt den Stufe-5-Sonderlack-Vorrang');
+  ok(document5.getElementById('skinShop').textContent.includes('nur Hof-Pass Stufe 10'),
+    'Gold-Lackierung ist als Hof-Pass-Stufe-10-Belohnung markiert');
+  // Statistik: Hof-Pass + Rekord-Tafel (Pakete 11 + 12)
+  document5.querySelector('.navi-knopf[data-ansicht="statistik"]').click();
+  ok(document5.getElementById('ansicht-statistik').textContent.includes('Hof-Pass'),
+    'Statistik zeigt den Hof-Pass');
+  ok(document5.getElementById('passKarte').textContent.includes('Stufe 1') &&
+     document5.getElementById('passKarte').textContent.includes('Stufe 10'),
+    'Hof-Pass zeigt die 10-Stufen-Leiter');
+  ok(document5.querySelectorAll('#passKarte [data-pass-stufe]').length >= 1,
+    'Hof-Pass hat Abhol-Knöpfe an erreichten Stufen');
+  ok(document5.getElementById('rekordKarte').textContent.includes('Größte Einzel-Ernte'),
+    'Statistik zeigt die Rekord-Tafel');
+  ok(document5.getElementById('ansicht-statistik').textContent.includes('Version 10'),
+    'Rekord-Tafel vermerkt ehrlich: zählt erst ab Version 10');
+  window5.close();
 
   console.log('---');
   console.log(checks + ' Checks, ' + fehler + ' Fehler');

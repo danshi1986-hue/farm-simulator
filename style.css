@@ -111,6 +111,51 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--akzent); ou
 }
 .hinweis.geschenk .knopf { margin-left: auto; min-height: 44px; padding: 9px 18px; }
 #marktInfo { margin: 10px 0 0; }
+
+/* Runde 3: Tagesglück-Zeile in der Kopfzeile */
+.glueck-zeile {
+  margin-top: 9px; padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 12px;
+  font-size: 0.82rem; line-height: 1.45; color: var(--text);
+}
+.glueck-zeile .glueck-effekte { color: var(--gedaempft); }
+
+/* Runde 3: Hof-Extras in der Felder-Ansicht */
+#hofExtras { margin: 0 12px; display: flex; flex-direction: column; gap: 10px; }
+#hofExtras:empty { display: none; }
+button.hinweis { width: 100%; text-align: left; cursor: pointer; color: var(--text); font: inherit; }
+.hinweis.regenbogen {
+  background: linear-gradient(90deg, rgba(229, 57, 53, 0.25), rgba(251, 140, 0, 0.22), rgba(253, 216, 53, 0.20), rgba(67, 160, 71, 0.22), rgba(30, 136, 229, 0.25));
+  border-color: rgba(253, 216, 53, 0.55);
+}
+.hinweis.schnuppe {
+  background: linear-gradient(180deg, rgba(38, 52, 96, 0.55), rgba(24, 32, 64, 0.45));
+  border-color: rgba(160, 190, 255, 0.55);
+}
+.hinweis.kalle {
+  background: linear-gradient(180deg, rgba(171, 71, 188, 0.22), rgba(123, 31, 162, 0.16));
+  border-color: rgba(186, 104, 200, 0.55);
+}
+#hofExtras .hinweis { margin: 0; }
+.rennen-karte { border-color: rgba(242, 184, 75, 0.45); }
+.deko-zeile {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 14px;
+}
+.deko-symbol { font-size: 1.25rem; }
+
+/* Runde 3: Qualitäts-Chips im Markt */
+.qualitaet-zeile { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.qualitaet-chip {
+  padding: 3px 9px; border-radius: 999px; font-size: 0.8rem; font-weight: 700;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.qualitaet-chip.silber { background: rgba(207, 216, 220, 0.18); border-color: rgba(207, 216, 220, 0.55); }
+.qualitaet-chip.gold { background: rgba(242, 184, 75, 0.20); border-color: rgba(242, 184, 75, 0.6); color: var(--gold); }
+.kalle-karte { border-color: rgba(186, 104, 200, 0.5); }
 .toast {
   position: fixed; left: 50%; bottom: 122px; transform: translateX(-50%);
   background: rgba(30, 45, 34, 0.96); border: 1px solid rgba(126, 217, 87, 0.45);

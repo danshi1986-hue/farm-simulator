@@ -251,6 +251,145 @@ ok(!!meshMitFarbe(eD5.fahrzeug.gruppe, 0xe3b341), 'Drescher Stufe 5: Gold-Akzent
 ok(!!eD5.fahrzeug.leuchte, 'Drescher Stufe 5: Rundumleuchte vorhanden');
 ok(eD5.fahrzeug.halbLaenge > e3.fahrzeug.halbLaenge, 'Drescher Stufe 5: Modell größer als Stufe 1');
 
+/* ---------- Runde 3: Tag/Nacht, Bello, Regenbogen, Deko, Skins, Riesen ---------- */
+// Feste Berlin-Zeiten (August = MESZ, UTC+2): Mittag 12 Uhr = 10 UTC,
+// 7 Uhr = 5 UTC, 19:30 = 17:30 UTC, 23 Uhr = 21 UTC.
+const T_MITTAG = Date.UTC(2026, 7, 23, 10, 0);
+const T_MORGEN = Date.UTC(2026, 7, 23, 5, 0);
+const T_ABEND = Date.UTC(2026, 7, 23, 17, 30);
+const T_NACHT = Date.UTC(2026, 7, 23, 21, 0);
+
+ok(Farm3D.stimmungFuerStunde(5).name === 'nacht' && Farm3D.stimmungFuerStunde(6).name === 'morgen' &&
+   Farm3D.stimmungFuerStunde(9).name === 'tag' && Farm3D.stimmungFuerStunde(17).name === 'tag' &&
+   Farm3D.stimmungFuerStunde(18).name === 'abend' && Farm3D.stimmungFuerStunde(21).name === 'nacht' &&
+   Farm3D.stimmungFuerStunde(0).name === 'nacht',
+   'Stimmungen: 5 Nacht, 6 Morgen, 9–17 Tag, 18 Abend, 21/0 Nacht');
+ok(Farm3D.stimmungFuerStunde(23).nacht === true && Farm3D.stimmungFuerStunde(12).nacht === false,
+   'Stimmung: Nacht-Flag nur nachts gesetzt');
+
+{
+  const sTag = L.neuesSpiel(T_MITTAG);
+  const bTag = Farm3D.baueSzene(THREE, L);
+  bTag.aktualisiere(sTag, T_MITTAG);
+  ok(bTag.stimmung().name === 'tag', 'Szene mittags: Stimmung „tag"');
+  ok(bTag.sterneGruppe.visible === false && bTag.gluehGruppe.visible === false && bTag.schmetterlingGruppe.visible === true,
+    'Szene mittags: keine Sterne/Glühwürmchen, Schmetterlinge flattern');
+  const sNacht = L.neuesSpiel(T_NACHT);
+  const bNacht = Farm3D.baueSzene(THREE, L);
+  bNacht.aktualisiere(sNacht, T_NACHT);
+  ok(bNacht.stimmung().name === 'nacht' && bNacht.stimmung().nacht === true, 'Szene 23 Uhr: Stimmung „nacht"');
+  ok(bNacht.sterneGruppe.visible === true && bNacht.gluehGruppe.visible === true && bNacht.schmetterlingGruppe.visible === false,
+    'Szene nachts: Sterne + Glühwürmchen an, Schmetterlinge aus');
+  const bMorgen = Farm3D.baueSzene(THREE, L);
+  bMorgen.aktualisiere(L.neuesSpiel(T_MORGEN), T_MORGEN);
+  ok(bMorgen.stimmung().name === 'morgen', 'Szene 7 Uhr: Stimmung „morgen" (Morgen-Gold)');
+  const bAbend = Farm3D.baueSzene(THREE, L);
+  bAbend.aktualisiere(L.neuesSpiel(T_ABEND), T_ABEND);
+  ok(bAbend.stimmung().name === 'abend', 'Szene 19:30 Uhr: Stimmung „abend" (Abendrot)');
+  // Paket 6 ist reine Optik: Die Szene darf den Spielstand nicht verändern.
+  const vorher = JSON.stringify(sNacht);
+  bNacht.aktualisiere(sNacht, T_NACHT + 60000);
+  bNacht.aktualisiere(sNacht, T_MITTAG);
+  ok(JSON.stringify(sNacht) === vorher, 'Tag/Nacht + Szene ändern NICHTS am Spielstand (nur Optik)');
+}
+
+{
+  // Bello: ohne Kauf kein Hund; mit Kauf Gruppe + Treffer-Fläche + Bewegung
+  const sOhne = L.neuesSpiel(T_MITTAG);
+  const bOhne = Farm3D.baueSzene(THREE, L);
+  bOhne.aktualisiere(sOhne, T_MITTAG);
+  ok(!bOhne.belloGruppe(), 'Ohne Kauf: kein Bello in der 3D-Szene');
+  ok(bOhne.trefferMeshes.length === 12, 'Ohne Bello: weiterhin 12 Treffer-Flächen');
+  const sMit = L.neuesSpiel(T_MITTAG);
+  sMit.bello.gekauft = true;
+  const bMit = Farm3D.baueSzene(THREE, L);
+  bMit.aktualisiere(sMit, T_MITTAG);
+  ok(!!bMit.belloGruppe(), 'Mit Kauf: Bello-Gruppe in der 3D-Szene');
+  ok(bMit.trefferMeshes.some(function (m) { return m.userData.feldId === 'bello'; }),
+    'Bello hat eine eigene Treffer-Fläche (Antippen = Streicheln)');
+  const posSet = {};
+  for (let dt = 0; dt <= 60000; dt += 6000) {
+    bMit.aktualisiere(sMit, T_MITTAG + dt);
+    const p = bMit.belloGruppe().position;
+    posSet[p.x.toFixed(2) + '/' + p.z.toFixed(2)] = true;
+  }
+  ok(Object.keys(posSet).length >= 2, 'Bello läuft zwischen den Feldern (Position wechselt über die Zeit)');
+}
+
+{
+  // Regenbogen: ein aktives Zeitfenster suchen und in der Szene prüfen
+  let tBogen = 0;
+  for (let t = Date.UTC(2026, 7, 23, 8, 0); t < Date.UTC(2026, 7, 25, 8, 0) && !tBogen; t += 60000) {
+    if (L.regenbogenInfo(t).aktiv) tBogen = t;
+  }
+  ok(tBogen > 0, 'Regenbogen-Fenster in 2 Tagen gefunden (40 %-Regel nach Regen)');
+  const sB = L.neuesSpiel(tBogen);
+  const bB = Farm3D.baueSzene(THREE, L);
+  bB.aktualisiere(sB, tBogen);
+  ok(bB.regenbogenGruppe.visible === true, 'Regenbogen in der 3D-Szene sichtbar, solange aktiv');
+  ok(bB.trefferMeshes.some(function (m) { return m.userData.feldId === 'regenbogen'; }),
+    'Regenbogen hat eine Treffer-Fläche (Antippen = Schatz)');
+  sB.ueberraschung.regenbogenSlot = L.regenbogenInfo(tBogen).slot;
+  bB.aktualisiere(sB, tBogen + 1000);
+  ok(bB.regenbogenGruppe.visible === false, 'Regenbogen verschwindet nach dem Abholen');
+  // Sternschnuppe: Nachtfenster suchen
+  let tSchnuppe = 0;
+  for (let t = Date.UTC(2026, 7, 23, 21, 0); t < Date.UTC(2026, 7, 24, 5, 0) && !tSchnuppe; t += 60000) {
+    if (L.sternschnuppeInfo(t).aktiv) tSchnuppe = t;
+  }
+  ok(tSchnuppe > 0, 'Sternschnuppen-Fenster in der Nacht gefunden');
+  const sS = L.neuesSpiel(tSchnuppe);
+  const bS = Farm3D.baueSzene(THREE, L);
+  bS.aktualisiere(sS, tSchnuppe);
+  ok(bS.schnuppeGruppe.visible === true, 'Sternschnuppe nachts in der 3D-Szene sichtbar');
+  ok(bS.trefferMeshes.some(function (m) { return m.userData.feldId === 'schnuppe'; }),
+    'Sternschnuppe hat eine Treffer-Fläche (Antippen = +20 XP)');
+}
+
+{
+  // Deko: gekaufte Deko erscheint in der Szene, vorher ist die Gruppe leer
+  const sLeer = L.neuesSpiel(T_MITTAG);
+  const bLeer = Farm3D.baueSzene(THREE, L);
+  bLeer.aktualisiere(sLeer, T_MITTAG);
+  ok(bLeer.dekoGruppe.children.length === 0, 'Ohne Deko-Kauf: Deko-Gruppe leer');
+  const sDeko = L.neuesSpiel(T_MITTAG);
+  sDeko.deko.zaun = true; sDeko.deko.brunnen = true; sDeko.deko.windrad = true;
+  const bDeko = Farm3D.baueSzene(THREE, L);
+  bDeko.aktualisiere(sDeko, T_MITTAG);
+  ok(bDeko.dekoGruppe.children.length >= 3, 'Gekaufte Deko (Zaun/Brunnen/Windrad) steht in der 3D-Szene');
+}
+
+{
+  // Riesen-Ernte: Pflanzen-Matrix deutlich größer als normal
+  function pflanzenSkalaY(riesig) {
+    const s = L.neuesSpiel(T_MITTAG);
+    const f = s.felder[2];
+    f.zustand = 'erntereif'; f.pflanze = 'weizen'; f.fortschrittMs = f.gesamtMs; f.riesig = riesig;
+    const b = Farm3D.baueSzene(THREE, L);
+    b.aktualisiere(s, T_MITTAG);
+    return b.felder[3].pflanzen.instanceMatrix.array[5];
+  }
+  const skalaNormal = pflanzenSkalaY(false), skalaRiesig = pflanzenSkalaY(true);
+  ok(skalaRiesig > skalaNormal * 1.8, 'Riesen-Pflanze in 3D ~1,9× so groß wie normal (' +
+    skalaNormal.toFixed(2) + ' → ' + skalaRiesig.toFixed(2) + ')');
+}
+
+{
+  // Skins: gekaufte Lackierung färbt den Traktor; Stufe 5 behält Sonderlack
+  function traktorMitAktion(maschinenStufe, skinAktiv) {
+    const s = L.neuesSpiel(T_MITTAG);
+    s.maschinen.traktor = maschinenStufe;
+    if (skinAktiv) { s.skins.traktor.gekauft[skinAktiv] = true; s.skins.traktor.aktiv = skinAktiv; }
+    s.felder[0].aktion = { typ: 'pfluegen', start: T_MITTAG - 5000, ende: T_MITTAG + 25000 };
+    const b = Farm3D.baueSzene(THREE, L);
+    b.aktualisiere(s, T_MITTAG);
+    return b.felder[1].fahrzeug.gruppe;
+  }
+  ok(!!meshMitFarbe(traktorMitAktion(2, 'rot'), 0xc23b2e), 'Skin Rot: Traktor Stufe 2 fährt in Rot');
+  ok(!!meshMitFarbe(traktorMitAktion(5, 'rot'), 0x14401c), 'Stufe 5 + Skin Rot: Sonderlack bleibt (Skin überschreibt NICHT)');
+  ok(!meshMitFarbe(traktorMitAktion(2, null), 0xc23b2e), 'Ohne Skin: kein Rot am Traktor');
+}
+
 /* ---------- Rückfall: starte() ohne WebGL/Canvas ---------- */
 ok(Farm3D.starte(null, L) === null, 'starte(null) → null (Rückfall auf 2D)');
 ok(Farm3D.starte({}, L) === null, 'starte(Attrappe ohne WebGL) → null (Rückfall auf 2D)');

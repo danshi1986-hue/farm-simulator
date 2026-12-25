@@ -23,7 +23,7 @@
       <div class="wert-zahl" id="geldAnzeige">500 €</div>
     </div>
     <div class="wert wert-level">
-      <div class="wert-label">Level <span id="levelAnzeige">1</span></div>
+      <div class="wert-label">Level <span id="levelAnzeige">1</span> · <span id="hofTitel" title="Dein Hof-Titel (reine Anzeige)"></span></div>
       <div class="xp-balken"><div class="xp-fuellung" id="xpFuellung"></div></div>
       <div class="wert-klein" id="xpText">0 / 100 XP</div>
     </div>
@@ -33,6 +33,7 @@
       <div class="silo-balken"><div class="silo-fuellung" id="siloFuellung"></div></div>
     </div>
   </div>
+  <div class="glueck-zeile" id="glueckAnzeige" title="Dein Tagesglück heute"></div>
 </header>
 
 <div class="hinweis markttag versteckt" id="markttagBanner"></div>
@@ -52,6 +53,7 @@
       <div class="naechste-zeile versteckt" id="naechsteZeile"></div>
       <button class="knopf sekundaer" id="alleErntenKnopf" disabled>🧺 Alle ernten</button>
     </div>
+    <div id="hofExtras"></div>
     <div class="feld-raster" id="feldRaster"></div>
     <p class="fussnote">Tippe auf ein Feld, um es zu bearbeiten. Neue Felder kaufst du direkt im Raster. Mit „Alle ernten“ erntest du alle erntereifen Felder auf einmal (was wegen vollem Silo nicht geht, bleibt stehen).</p>
   </section>
@@ -84,6 +86,7 @@
       <label class="pruef-etikett"><input type="checkbox" id="marktNurBestand"> Nur Waren mit Bestand</label>
     </div>
     <div class="hinweis" id="marktInfo"></div>
+    <div id="kalleKarte"></div>
     <div id="marktListe"></div>
   </section>
 
@@ -93,7 +96,7 @@
       <h2>Verarbeitung</h2>
       <button class="knopf sekundaer" id="verarbeitungAllesKnopf">📦 Alles abholen</button>
     </div>
-    <p class="fussnote">In Mühle, Ölpresse, Bäckerei und Marmeladen-Kocher veredelst du deine Ernte zu wertvolleren Waren: Aus Weizen wird Mehl, aus Mehl wird Brot, aus Sonnenblumen wird Öl, aus Erdbeeren wird Marmelade. Jede Verarbeitung läuft als Timer (auch wenn die App zu ist, bis 8 Stunden) – danach holst du die fertige Ware hier ins Silo ab. Pro Gebäude läuft immer nur eine Verarbeitung. Für Mehl, Öl, Äpfel, Brot, Marmelade und Trauben gelten die normalen Marktpreise (keine Wochen-/Markttag-Boni).</p>
+    <p class="fussnote">In Mühle, Ölpresse, Bäckerei und Marmeladen-Kocher veredelst du deine Ernte zu wertvolleren Waren: Aus Weizen wird Mehl, aus Mehl wird Brot, aus Sonnenblumen wird Öl, aus Erdbeeren wird Marmelade. Jede Verarbeitung läuft als Timer (auch wenn die App zu ist, bis 8 Stunden) – danach holst du die fertige Ware hier ins Silo ab. Pro Gebäude läuft immer nur eine Verarbeitung. Für Mehl, Öl, Äpfel, Brot, Marmelade und Trauben gelten die normalen Marktpreise (keine Wochen-/Markttag-Boni). <strong>Wichtig zur Qualität:</strong> Verarbeitung vernichtet Silber-/Gold-Qualität – verbraucht wird immer zuerst Normal-Ware, dann Silber, dann Gold, und das Ergebnis ist immer Normal-Ware. Das gilt auch für die Kompost-Tonne.</p>
     <div id="verarbeitungListe"></div>
   </section>
 
@@ -102,6 +105,9 @@
     <h2>Maschinen</h2>
     <p class="fussnote">Bessere Maschinen arbeiten schneller und besser – es gibt 5 Stufen pro Maschine. Beim Kauf einer neuen Stufe wird die alte Maschine mit 50 % ihres Kaufpreises angerechnet. Die Top-Stufen bringen Spezial-Wirkungen: Die Sämaschine Stufe 5 sät mit Präzisions-Saat (Saatgut −25 %), der Mähdrescher erntet ab Stufe 4 mit Präzisions-Ernte (+5 % bzw. +10 % Ertrag). Auch in der 3D-Ansicht wachsen die Fahrzeuge mit: größere Räder, Warnleuchte, Zwillingsräder und auf Stufe 5 eine Sonderlackierung.</p>
     <div id="maschinenListe"></div>
+    <h2>Fahrzeug-Lackierungen</h2>
+    <p class="fussnote">Neue Farben für Traktor und Mähdrescher – je <strong>750 €</strong>, die Standard-Farbe bleibt kostenlos. Die Auswahl wird gespeichert und in der 3D-Ansicht gezeigt. <strong>Wichtig:</strong> Die <strong>Stufe-5-Sonderlackierung</strong> bleibt den Stufe-5-Fahrzeugen vorbehalten und wird von gekauften Lackierungen <strong>nicht</strong> überschrieben. Die 🥇 Gold-Lackierung für den Traktor gibt es nur über den Hof-Pass (Stufe 10, in der Statistik).</p>
+    <div id="skinShop"></div>
   </section>
 
   <!-- UPGRADES -->
@@ -135,6 +141,12 @@
   <section class="ansicht" id="ansicht-statistik">
     <h2>Statistik</h2>
     <div class="karte" id="statistikKarte"></div>
+    <h2>🎟️ Hof-Pass</h2>
+    <p class="fussnote">Jeden Monat gibt es eine neue <strong>10-Stufen-Leiter</strong>: Ernten (+1 Punkt), Aufträge erfüllen (+5), Verkäufe über 100 € (+2) und Riesen-Ernten (+5) füllen sie. Belohnungen holst du per Knopf ab – nicht abgeholte Belohnungen <strong>verfallen</strong> am Monatsende. Stufe 10 schaltet die exklusive 🥇 <strong>Gold-Lackierung</strong> für den Traktor frei (oder 1.000 €, falls du sie schon hast). Kein Echtgeld, keine Premium-Spur.</p>
+    <div id="passKarte"></div>
+    <h2>🏅 Rekorde</h2>
+    <p class="fussnote">Deine Hof-Rekorde – sie zählen ehrlich <strong>erst ab diesem Update (Version 10)</strong>, ältere Spielstände starten bei null.</p>
+    <div id="rekordKarte"></div>
     <h2>Sammel-Album</h2>
     <p class="fussnote">Jede Ware, die du mindestens einmal erntest oder herstellst, wird hier farbig. Für jede erstmals gesammelte Ware gibt es <strong>+50 €</strong>, für das komplette Album einmalig <strong>+500 €</strong>.</p>
     <div id="albumListe"></div>
@@ -189,9 +201,20 @@
         <li><strong>🎉 Erntefest-Woche:</strong> Einmal im Monat (die erste volle Woche) geben Dorf-Aufträge <strong>+100 % Bonus</strong> statt +50 % – ein Banner oben zeigt die Festwoche an.</li>
         <li><strong>📖 Sammel-Album:</strong> In der Statistik sammelst du alle 18 Waren: Jede erstmals geerntete oder hergestellte Ware bringt +50 €, das komplette Album einmalig +500 €.</li>
         <li><strong>🔊 Töne &amp; Vibration:</strong> Kleine Töne bei Ernte, Verkauf und Funden sowie eine kurze Vibration, wenn etwas fertig wird, kannst du in den Einstellungen (Statistik) an- und ausschalten.</li>
+        <li><strong>🔮 Tagesglück:</strong> Jeder Tag hat sein eigenes Glück (steht oben in der Kopfzeile, mit Wahrsager-Spruch): An <strong>Pech-Tagen</strong> ist die Fund-Chance klein (2,5 %) und Blattläuse sind häufiger (18 %), an <strong>normalen Tagen</strong> gilt 5 % / 12 %, an <strong>guten Tagen</strong> 7,5 % / 8 % und am <strong>Top-Tag</strong> 10 % / 5 % – plus <strong>+5 % auf alle Marktpreise</strong>. Pech bestraft nie härter als über diese Chancen. Das Glück gilt auch für die Auto-Nachsaat und die Silber-/Gold-Chancen (±2 Prozentpunkte).</li>
+        <li><strong>🥈 Qualitäts-Ernte (Silber &amp; Gold):</strong> Die 12 Rohwaren (alle Pflanzen, Äpfel, Trauben) erntest du in drei Qualitäten: <strong>Gold-Chance</strong> = 1 % + 1 % pro Level (max. 11 %), +5 Prozentpunkte gedüngt, +8 mit Kompost, +15 mit Wunderdünger, +2/+4 mit dem Präzisions-Drescher Stufe 4/5; <strong>Silber-Chance</strong> = 3× Gold-Chance (max. 33 %). Im Markt verkaufst du Silber für <strong>×1,5</strong> und Gold für <strong>×2,0</strong> des Preises. Aufträge zählen alle Qualitäten zusammen (geliefert wird zuerst Normal, dann Silber, dann Gold); Verarbeitung und Kompost verbrauchen in derselben Reihenfolge und machen daraus Normal-Ware. Auch Karl erntet Qualität wie du.</li>
+        <li><strong>🌈 Regenbogen &amp; 🌠 Sternschnuppen:</strong> Nach Regen erscheint manchmal (40 %) ein Regenbogen über dem Hof – antippen gibt einen Schatz von <strong>25–75 €</strong> (1× pro Bogen). Nachts (21–6 Uhr) kann eine Sternschnuppe auftauchen – antippen gibt <strong>+20 XP</strong> (1× pro Nacht). Beides geht nur live, während die App offen ist.</li>
+        <li><strong>🌟 Riesen-Ernte:</strong> Beim Reifen hat jede Feld-Ernte 1 % Chance auf eine Riesen-Pflanze (gedüngt 3 %, mit Kompost 4 %) – dann gibt es <strong>3× Ertrag</strong> für diese Ernte! In der 3D-Ansicht wächst sie riesig, die Statistik zählt sie mit, und es gibt einen eigenen Erfolg. Gilt nicht für Bäume, Reben, Honig und Eier.</li>
+        <li><strong>🐕 Hofhund Bello (2.000 €, ab Level 3):</strong> Bello läuft in der 3D-Ansicht frei über den Hof (in der Felder-Ansicht steht seine Karte). Antippen = Streicheln (Herzchen + Bellen). Alle 2–4 Stunden würfelt er einen Fund (50 % Chance): alte Münze (+50 €), Gummiball (nur Freude), Leckerli-Knochen (+10 XP) oder selten ein glänzender Stein (+120 €) – höchstens <strong>1 Fund pro Tag</strong>. Füttern musst du ihn nicht.</li>
+        <li><strong>🌗 Tag &amp; Nacht in 3D:</strong> Die 3D-Ansicht leuchtet nach echter Uhrzeit: Morgen-Gold (6–9 Uhr), heller Tag (9–18), Abendrot (18–21), Nacht (21–6) mit Sternen, Glühwürmchen und eingeschalteten Fahrzeug-Lichtern; tagsüber flattern Schmetterlinge. Rein optisch – Wachstum und Wetter bleiben unverändert.</li>
+        <li><strong>🎨 Hof-Dekoration &amp; Lackierungen:</strong> Im Upgrades-Bereich kaufst du Deko (Zaun 800 €, Blumenbeete 600 €, Vogelscheuche 450 €, Hofschild 1.200 €, Brunnen 2.500 €, Windrad 4.000 €) – feste Plätze in der 3D-Ansicht, <strong>nur Deko, kein Spielvorteil</strong>. Lackierungen für Traktor/Drescher (je 750 €) gibt es bei den Maschinen; die Stufe-5-Sonderlackierung bleibt Stufe 5 vorbehalten.</li>
+        <li><strong>🧑‍🌾 Karl wächst mit &amp; 👩‍🌾 Lisa hilft:</strong> Karl sammelt XP für jede Aktion und steigt bis Level 5 auf – je Level wird er <strong>5 % günstiger</strong> (150 € → 120 €), und ab Karl-Level 3 behandelt er Blattläuse automatisch (10 €, nur wenn dein Geld reicht). <strong>Lisa</strong> (ab Level 6, 200 € für 30 Min.) sammelt nur Honig &amp; Eier ein und holt fertige Verarbeitung ab – Felder erntet sie <strong>nicht</strong>. Karl und Lisa können gleichzeitig arbeiten.</li>
+        <li><strong>🧙 Wandernder Händler Kalle:</strong> Mittwochs und samstags steht Kalle am Hof (Karte im Markt). Er kauft <strong>eine</strong> Ware zum Festpreis von <strong>200 % des Basispreises</strong> (max. 30 Stück, aus allen Qualitäten – zuerst Normal). Er verkauft <strong>Kompost (40 €, max. 5)</strong> und <strong>Wunderdünger (60 €, max. 3)</strong>: Wunderdünger düngt ein Feld wie normal (+50 % Ertrag) und gibt <strong>+10 Prozentpunkte Gold-Chance</strong> für diese Ernte. Wunderdünger und Kompost haben eigene Knöpfe im Feld-Menü – der normale Düngen-Knopf nutzt immer zuerst Gratis-Düngung, dann Geld.</li>
+        <li><strong>🏁 Ernte-Rennen:</strong> 1× pro Tag kannst du in der Felder-Ansicht ein Rennen starten: Ernte in <strong>10 Minuten</strong> eine Zielmenge (15 + 5 pro Level, max. 60 Stück). Es zählen nur <strong>deine eigenen</strong> Feld-Ernten – auch die Sammel-Ernte, aber <strong>nicht</strong> Karl oder Lisa. Geschafft gibt <strong>150 € + 25 € pro Level</strong> (max. 500 €) plus XP; Scheitern kostet nichts. Das Rennen läuft in Echtzeit weiter, auch wenn die App zu ist.</li>
+        <li><strong>🎟️ Hof-Pass &amp; 🏅 Rekorde:</strong> In der Statistik füllt sich jeden Monat deine Hof-Pass-Leiter (10 Stufen, bis zur Gold-Lackierung) und deine Rekord-Tafel (größte Ernte, wertvollster Verkauf, schnellster Level-Aufstieg, meiste Aufträge in einer Woche, größte Riesen-Ernte – jeweils mit Datum, gezählt ab Version 10). Dein <strong>Hof-Titel</strong> oben neben dem Level (🌱 Kleinbauer → 🚜 Bauer → 🌾 Gutsbesitzer → 🏰 Gutsherr) wächst mit deinem Hof-Ausbau – reine Anzeige, keine Boni.</li>
       </ol>
     </div>
-    <p class="fussnote">Chantis Farm · Version 9 · Alle Daten bleiben lokal auf diesem Gerät.</p>
+    <p class="fussnote">Chantis Farm · Version 10 · Alle Daten bleiben lokal auf diesem Gerät.</p>
   </section>
 </main>
 
