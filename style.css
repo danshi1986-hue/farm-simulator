@@ -180,7 +180,7 @@ main { padding: 4px 12px 12px; }
   border: 1px solid var(--rand); box-shadow: var(--schatten-karte);
   background: #27331f;
 }
-#szene3dLeinwand { display: block; width: 100%; height: min(98vw, 430px); touch-action: manipulation; cursor: pointer; }
+#szene3dLeinwand { display: block; width: 100%; height: min(98vw, 470px); touch-action: manipulation; cursor: pointer; }
 .szene3d-tipp {
   padding: 7px 12px; font-size: 0.8rem; color: var(--gedaempft);
   background: linear-gradient(180deg, var(--flaeche-2), var(--flaeche));
@@ -560,3 +560,71 @@ body.anim-reduziert *, body.anim-reduziert *::before, body.anim-reduziert *::aft
   .kopf-werte { gap: 6px; }
   .wert { padding: 8px 9px; }
 }
+
+/* ---------- v14: Ziel-Leiste (Paket 9) ---------- */
+.ziel-leiste {
+  display: flex; align-items: center; gap: 10px;
+  margin: 8px 10px 0; padding: 8px 12px;
+  background: linear-gradient(180deg, var(--flaeche-2), var(--flaeche));
+  border: 1px solid var(--rand); border-radius: 999px;
+  box-shadow: var(--schatten-karte);
+  font-size: 0.85rem; font-weight: 600; cursor: pointer;
+  min-height: 44px;
+}
+.ziel-leiste .ziel-text { flex: 1; min-width: 0; }
+.ziel-leiste .ziel-balken {
+  flex: 0 0 90px; height: 8px; border-radius: 999px; overflow: hidden;
+  background: rgba(0, 0, 0, 0.38);
+}
+.ziel-leiste .ziel-balken > span {
+  display: block; height: 100%;
+  background: linear-gradient(90deg, var(--akzent-dunkel), var(--akzent-hell));
+  border-radius: 999px;
+}
+
+/* ---------- v14: gesperrte Karten (Paket 10) ---------- */
+.karte.gesperrt { opacity: 0.78; }
+.karte.gesperrt .karte-titel { color: var(--gedaempft); }
+
+/* ---------- v14: Theme „Tag-Hell“ (Paket 15) ----------
+   Zweites Farb-Theme über dieselben Design-Tokens: Creme/Hellgrün.
+   Die 3D-Szene bleibt davon unberührt (eigene Tag-/Nacht-Stimmung). */
+body.theme-tag {
+  --bg: #f2efdf;
+  --flaeche: #fdfcf4;
+  --flaeche-2: #f4f6e6;
+  --flaeche-3: #e4ebcf;
+  --rand: #bfcfa2;
+  --rand-hell: rgba(52, 84, 32, 0.16);
+  --text: #22301c;
+  --gedaempft: #57684e;
+  --akzent: #3f8627;
+  --akzent-hell: #57a83a;
+  --akzent-dunkel: #2f6b1c;
+  --gold: #a8740f;
+  --gold-dunkel: #8a5f08;
+  --rot: #c0392b;
+  --schatten-karte: 0 8px 22px rgba(84, 102, 52, 0.18), 0 2px 5px rgba(84, 102, 52, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --schatten-knopf: 0 6px 16px rgba(76, 154, 47, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background:
+    radial-gradient(120% 480px at 50% -120px, rgba(126, 217, 87, 0.16), rgba(126, 217, 87, 0) 70%),
+    var(--bg);
+}
+body.theme-tag .kopf {
+  background: linear-gradient(180deg, rgba(253, 252, 240, 0.96), rgba(243, 245, 228, 0.93));
+  box-shadow: 0 8px 24px rgba(84, 102, 52, 0.18);
+}
+body.theme-tag .feld-wachsend { background: linear-gradient(165deg, #dcebc4, #cbdfab); }
+body.theme-tag .feld-erntereif { background: linear-gradient(165deg, #f8e3a6, #f3d67f); }
+body.theme-tag .feld-baum { background: linear-gradient(165deg, #d6e7ba, #c2daa0); }
+body.theme-tag .feld-reben { background: linear-gradient(165deg, #e7ddf4, #d8c6ee); }
+body.theme-tag .toast { background: rgba(253, 252, 244, 0.97); }
+body.theme-tag .menge-eingabe,
+body.theme-tag .auswahl,
+body.theme-tag .textfeld { background: rgba(255, 255, 255, 0.72); }
+body.theme-tag .xp-balken,
+body.theme-tag .silo-balken,
+body.theme-tag .fortschritt,
+body.theme-tag .ziel-leiste .ziel-balken { background: rgba(60, 90, 40, 0.20); }
+body.theme-tag .abzeichen.gruen { color: #2f6b1c; }
+body.theme-tag .wetter { background: rgba(255, 255, 255, 0.45); }

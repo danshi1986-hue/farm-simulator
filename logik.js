@@ -221,9 +221,14 @@
     scheuche: { id: 'scheuche', name: 'Vogelscheuche',          emoji: '🎃', preisCent: 45000 },
     schild:   { id: 'schild',   name: 'Hofschild „Chantis Farm“', emoji: '🪧', preisCent: 120000 },
     brunnen:  { id: 'brunnen',  name: 'Brunnen',                emoji: '⛲', preisCent: 250000 },
-    windrad:  { id: 'windrad',  name: 'Windrad',                emoji: '🌬️', preisCent: 400000 }
+    windrad:  { id: 'windrad',  name: 'Windrad',                emoji: '🌬️', preisCent: 400000 },
+    gen1:     { id: 'gen1',     name: 'Goldene Windfahne (Gen. 1)',   emoji: '🚩', preisCent: 0, nurPrestige: true },
+    gen2:     { id: 'gen2',     name: 'Silbernes Hofschild (Gen. 2)', emoji: '🪧', preisCent: 0, nurPrestige: true },
+    gen3:     { id: 'gen3',     name: 'Goldener Brunnen-Kranz (Gen. 3)', emoji: '👑', preisCent: 0, nurPrestige: true },
+    gen4:     { id: 'gen4',     name: 'Platin-Windrad (Gen. 4)',      emoji: '🌬️', preisCent: 0, nurPrestige: true },
+    gen5:     { id: 'gen5',     name: 'Diamant-Hoftor (Gen. 5)',      emoji: '💎', preisCent: 0, nurPrestige: true }
   };
-  var DEKO_IDS = ['zaun', 'blumen', 'scheuche', 'schild', 'brunnen', 'windrad'];
+  var DEKO_IDS = ['zaun', 'blumen', 'scheuche', 'schild', 'brunnen', 'windrad', 'gen1', 'gen2', 'gen3', 'gen4', 'gen5'];
   var SKINS = {
     traktor: [
       { id: 'standard', name: 'Grün (Standard)', preisCent: 0, farbe: 0x3f9e4d },
@@ -294,7 +299,13 @@
     { id: 'honig-verkauf', name: 'Süßes Geschäft',       beschreibung: 'Verkaufe dein erstes Glas Honig.',   pruefe: function (s) { return (s.statistik.honigVerkauft || 0) >= 1; } },
     { id: 'muehle-gebaut', name: 'Müller',               beschreibung: 'Baue die Mühle.',                    pruefe: function (s) { return !!(s.verarbeitung && s.verarbeitung.muehle.gekauft); } },
     { id: 'baum-1',        name: 'Obstbauer',            beschreibung: 'Pflanze deinen ersten Apfelbaum.',   pruefe: function (s) { return s.felder.some(function (f) { return !!f.baum; }); } },
-    { id: 'riesenjaeger',  name: 'Riesenjäger',          beschreibung: 'Ernte deine erste Riesen-Ernte (🌟).', pruefe: function (s) { return (s.statistik.riesenErnten || 0) >= 1; } }
+    { id: 'riesenjaeger',  name: 'Riesenjäger',          beschreibung: 'Ernte deine erste Riesen-Ernte (🌟).', pruefe: function (s) { return (s.statistik.riesenErnten || 0) >= 1; } },
+    // v14 (Paket 11): 5 Geheim-Erfolge – in der Liste nur „???“, bis sie fallen.
+    { id: 'geheim-gold-markttag', name: 'Goldrausch', beschreibung: 'Verkaufe eine Gold-Ware an einem Markttag.', geheim: true, pruefe: function (s) { return !!(s.geheim && s.geheim['gold-markttag']); } },
+    { id: 'geheim-riesen-pech', name: 'Glück im Unglück', beschreibung: 'Ernte eine Riesen-Ernte an einem Pech-Glückstag.', geheim: true, pruefe: function (s) { return !!(s.geheim && s.geheim['riesen-pech']); } },
+    { id: 'geheim-mitternacht', name: 'Nachteule', beschreibung: 'Ernte ein Feld zwischen 0 und 1 Uhr nachts ab.', geheim: true, pruefe: function (s) { return !!(s.geheim && s.geheim['ernte-mitternacht']); } },
+    { id: 'geheim-bello-serie', name: 'Bellos Glückssträhne', beschreibung: 'Bello bringt an 3 Tagen in Folge einen Fund.', geheim: true, pruefe: function (s) { return !!(s.geheim && s.geheim['bello-serie-3']); } },
+    { id: 'geheim-tagesrekord', name: 'Tagesrekord', beschreibung: 'Verdiene an einem einzigen Tag 100.000 € durch Verkäufe.', geheim: true, pruefe: function (s) { return !!((s.geheim && s.geheim.besterTagesVerdienstCent) >= 10000000); } }
   ];
 
   /* ---------- Level / XP ---------- */
@@ -498,6 +509,9 @@
       baum: null, // Welle 3: { gepflanztAm, naechsteAm, reif } – dauerhaftes Apfelbaum-Feld
       reben: null, // Runde 2: { gepflanztAm, naechsteAm, reif } – dauerhaftes Weinreben-Feld
       gewaechshaus: false, // Welle 3: Gewächshaus-Upgrade (dauerhaft)
+      boden: 1, // v14 (Paket 6): Bodenqualität Stufe 1–5 (+4 % Ertrag je Stufe über 1)
+      automatik: { an: false, pflanze: null, pause: null }, // v14 (Paket 1): Feld-Automatik
+      letztePflanze: null, // v14: zuletzt angebaute Pflanze (Standard für die Automatik)
       aktion: null // { typ: 'pfluegen'|'saeen'|'ernten', start, ende, pflanze }
     };
   }
@@ -541,8 +555,19 @@
       },
       funde: { naechstesSaenGratis: false, naechsterVerkaufBonus: false, wunderduenger: 0 }, // Welle 3: aktive Fund-Boni; Runde 3: Wunderdünger-Vorrat (Händler Kalle)
       kompost: { gekauft: false, lager: 0, laeuftBis: 0, ware: null }, // Runde 2: Kompost-Tonne
-      helfer: { aktivBis: 0, karlAktionen: 0 }, // Runde 2: Erntehelfer Karl; Runde 3: Karl sammelt XP je Aktion
-      lisa: { aktivBis: 0 }, // Runde 3: Helferin Lisa (nur Bienen/Hühner/Verarbeitung/Kompost)
+      helfer: { aktivBis: 0, karlAktionen: 0, rolle: null }, // Runde 2: Erntehelfer Karl; Runde 3: Karl-XP; v14: Rolle (Paket 2)
+      lisa: { aktivBis: 0, rolle: null }, // Runde 3: Helferin Lisa; v14: Rolle (Paket 2)
+      tom: { aktivBis: 0 }, // v14 (Paket 2): Azubi Tom (nur Honig/Eier + Blattläuse)
+      forschung: { ertrag: 0, tempo: 0, handel: 0, automatik: 0 }, // v14 (Paket 5): Hof-Labor
+      geraete: { schneidwerk: false, frontlader: false, drillmaschine: false }, // v14 (Paket 8): Anbaugeräte
+      offlineStufe: 1, // v14 (Paket 4): Offline-Cap-Stufe (1 = 8 Std., 2 = 12 Std., 3 = 24 Std.)
+      autoVerkauf: {}, // v14 (Paket 3): wareId -> Schwellen-Faktor (0 = aus)
+      tagesVerdienst: { datum: null, cent: 0 }, // v14 (Paket 15): Verkäufe heute (Berliner Tag)
+      meilensteine: { bezahlt: {} }, // v14 (Paket 11): ausgezahlte Meilensteine
+      freischaltungen: null, // v14 (Paket 10): gemerkte Freischaltungen (null = Basis noch nicht übernommen)
+      geheim: {}, // v14 (Paket 11): interne Zähler/Flags der Geheim-Erfolge
+      prestige: { generation: 0 }, // v14 (Paket 12): Hof-Übergaben
+      prestigeErfolge: {}, // v14 (Paket 12): über die Übergabe gerettete Erfolge
       bello: { gekauft: false, naechsterFundAm: 0, letzterFundTag: null, streicheln: 0 }, // Runde 3: Hofhund
       deko: { zaun: false, blumen: false, scheuche: false, schild: false, brunnen: false, windrad: false }, // Runde 3: nur Optik
       skins: { // Runde 3: Fahrzeug-Lackierungen (Stufe-5-Sonderlackierung hat immer Vorrang)
@@ -566,7 +591,7 @@
       geschenk: { tagIndex: 0, letztesAbholDatum: null, gratisDuengungen: 0 }, // Runde 2: Tagesgeschenk
       ziele: { woche: null, liste: [] }, // Runde 2: Wochen-Ziele (werden zeitgesteuert erzeugt)
       album: { gesammelt: {}, komplettBonus: false }, // Runde 2: Sammel-Album
-      einstellungen: { ton: true, vibration: true, grafik: 'auto', animationenReduziert: false, autoNachsaat: { modus: 'gleiche', pflanze: null } }, // Runde 2: Sound & Vibration; v12: Grafik-Modus + Animationen reduzieren; v13: Auto-Nachsaat-Auswahl
+      einstellungen: { ton: true, vibration: true, grafik: 'auto', animationenReduziert: false, autoNachsaat: { modus: 'gleiche', pflanze: null }, theme: 'nacht', zielLeiste: true, startkarte: true }, // Runde 2: Sound & Vibration; v12: Grafik-Modus + Animationen reduzieren; v13: Auto-Nachsaat-Auswahl; v14: Theme + Leisten-Schalter
       einfuehrung: { aktiv: true, schritt: 0, ohneBelohnung: false, abgeschlossen: false, willkommenGezeigt: false }, // v12: Onboarding – nur frische Spielstände starten aktiv
       marktAnsicht: { sortierung: 'standard', nurBestand: false }, // Runde 2: Markt-Komfort
       statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0, schaetze: 0, honigVerkauft: 0, erntenStueck: 0, verkauftStueck: 0, geerntetProWare: {}, riesenErnten: 0, belloFunde: 0, rennenGewonnen: 0, saeungen: 0, pfluegungen: 0 },
@@ -705,6 +730,8 @@
     if (f.befall) basis *= SCHAEDLING_FAKTOR; // Dünger-Bonus und Schädlings-Malus verrechnen sich multiplikativ
     basis *= (1 - drescherDaten(s).verlust);
     basis *= (1 + (drescherDaten(s).ertragBonus || 0)); // Präzisions-Ernte: +5 % (Stufe 4) / +10 % (Stufe 5)
+    basis *= bodenFaktor(f); // v14 (Paket 6): Bodenqualität +4 % je Stufe über 1
+    basis *= ertragFaktor(s); // v14 (Paket 5): Forschung „Ertrag“ +5 % je Stufe
     if (f.riesig) basis *= RIESEN_FAKTOR; // Riesen-Ernte (Runde 3): Ertrag ×3
     return Math.max(1, Math.round(basis));
   }
@@ -722,6 +749,9 @@
       verlustProzent: Math.round(drescherDaten(s).verlust * 100),
       bonusProzent: Math.round((drescherDaten(s).ertragBonus || 0) * 100),
       riesig: !!f.riesig, // Runde 3: Riesen-Ernte (Ertrag ×3) – Vorschau zeigt Chancen, nicht das Ergebnis
+      bodenStufe: bodenStufe(f), // v14 (Paket 6): Boden-Stufe des Felds
+      bodenProzent: Math.round((bodenFaktor(f) - 1) * 100), // v14: Boden-Bonus in %
+      forschungProzent: Math.round((ertragFaktor(s) - 1) * 100), // v14 (Paket 5): Forschungs-Ertrag in %
       goldChanceProzent: Math.round(goldCh * 1000) / 10,
       silberChanceProzent: Math.round(silberChance(goldCh) * 1000) / 10,
       endMenge: erwarteterErtrag(s, f)
@@ -810,6 +840,8 @@
       if (markttagAktiv(jetzt)) preis *= MARKTTAG_BONUS_FAKTOR;
     }
     preis *= tagesGlueck(jetzt).marktFaktor; // Runde 3: am Top-Glückstag +5 % auf ALLE Marktpreise
+    preis *= handelFaktor(s); // v14 (Paket 5): Forschung „Handel“ +3 % je Stufe
+    preis *= generationFaktor(s); // v14 (Paket 12): Generationen-Bonus +2 % je Übergabe (max. +20 %)
     return Math.max(1, Math.round(preis));
   }
 
@@ -842,8 +874,15 @@
     var zeitpunkt = typeof optionen.zeitpunkt === 'number' ? optionen.zeitpunkt : s.zuletztAktualisiert;
     var pflanzeId = f.pflanze;
     var menge = erwarteterErtrag(s, f); // enthält bei Riesen-Ernte schon den ×3-Faktor
+    if (optionen.automatik && f.riesig) menge = Math.max(1, Math.round(menge / RIESEN_FAKTOR)); // v14: Automatik ohne Riesen-Bonus
     var warNachwuchs = f.nachwuchs;
-    var warRiesig = !!f.riesig;
+    // v14 (Paket 1): Automatik-Ernten geben KEINE Riesen-Ernte (Handarbeit-Bonus)
+    var warRiesig = !!f.riesig && !optionen.automatik;
+    // v14 (Paket 11): Geheim-Erfolge aus echten Ernten ableiten
+    if (optionen.automatik !== true) {
+      if (warRiesig && tagesGlueck(zeitpunkt).stufe === 'pech') geheimSetzen(s, 'riesen-pech');
+      if (berlinStunde(zeitpunkt) === 0) geheimSetzen(s, 'ernte-mitternacht');
+    }
     f.befall = false; // Mit der Ernte ist der Befall vorbei (kein neuer Wurf für den Nachwuchs)
     f.riesig = false;
     s.xp += menge; // XP je Ernte = Ertrag des Felds
@@ -869,7 +908,10 @@
     ereignisse.push({ typ: 'geerntet', feldId: f.id, pflanze: pflanzeId, menge: menge, helfer: !!optionen.helfer, qualitaet: verteilung, riesig: warRiesig });
     albumSammeln(s, pflanzeId, ereignisse); // Album zählt die Ware – egal in welcher Qualität
     passPunkteGeben(s, PASS_PUNKTE.ernte, zeitpunkt); // Hof-Pass: +1 je Ernte
-    if (warRiesig) {
+    if (f.riesig && optionen.automatik) {
+      // Automatik hat die Riesen-Pflanze normal geerntet – der ×3-Bonus und
+      // die Riesen-Statistik gelten nicht (Leitplanke: Handarbeit bleibt wertvoller).
+    } else if (warRiesig) {
       s.statistik.riesenErnten = (s.statistik.riesenErnten || 0) + 1;
       passPunkteGeben(s, PASS_PUNKTE.riesen, zeitpunkt); // Hof-Pass: +5 für die Riesen-Ernte
       rekordeSetzen(s, 'groessteRiesenErnte', menge, zeitpunkt);
@@ -890,7 +932,7 @@
     if (p && p.nachwuchsMs && !warNachwuchs) {
       f.zustand = 'wachsend';
       f.fortschrittMs = 0;
-      f.gesamtMs = p.nachwuchsMs;
+      f.gesamtMs = Math.round(p.nachwuchsMs * tempoFaktor(s)); // v14 (Paket 5): Forschungs-Tempo
       f.geduengt = false;
       f.duengerArt = null;
       f.nachwuchs = true;
@@ -914,7 +956,7 @@
     // Einstellung selbst bleibt gespeichert und gilt wieder, sobald
     // Level/Geld passen.
     // Die Präzisions-Saat (Stufe 5) macht auch die Nachsaat 25 % günstiger.
-    if (saeDaten(s).autoNachsaat && pflanzeId) {
+    if (saeDaten(s).autoNachsaat && pflanzeId && !optionen.automatik) {
       var wunsch = autoNachsaatInfo(s);
       var zielPflanze = pflanzeId;
       var fallbackGrund = null;
@@ -926,7 +968,7 @@
       if (s.geldCent >= saatKostenCent(s, zielPflanze)) {
         s.geldCent -= saatKostenCent(s, zielPflanze);
         f.zustand = 'gepfluegt';
-        f.aktion = { typ: 'saeen', start: zeitpunkt, ende: zeitpunkt + saeDaten(s).saeenMs, pflanze: zielPflanze };
+        f.aktion = { typ: 'saeen', start: zeitpunkt, ende: zeitpunkt + Math.round(saeDaten(s).saeenMs * tempoFaktor(s)), pflanze: zielPflanze };
         ereignisse.push({ typ: 'auto-nachsaat', feldId: f.id, pflanze: zielPflanze });
         if (fallbackGrund) {
           ereignisse.push({ typ: 'auto-nachsaat-fallback', feldId: f.id, wunsch: wunsch.pflanze, pflanze: zielPflanze, grund: fallbackGrund });
@@ -947,8 +989,9 @@
     } else if (aktion.typ === 'saeen') {
       f.zustand = 'wachsend';
       f.pflanze = aktion.pflanze;
+      f.letztePflanze = aktion.pflanze; // v14: für die Feld-Automatik merken
       f.fortschrittMs = 0;
-      f.gesamtMs = PFLANZEN[aktion.pflanze].wachstumMs;
+      f.gesamtMs = Math.round(PFLANZEN[aktion.pflanze].wachstumMs * tempoFaktor(s)); // v14 (Paket 5): Forschungs-Tempo
       f.geduengt = false;
       f.duengerArt = null;
       f.nachwuchs = false;
@@ -960,7 +1003,9 @@
       ereignisse.push({ typ: 'gesaet', feldId: f.id, pflanze: aktion.pflanze });
       if (f.befall) ereignisse.push({ typ: 'befall', feldId: f.id, pflanze: aktion.pflanze });
     } else if (aktion.typ === 'ernten') {
-      ernteAusfuehren(s, f, ereignisse, { mitFund: true, rng: rng, zeitpunkt: ende });
+      // v14 (Paket 1): Automatik-Ernten lösen keine Funde aus und bekommen
+      // keine Riesen-Ernte – das bleibt der Handarbeit vorbehalten.
+      ernteAusfuehren(s, f, ereignisse, { mitFund: !aktion.automatik, automatik: !!aktion.automatik, rng: rng, zeitpunkt: ende });
     }
   }
 
@@ -1059,6 +1104,16 @@
     // sammelt nur Bienen/Hühner ein und holt fertige Verarbeitung ab.
     if (lisaSicher(s).aktivBis > startAktualisiert) lisaArbeiten(s, jetzt, ereignisse);
 
+    // Azubi Tom (v14, Paket 2): gleiche Aktiv-Regel – nur Honig/Eier + Blattläuse.
+    if (tomSicher(s).aktivBis > startAktualisiert) tomArbeiten(s, jetzt, ereignisse);
+
+    // v14 Autoplay (Pakete 1+3): Feld-Automatik-Schleifen, Auto-Verkauf und
+    // Auto-Verarbeitung laufen zeitstempelbasiert im selben Tick – also auch
+    // im Offline-Nachholen (im Rahmen des Offline-Caps).
+    automatikVerarbeiten(s, jetzt, ereignisse, rng);
+    autoVerarbeitungPruefen(s, jetzt, ereignisse);
+    autoVerkaufPruefen(s, jetzt, ereignisse);
+
     // Hofhund Bello (Runde 3, Paket 5): Fund-Prüfung (max. 1 Fund pro Tag).
     belloPruefen(s, jetzt, rng, ereignisse);
 
@@ -1089,12 +1144,16 @@
     return ereignisse;
   }
 
-  // Offline-Fortschritt beim Öffnen: vergangene Zeit nachholen, Cap 8 Stunden.
+  // Offline-Fortschritt beim Öffnen: vergangene Zeit nachholen, Cap je nach
+  // Offline-Stufe (v14, Paket 4): 8 / 12 / 24 Stunden.
   function offlineFortschritt(s, jetzt) {
+    var cap = offlineCapMs(s);
     var vergangen = jetzt - (s.zuletztGespeichert || s.zuletztAktualisiert);
-    if (vergangen < 60 * 1000) { aktualisiere(s, jetzt); return { ms: Math.max(0, vergangen), gedeckelt: false, ereignisse: [] }; }
-    var gedeckelt = vergangen > OFFLINE_CAP_MS;
-    var ziel = gedeckelt ? (s.zuletztGespeichert + OFFLINE_CAP_MS) : jetzt;
+    if (vergangen < 60 * 1000) { aktualisiere(s, jetzt); return { ms: Math.max(0, vergangen), gedeckelt: false, ereignisse: [], bericht: offlineBerichtBauen([], Math.max(0, vergangen), false, 0, 0) }; }
+    var geldVorher = s.geldCent;
+    var verdientVorher = s.statistik.verdientGesamtCent || 0;
+    var gedeckelt = vergangen > cap;
+    var ziel = gedeckelt ? (s.zuletztGespeichert + cap) : jetzt;
     var ereignisse = aktualisiere(s, ziel);
     if (gedeckelt) {
       // Restzeit verfällt ehrlich: Zeitstempel auf jetzt setzen, ohne Wachstum dafür
@@ -1103,7 +1162,9 @@
         if (f.aktion && f.aktion.start < ziel) { /* laufende Aktion läuft ab jetzt normal weiter */ }
       });
     }
-    return { ms: Math.min(vergangen, OFFLINE_CAP_MS), gedeckelt: gedeckelt, ereignisse: ereignisse };
+    var ms = Math.min(vergangen, cap);
+    return { ms: ms, gedeckelt: gedeckelt, ereignisse: ereignisse,
+      bericht: offlineBerichtBauen(ereignisse, ms, gedeckelt, s.geldCent - geldVorher, (s.statistik.verdientGesamtCent || 0) - verdientVorher) };
   }
 
   /* ---------- Welle 2: Aufträge vom Dorf ---------- */
@@ -1205,8 +1266,8 @@
     if (p.menge >= max) p.fortschrittMs = 0;
   }
   function produktionAktualisieren(s, dt) {
-    produktionSchritt(s.bienen, dt, BIENEN_INTERVALL_MS, BIENEN_MAX);
-    produktionSchritt(s.huehner, dt, HUEHNER_INTERVALL_MS, HUEHNER_MAX);
+    produktionSchritt(s.bienen, dt, bienenIntervallMs(s), bienenMax(s));
+    produktionSchritt(s.huehner, dt, huehnerIntervallMs(s), huehnerMax(s));
   }
 
   function bienenKaufen(s) {
@@ -1273,6 +1334,9 @@
     if (typeof s.einstellungen.vibration !== 'boolean') s.einstellungen.vibration = true;
     if (['auto', '3d', '2d'].indexOf(s.einstellungen.grafik) < 0) s.einstellungen.grafik = 'auto';
     if (typeof s.einstellungen.animationenReduziert !== 'boolean') s.einstellungen.animationenReduziert = false;
+    if (['nacht', 'tag'].indexOf(s.einstellungen.theme) < 0) s.einstellungen.theme = 'nacht'; // v14 (Paket 15)
+    if (typeof s.einstellungen.zielLeiste !== 'boolean') s.einstellungen.zielLeiste = true; // v14 (Paket 9)
+    if (typeof s.einstellungen.startkarte !== 'boolean') s.einstellungen.startkarte = true; // v14 (Paket 15)
     autoNachsaatNormalisieren(s.einstellungen);
     return s.einstellungen;
   }
@@ -1338,10 +1402,14 @@
     if (!s.verarbeitung || typeof s.verarbeitung !== 'object') s.verarbeitung = {};
     Object.keys(VERARBEITUNG).forEach(function (gid) {
       var v = s.verarbeitung[gid];
-      if (!v || typeof v !== 'object') s.verarbeitung[gid] = { gekauft: false, laeuftBis: 0 };
+      if (!v || typeof v !== 'object') s.verarbeitung[gid] = { gekauft: false, laeuftBis: 0, laeuftBis2: 0, stufe: 1, auto: false };
       else {
         if (typeof v.gekauft !== 'boolean') v.gekauft = false;
         if (typeof v.laeuftBis !== 'number') v.laeuftBis = 0;
+        if (typeof v.laeuftBis2 !== 'number') v.laeuftBis2 = 0; // v14 (Paket 7): zweiter paralleler Lauf ab Stufe 3
+        if (typeof v.stufe !== 'number' || isNaN(v.stufe)) v.stufe = 1; // v14 (Paket 7): Gebäude-Stufe 1–3
+        v.stufe = Math.max(1, Math.min(3, Math.floor(v.stufe)));
+        if (typeof v.auto !== 'boolean') v.auto = false; // v14 (Paket 3): Auto-Verarbeitung
       }
     });
     return s.verarbeitung;
@@ -1361,14 +1429,21 @@
   }
 
   // Status eines Gebäudes: 'nicht-gekauft' | 'frei' | 'laeuft' (mit Restzeit) | 'fertig'
+  // v14 (Paket 7): Ab Stufe 3 sind zwei Läufe parallel möglich (laeuftBis +
+  // laeuftBis2). 'fertig' gilt, sobald ein Lauf fertig ist; restMs zeigt auf
+  // den frühesten noch laufenden Lauf.
   function verarbeitungStatus(s, gebaeudeId, jetzt) {
     var g = VERARBEITUNG[gebaeudeId];
     if (!g) return { zustand: 'unbekannt' };
     var v = verarbeitungSicher(s)[gebaeudeId];
     if (!v.gekauft) return { zustand: 'nicht-gekauft' };
-    if (!v.laeuftBis) return { zustand: 'frei' };
-    if (jetzt < v.laeuftBis) return { zustand: 'laeuft', restMs: v.laeuftBis - jetzt, endeAm: v.laeuftBis };
-    return { zustand: 'fertig' };
+    var slots = [v.laeuftBis || 0, v.laeuftBis2 || 0].filter(function (x) { return x > 0; });
+    if (!slots.length) return { zustand: 'frei', laeufe: 0, fertigAnzahl: 0 };
+    var fertigAnzahl = slots.filter(function (x) { return jetzt >= x; }).length;
+    var laufend = slots.filter(function (x) { return jetzt < x; });
+    if (fertigAnzahl > 0) return { zustand: 'fertig', laeufe: slots.length, fertigAnzahl: fertigAnzahl, restMs: laufend.length ? Math.min.apply(null, laufend) - jetzt : 0 };
+    var ende = Math.min.apply(null, slots);
+    return { zustand: 'laeuft', restMs: ende - jetzt, endeAm: ende, laeufe: slots.length, fertigAnzahl: 0 };
   }
 
   // Verarbeitung starten: verbraucht die Eingangs-Ware sofort. Nur eine
@@ -1379,8 +1454,11 @@
     if (!g) return { ok: false, fehler: 'Unbekanntes Gebäude.' };
     var v = verarbeitungSicher(s)[gebaeudeId];
     if (!v.gekauft) return { ok: false, fehler: 'Du hast die ' + g.name + ' noch nicht gebaut.' };
-    if (v.laeuftBis && jetzt < v.laeuftBis) return { ok: false, fehler: 'Die ' + g.name + ' arbeitet noch.' };
-    if (v.laeuftBis) return { ok: false, fehler: 'Die Ware in der ' + g.name + ' ist fertig – hol sie erst ab.' };
+    // v14 (Paket 7): freie Slots zählen – ab Stufe 3 zwei parallele Läufe.
+    var belegteSlots = (v.laeuftBis ? 1 : 0) + (v.laeuftBis2 ? 1 : 0);
+    var fertigeSlots = (v.laeuftBis && jetzt >= v.laeuftBis ? 1 : 0) + (v.laeuftBis2 && jetzt >= v.laeuftBis2 ? 1 : 0);
+    if (fertigeSlots > 0) return { ok: false, fehler: 'Die Ware in der ' + g.name + ' ist fertig – hol sie erst ab.' };
+    if (belegteSlots >= verarbeitungMaxLaeufe(s, gebaeudeId)) return { ok: false, fehler: 'Die ' + g.name + ' arbeitet noch.' };
     // Verarbeitung vernichtet Qualität (Runde 3, Paket 2): Der Verbrauch zählt
     // über alle Qualitäten und nimmt zuerst Normal, dann Silber, dann Gold –
     // das Ergebnis ist immer Normal-Ware. Das steht auch so in der Ansicht.
@@ -1389,8 +1467,9 @@
     if (siloFrei(s) + g.vonMenge < g.zuMenge)
       return { ok: false, fehler: 'Das Silo ist zu voll – das Ergebnis hätte keinen Platz. Erst verkaufen oder Silo ausbauen.' };
     wareVerbrauchen(s, g.von, g.vonMenge);
-    v.laeuftBis = jetzt + g.dauerMs;
-    return { ok: true, endeAm: v.laeuftBis };
+    var endeAm = jetzt + verarbeitungDauerMs(s, gebaeudeId); // v14: Stufen-/Tempo-Dauer
+    if (!v.laeuftBis) v.laeuftBis = endeAm; else v.laeuftBis2 = endeAm;
+    return { ok: true, endeAm: endeAm };
   }
 
   // Fertige Ware abholen: erst nach Ablauf des Timers, mit Silo-Kapazitätsprüfung.
@@ -1399,11 +1478,15 @@
     if (!g) return { ok: false, fehler: 'Unbekanntes Gebäude.' };
     var v = verarbeitungSicher(s)[gebaeudeId];
     if (!v.gekauft) return { ok: false, fehler: 'Du hast die ' + g.name + ' noch nicht gebaut.' };
-    if (!v.laeuftBis) return { ok: false, fehler: 'In der ' + g.name + ' läuft gerade nichts.' };
-    if (jetzt < v.laeuftBis) return { ok: false, fehler: 'Noch nicht fertig – die ' + g.name + ' arbeitet noch.' };
+    if (!v.laeuftBis && !v.laeuftBis2) return { ok: false, fehler: 'In der ' + g.name + ' läuft gerade nichts.' };
+    // v14 (Paket 7): den frühesten FERTIGEN Lauf abholen (einer pro Abholung)
+    var slot = null;
+    if (v.laeuftBis && jetzt >= v.laeuftBis) slot = 'laeuftBis';
+    if (v.laeuftBis2 && jetzt >= v.laeuftBis2 && (!slot || v.laeuftBis2 < v.laeuftBis)) slot = 'laeuftBis2';
+    if (!slot) return { ok: false, fehler: 'Noch nicht fertig – die ' + g.name + ' arbeitet noch.' };
     if (siloFrei(s) < g.zuMenge) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
     s.lager[g.zu] = (s.lager[g.zu] || 0) + g.zuMenge;
-    v.laeuftBis = 0;
+    v[slot] = 0;
     var albumV = albumSammeln(s, g.zu, null);
     return { ok: true, menge: g.zuMenge, ware: g.zu, albumNeu: albumV.neu, albumBonusCent: albumV.bonusCent };
   }
@@ -1475,6 +1558,7 @@
     if (s.geldCent < GEWAECHSHAUS_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für das Gewächshaus (5.000 €).' };
     s.geldCent -= GEWAECHSHAUS_PREIS_CENT;
     f.gewaechshaus = true;
+    if (bodenStufe(f) < 2) f.boden = 2; // v14 (Paket 6): Gewächshaus-Felder starten mit Boden-Stufe 2
     return { ok: true, preisCent: GEWAECHSHAUS_PREIS_CENT };
   }
 
@@ -1673,8 +1757,9 @@
 
   function helferSicher(s) {
     if (!s.helfer || typeof s.helfer !== 'object' || typeof s.helfer.aktivBis !== 'number')
-      s.helfer = { aktivBis: 0, karlAktionen: 0 };
+      s.helfer = { aktivBis: 0, karlAktionen: 0, rolle: null };
     if (typeof s.helfer.karlAktionen !== 'number') s.helfer.karlAktionen = 0;
+    if (typeof s.helfer.rolle === 'undefined') s.helfer.rolle = null;
     return s.helfer;
   }
   function helferAktiv(s, jetzt) { return helferSicher(s).aktivBis > jetzt; }
@@ -1694,11 +1779,16 @@
 
   // Karl anheuern oder verlängern: Lohn je 30 Min. nach seinem Level (Runde 3).
   // Die Gesamt-Restzeit darf 2 Stunden nicht überschreiten.
-  function helferAnheuern(s, jetzt) {
+  // v14 (Paket 2): Die Rolle wird beim Anheuern gewählt – ein Rollenwechsel
+  // geht nur bei Neu-Anheuern (nicht beim Verlängern). Ohne Rollen-Angabe
+  // bleibt die bisherige Rolle (Standard beim ersten Mal: 'allrounder').
+  function helferAnheuern(s, jetzt, rolle) {
     var h = helferSicher(s);
+    if (h.aktivBis <= jetzt && rolle && KARL_ROLLEN[rolle]) h.rolle = rolle;
+    if (!h.rolle || !KARL_ROLLEN[h.rolle]) h.rolle = 'allrounder';
     var neuBis = Math.max(jetzt, h.aktivBis) + HELFER_DAUER_MS;
     if (neuBis - jetzt > HELFER_MAX_MS) return { ok: false, fehler: 'Karl kann höchstens 2 Stunden am Stück arbeiten – mehr geht nicht auf einmal.' };
-    var preis = karlLevelInfo(s).preisCent;
+    var preis = Math.round(karlLevelInfo(s).preisCent * helferKostenFaktor(s)); // v14: Forschung „Automatik“ senkt Helfer-Löhne
     if (s.geldCent < preis) return { ok: false, fehler: 'Nicht genug Geld für den Erntehelfer (' + euro(preis) + ').' };
     s.geldCent -= preis;
     h.aktivBis = neuBis;
@@ -1713,6 +1803,18 @@
   function helferArbeiten(s, jetzt, ereignisse) {
     var gearbeitet = 0;
     var h = helferSicher(s);
+    // v14 (Paket 2): Rolle „Ernte-Chef“ – Karl startet pausierte Automatik-
+    // Schleifen neu, sobald ihre Pause-Bedingung (Geld/Silo) weg ist.
+    if (h.rolle === 'erntechef') {
+      var vorherPausen = 0;
+      s.felder.forEach(function (f) { if (f.automatik && f.automatik.an && f.automatik.pause) vorherPausen++; });
+      automatikVerarbeiten(s, jetzt, ereignisse, Math.random);
+      if (vorherPausen > 0) {
+        var nochPausen = 0;
+        s.felder.forEach(function (f) { if (f.automatik && f.automatik.an && f.automatik.pause) nochPausen++; });
+        if (nochPausen < vorherPausen && ereignisse) ereignisse.push({ typ: 'karl-automatik-neustart', anzahl: vorherPausen - nochPausen });
+      }
+    }
     // Blattlaus-Auto-Behandlung (ab Karl-Level 3): kostet die üblichen 10 €,
     // nur wenn das Guthaben reicht – und wird gemeldet.
     if (karlLevelInfo(s).level >= 3) {
@@ -1760,22 +1862,27 @@
 
   function lisaSicher(s) {
     if (!s.lisa || typeof s.lisa !== 'object' || typeof s.lisa.aktivBis !== 'number')
-      s.lisa = { aktivBis: 0 };
+      s.lisa = { aktivBis: 0, rolle: null };
+    if (typeof s.lisa.rolle === 'undefined') s.lisa.rolle = null;
     return s.lisa;
   }
   function lisaAktiv(s, jetzt) { return lisaSicher(s).aktivBis > jetzt; }
 
   // Lisa anheuern oder verlängern: ab Spieler-Level 6, 200 € je 30 Min.,
   // Gesamt-Restzeit höchstens 2 Stunden (wie bei Karl).
-  function lisaAnheuern(s, jetzt) {
+  function lisaAnheuern(s, jetzt, rolle) {
     if (levelFuerXp(s.xp).level < LISA_LEVEL) return { ok: false, fehler: 'Helferin Lisa gibt es erst ab Level ' + LISA_LEVEL + '.' };
     var l = lisaSicher(s);
+    // v14 (Paket 2): Rolle beim Anheuern wählen, Wechsel nur bei Neu-Anheuern.
+    if (l.aktivBis <= jetzt && rolle && LISA_ROLLEN[rolle]) l.rolle = rolle;
+    if (!l.rolle || !LISA_ROLLEN[l.rolle]) l.rolle = 'verarbeitung';
     var neuBis = Math.max(jetzt, l.aktivBis) + LISA_DAUER_MS;
     if (neuBis - jetzt > LISA_MAX_MS) return { ok: false, fehler: 'Lisa kann höchstens 2 Stunden am Stück arbeiten – mehr geht nicht auf einmal.' };
-    if (s.geldCent < LISA_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für Helferin Lisa (200 €).' };
-    s.geldCent -= LISA_PREIS_CENT;
+    var preis = Math.round(LISA_PREIS_CENT * helferKostenFaktor(s)); // v14: Forschung „Automatik“ senkt Helfer-Löhne
+    if (s.geldCent < preis) return { ok: false, fehler: 'Nicht genug Geld für Helferin Lisa (' + euro(preis) + ').' };
+    s.geldCent -= preis;
     l.aktivBis = neuBis;
-    return { ok: true, preisCent: LISA_PREIS_CENT, aktivBis: neuBis };
+    return { ok: true, preisCent: preis, aktivBis: neuBis };
   }
 
   // Lisas Durchlauf: Sie sammelt NUR Honig/Eier ein und holt fertige
@@ -1798,6 +1905,8 @@
       var re = eierSammeln(s);
       if (re.ok) { gearbeitet++; ereignisse.push({ typ: 'lisa-abgeholt', ware: 'eier', menge: re.menge }); }
     }
+    // v14 (Paket 2): Rolle „Verkaufs-Profi“ – Notverkauf-Schutz bei ≥ 95 % Silo.
+    if (lisaSicher(s).rolle === 'verkauf') lisaNotverkauf(s, jetzt, ereignisse);
     return gearbeitet;
   }
 
@@ -1950,10 +2059,10 @@
       var st = verarbeitungStatus(s, gid, jetzt);
       if (st.zustand === 'laeuft') dazu(VERARBEITUNG[gid].name + ' fertig', st.restMs);
     });
-    if (s.bienen && s.bienen.gekauft && s.bienen.menge < BIENEN_MAX)
-      dazu('Nächstes Glas Honig fertig', BIENEN_INTERVALL_MS - (s.bienen.fortschrittMs || 0));
-    if (s.huehner && s.huehner.gekauft && s.huehner.menge < HUEHNER_MAX)
-      dazu('Nächstes Ei gelegt', HUEHNER_INTERVALL_MS - (s.huehner.fortschrittMs || 0));
+    if (s.bienen && s.bienen.gekauft && s.bienen.menge < bienenMax(s))
+      dazu('Nächstes Glas Honig fertig', bienenIntervallMs(s) - (s.bienen.fortschrittMs || 0));
+    if (s.huehner && s.huehner.gekauft && s.huehner.menge < huehnerMax(s))
+      dazu('Nächstes Ei gelegt', huehnerIntervallMs(s) - (s.huehner.fortschrittMs || 0));
     var k = kompostSicher(s);
     if (k.gekauft && k.laeuftBis) dazu('Kompost fertig', k.laeuftBis - jetzt);
     if (!kandidaten.length) return null;
@@ -2194,21 +2303,30 @@
     if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
     if (f.aktion) return { ok: false, fehler: 'Hier läuft schon eine Aktion.' };
     if (f.zustand !== 'brach') return { ok: false, fehler: 'Nur brache Felder können gepflügt werden.' };
-    if (aktiveAktionen(s, 'pfluegen') >= traktorDaten(s).parallel)
-      return { ok: false, fehler: 'Dein Traktor ist ausgelastet (max. ' + traktorDaten(s).parallel + ' Feld gleichzeitig).' };
-    var dauer = traktorDaten(s).pfluegenMs;
+    if (aktiveAktionen(s, 'pfluegen') >= pfluegenParallel(s))
+      return { ok: false, fehler: 'Dein Traktor ist ausgelastet (max. ' + pfluegenParallel(s) + ' Feld gleichzeitig).' };
+    var dauer = Math.round(traktorDaten(s).pfluegenMs * tempoFaktor(s)); // v14 (Paket 5): Forschungs-Tempo
     f.aktion = { typ: 'pfluegen', start: jetzt, ende: jetzt + dauer };
     warteschlangeEntfernen(s, feldId); // v11: kein veralteter Warteschlangen-Eintrag
     return { ok: true };
   }
 
-  function saeenStarten(s, feldId, pflanzeId, jetzt) {
+  // optionen.direktsaat (v14, Paket 8): Mit der Drillmaschine darf auf einem
+  // BRACHEN Feld direkt gesät werden – ohne Pflügen, dafür +50 % Sä-Zeit.
+  // Die Auto-Nachsaat und die Feld-Automatik nutzen keine Direktsaat.
+  function saeenStarten(s, feldId, pflanzeId, jetzt, optionen) {
+    optionen = optionen || {};
     var f = feld(s, feldId);
     var p = PFLANZEN[pflanzeId];
     if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
     if (!p) return { ok: false, fehler: 'Unbekannte Pflanze.' };
     if (f.aktion) return { ok: false, fehler: 'Hier läuft schon eine Aktion.' };
-    if (f.zustand !== 'gepfluegt') return { ok: false, fehler: 'Das Feld muss erst gepflügt sein.' };
+    var direktsaat = !!optionen.direktsaat;
+    if (direktsaat) {
+      if (f.zustand !== 'brach') return { ok: false, fehler: 'Direktsaat geht nur auf einem brachen Feld.' };
+      if (!geraeteSicher(s).drillmaschine) return { ok: false, fehler: 'Für die Direktsaat brauchst du die Drillmaschine.' };
+      if (s.maschinen.saemaschine < 4) return { ok: false, fehler: 'Die Direktsaat gibt es erst ab Sämaschine Stufe 4.' };
+    } else if (f.zustand !== 'gepfluegt') return { ok: false, fehler: 'Das Feld muss erst gepflügt sein.' };
     if (levelFuerXp(s.xp).level < p.level) return { ok: false, fehler: p.name + ' gibt es erst ab Level ' + p.level + '.' };
     if (aktiveAktionen(s, 'saeen') >= 1) return { ok: false, fehler: 'Die Sämaschine ist gerade unterwegs.' };
     // Fund-Bonus „Vogelscheuche": das nächste (manuelle) Säen ist gratis –
@@ -2219,9 +2337,10 @@
     if (!gratis && s.geldCent < kosten) return { ok: false, fehler: 'Nicht genug Geld für das Saatgut.' };
     if (gratis) s.funde.naechstesSaenGratis = false;
     else s.geldCent -= kosten;
-    f.aktion = { typ: 'saeen', start: jetzt, ende: jetzt + saeDaten(s).saeenMs, pflanze: pflanzeId };
+    var saeDauer = saeDaten(s).saeenMs * tempoFaktor(s) * (direktsaat ? 1.5 : 1); // v14: Tempo-Forschung, Direktsaat +50 %
+    f.aktion = { typ: 'saeen', start: jetzt, ende: jetzt + Math.round(saeDauer), pflanze: pflanzeId };
     warteschlangeEntfernen(s, feldId); // v11: kein veralteter Warteschlangen-Eintrag
-    return { ok: true, gratis: gratis, kostenCent: kosten };
+    return { ok: true, gratis: gratis, kostenCent: kosten, direktsaat: direktsaat };
   }
 
   function duengen(s, feldId) {
@@ -2262,10 +2381,10 @@
     if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
     if (f.aktion) return { ok: false, fehler: 'Hier läuft schon eine Aktion.' };
     if (f.zustand !== 'erntereif') return { ok: false, fehler: 'Noch nicht erntereif.' };
-    if (aktiveAktionen(s, 'ernten') >= 1) return { ok: false, fehler: 'Der Mähdrescher ist gerade unterwegs.' };
+    if (aktiveAktionen(s, 'ernten') >= erntenParallel(s)) return { ok: false, fehler: 'Der Mähdrescher ist gerade unterwegs.' };
     var menge = erwarteterErtrag(s, f);
     if (siloFrei(s) < menge) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
-    f.aktion = { typ: 'ernten', start: jetzt, ende: jetzt + drescherDaten(s).erntenMs };
+    f.aktion = { typ: 'ernten', start: jetzt, ende: jetzt + Math.round(drescherDaten(s).erntenMs * tempoFaktor(s)) }; // v14: Forschungs-Tempo
     return { ok: true };
   }
 
@@ -2328,7 +2447,11 @@
   // Rohwaren sinnvoll). Ohne Qualitäts-Angabe verkauft die Funktion wie bisher
   // den Normal-Bestand – und bei menge 'alles' ALLE Qualitäten zusammen.
   // Silber bringt ×1,5, Gold ×2,0 auf den effektiven Marktpreis.
-  function verkaufen(s, wareId, menge, jetzt, qualitaet) {
+  // optionen.ohneKlee (v14, Paket 3): Auto-Verkauf & Lisas Notverkauf
+  // verbrauchen den Glücksklee-Bonus NICHT. optionen.auto markiert
+  // Automatik-Verkäufe (zählen für den Tages-Verdienst wie Handverkäufe).
+  function verkaufen(s, wareId, menge, jetzt, qualitaet, optionen) {
+    optionen = optionen || {};
     var p = PFLANZEN[wareId] || WAREN[wareId];
     if (!p) return { ok: false, fehler: 'Unbekannte Ware.' };
     qualitaetSicher(s);
@@ -2367,7 +2490,7 @@
     var preis = preisBasis;
     // Fund-Bonus „Glücksklee": der nächste Verkauf bringt +10 % (wird verbraucht).
     var fundBonusCent = 0;
-    if (fundeSicher(s).naechsterVerkaufBonus) {
+    if (fundeSicher(s).naechsterVerkaufBonus && !optionen.ohneKlee) {
       fundBonusCent = Math.round(umsatz * FUND_VERKAUF_BONUS);
       umsatz += fundBonusCent;
       s.funde.naechsterVerkaufBonus = false;
@@ -2381,12 +2504,18 @@
     if (umsatz > s.statistik.groessterVerkaufCent) s.statistik.groessterVerkaufCent = umsatz;
     rekordeSetzen(s, 'wertvollsterVerkauf', umsatz, jetzt); // Runde 3: Rekord-Tafel
     if (umsatz > 10000) passPunkteGeben(s, PASS_PUNKTE.verkauf, jetzt); // Hof-Pass: Verkauf über 100 € = +2
+    tagesVerdienstGeben(s, umsatz, jetzt); // v14 (Paket 15): Tages-Verdienst für die Startkarte
+    if (verkauftProQualitaet.gold > 0 && markttagAktiv(jetzt)) geheimSetzen(s, 'gold-markttag'); // v14: Geheim-Erfolg
     return { ok: true, umsatzCent: umsatz, preisCent: preis, menge: menge, fundBonusCent: fundBonusCent, qualitaeten: verkauftProQualitaet };
   }
 
   function erfolgePruefen(s) {
     return ERFOLGE.map(function (e) {
-      return { id: e.id, name: e.name, beschreibung: e.beschreibung, erreicht: !!e.pruefe(s) };
+      // v14 (Paket 12): Über eine Hof-Übergabe gerettete Erfolge bleiben erreicht.
+      var erreicht = !!e.pruefe(s) || !!(s.prestigeErfolge && s.prestigeErfolge[e.id]);
+      // v14 (Paket 11): Geheim-Erfolge zeigen bis zum Erreichen nur „???“.
+      if (e.geheim && !erreicht) return { id: e.id, name: '???', beschreibung: 'Ein geheimer Erfolg – finde ihn selbst heraus!', erreicht: false, geheim: true };
+      return { id: e.id, name: e.name, beschreibung: e.beschreibung, erreicht: erreicht, geheim: !!e.geheim };
     });
   }
 
@@ -2615,6 +2744,12 @@
       if (fund.geldCent) s.geldCent += fund.geldCent;
       if (fund.xp) s.xp += fund.xp;
       b.letzterFundTag = heute;
+      // v14 (Paket 11): Geheim-Erfolg – Fund-Serie über aufeinanderfolgende Tage
+      var gB = geheimSicher(s);
+      var gestern = berlinDatum(jetzt - 24 * 60 * 60 * 1000);
+      gB.belloSerie.serie = (gB.belloSerie.letzterTag === gestern) ? (gB.belloSerie.serie || 0) + 1 : 1;
+      gB.belloSerie.letzterTag = heute;
+      if (gB.belloSerie.serie >= 3) gB['bello-serie-3'] = true;
       s.statistik.belloFunde = (s.statistik.belloFunde || 0) + 1;
       ereignisse.push({ typ: 'bello-fund', fundId: fund.id, name: fund.name, text: fund.text, geldCent: fund.geldCent || 0, xp: fund.xp || 0 });
     }
@@ -2673,6 +2808,7 @@
     if (umsatz > s.statistik.groessterVerkaufCent) s.statistik.groessterVerkaufCent = umsatz;
     rekordeSetzen(s, 'wertvollsterVerkauf', umsatz, jetzt);
     if (umsatz > 10000) passPunkteGeben(s, PASS_PUNKTE.verkauf, jetzt);
+    tagesVerdienstGeben(s, umsatz, jetzt); // v14: auch Kalle-Verkäufe zählen zum Tages-Verdienst
     return { ok: true, umsatzCent: umsatz, preisCent: info.preisCent, menge: menge, ware: k.ware };
   }
   function kalleKompostKaufen(s, menge, jetzt) {
@@ -2712,6 +2848,7 @@
   function dekoKaufen(s, dekoId) {
     var def = DEKO[dekoId];
     if (!def) return { ok: false, fehler: 'Diese Dekoration gibt es nicht.' };
+    if (def.nurPrestige) return { ok: false, fehler: 'Diese Dekoration gibt es nur über die Hof-Übergabe (Prestige).' };
     var d = dekoSicher(s);
     if (d[dekoId]) return { ok: false, fehler: 'Die ' + def.name + ' steht schon auf deinem Hof.' };
     if (s.geldCent < def.preisCent) return { ok: false, fehler: 'Nicht genug Geld für die ' + def.name + ' (' + euro(def.preisCent) + ').' };
@@ -2884,6 +3021,818 @@
     return zeilen.join('\n');
   }
 
+
+  /* ==================================================================
+     Runde 4 – Tycoon (v14): Autoplay, Forschung, Boden, Gebäude-Stufen,
+     Anbaugeräte, Freischalt-Ziele, Meilensteine, Geheim-Erfolge, Prestige.
+     Balance-Leitplanke: Automatik druckt kein Geld – jede Automatik-Aktion
+     kostet Betriebskosten, Silo voll pausiert, Qualität/Funde/Riesen-Ernte
+     bleiben Handarbeit vorbehalten oder reduziert.
+     ================================================================== */
+
+  /* ---------- Paket 1: Feld-Automatik ---------- */
+  var AUTOMATIK_KOSTEN_CENT = 200; // 2 € Betriebskosten je Automatik-Aktion (Pflügen/Säen/Ernten)
+  var AUTOMATIK_LEVEL = 5; // ab Spieler-Level 5 …
+  var AUTOMATIK_SAE_STUFE = 3; // … und Sämaschine Stufe ≥ 3
+
+  function automatikSicherFeld(f) {
+    if (!f.automatik || typeof f.automatik !== 'object') f.automatik = { an: false, pflanze: null, pause: null };
+    if (typeof f.automatik.an !== 'boolean') f.automatik.an = false;
+    if (typeof f.automatik.pflanze !== 'string' || !PFLANZEN[f.automatik.pflanze]) f.automatik.pflanze = null;
+    if (['silo', 'geld', null].indexOf(f.automatik.pause) < 0) f.automatik.pause = null;
+    return f.automatik;
+  }
+  // Betriebskosten je Automatik-Aktion – Forschungs-Zweig „Automatik“ senkt sie.
+  function automatikKostenCent(s) {
+    return Math.max(0, Math.round(AUTOMATIK_KOSTEN_CENT * Math.pow(0.9, forschungSicher(s).automatik)));
+  }
+  // Helfer-Löhne sinken ebenfalls mit dem Forschungs-Zweig „Automatik“
+  // (−10 % je Stufe, laut Forschungs-Datei) – gilt für Karl, Lisa und Tom.
+  function helferKostenFaktor(s) { return Math.pow(0.9, forschungSicher(s).automatik); }
+
+  function automatikFreigeschaltet(s) {
+    return levelFuerXp(s.xp).level >= AUTOMATIK_LEVEL && s.maschinen.saemaschine >= AUTOMATIK_SAE_STUFE;
+  }
+  // Anzahl gleichzeitiger Automatik-Felder nach Level (Brief): L5–6: 2,
+  // L7–8: 4, L9–10: 6, ab L11: alle 12. Forschung Automatik Stufe 4: +1.
+  function automatikLimit(s) {
+    if (!automatikFreigeschaltet(s)) return 0;
+    var lvl = levelFuerXp(s.xp).level;
+    var basis = lvl >= 11 ? MAX_FELDER : (lvl >= 9 ? 6 : (lvl >= 7 ? 4 : 2));
+    if (forschungSicher(s).automatik >= 4) basis += 1;
+    return Math.min(MAX_FELDER, basis);
+  }
+  function automatikAnzahl(s) {
+    var n = 0;
+    s.felder.forEach(function (f) { if (f.id <= s.felderBesitz && automatikSicherFeld(f).an) n++; });
+    return n;
+  }
+  function automatikPflanze(s, f) {
+    var a = automatikSicherFeld(f);
+    return a.pflanze || f.letztePflanze || f.pflanze || 'weizen';
+  }
+  function automatikSetzen(s, feldId, an, pflanzeId) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (f.baum || f.reben) return { ok: false, fehler: 'Baum- und Reben-Felder haben keine Feld-Automatik.' };
+    var a = automatikSicherFeld(f);
+    if (an) {
+      if (!automatikFreigeschaltet(s)) return { ok: false, fehler: 'Die Feld-Automatik gibt es ab Level ' + AUTOMATIK_LEVEL + ' und Sämaschine Stufe ' + AUTOMATIK_SAE_STUFE + '.' };
+      if (!a.an && automatikAnzahl(s) >= automatikLimit(s)) return { ok: false, fehler: 'Du hast schon ' + automatikLimit(s) + ' Automatik-Felder (Limit für dein Level).' };
+      if (pflanzeId) {
+        if (!PFLANZEN[pflanzeId]) return { ok: false, fehler: 'Unbekannte Pflanze.' };
+        a.pflanze = pflanzeId;
+      }
+      a.an = true;
+      a.pause = null;
+    } else {
+      a.an = false;
+      a.pause = null;
+    }
+    return { ok: true };
+  }
+
+  // Die Endlosschleife eines Automatik-Felds (ein Schritt je Tick):
+  // erntereif → ernten → brach → pflügen → gepflügt → säen → wachsend …
+  // Kosten: Betriebskosten je gestarteter Aktion + normale Saat-Kosten.
+  // Geld nie unter 0: reicht es nicht, pausiert das Feld (pause='geld').
+  // Silo voll pausiert bei der Ernte (pause='silo'). KEINE Funde, KEINE
+  // Riesen-Ernte (ernteAusfuehren mit automatik-Flag), Schädlinge bleiben.
+  function automatikVerarbeiten(s, jetzt, ereignisse, rng) {
+    var limit = automatikLimit(s);
+    if (limit <= 0) return;
+    var aktiv = 0;
+    s.felder.forEach(function (f) { if (f.id <= s.felderBesitz && automatikSicherFeld(f).an) aktiv++; });
+    if (aktiv > limit) return; // ehrlich: über dem Limit startet nichts Neues
+    var kosten = automatikKostenCent(s);
+    s.felder.forEach(function (f) {
+      if (f.id > s.felderBesitz || f.baum || f.reben) return;
+      var a = automatikSicherFeld(f);
+      if (!a.an || f.aktion) return;
+      function pauseSetzen(grund) {
+        if (a.pause !== grund) {
+          a.pause = grund;
+          if (ereignisse) ereignisse.push({ typ: 'automatik-pause', feldId: f.id, grund: grund });
+        }
+      }
+      if (f.zustand === 'erntereif') {
+        var menge = erwarteterErtrag(s, f);
+        if (siloFrei(s) < menge) { pauseSetzen('silo'); return; }
+        if (s.geldCent < kosten) { pauseSetzen('geld'); return; }
+        if (aktiveAktionen(s, 'ernten') >= erntenParallel(s)) return; // Drescher busy – nächster Tick
+        s.geldCent -= kosten;
+        f.aktion = { typ: 'ernten', start: jetzt, ende: jetzt + drescherDaten(s).erntenMs * tempoFaktor(s), automatik: true };
+        a.pause = null;
+        if (ereignisse) ereignisse.push({ typ: 'automatik-aktion', feldId: f.id, aktion: 'ernten', kostenCent: kosten });
+      } else if (f.zustand === 'brach') {
+        if (aktiveAktionen(s, 'pfluegen') >= pfluegenParallel(s)) return;
+        if (s.geldCent < kosten) { pauseSetzen('geld'); return; }
+        s.geldCent -= kosten;
+        f.aktion = { typ: 'pfluegen', start: jetzt, ende: jetzt + traktorDaten(s).pfluegenMs * tempoFaktor(s), automatik: true };
+        a.pause = null;
+        if (ereignisse) ereignisse.push({ typ: 'automatik-aktion', feldId: f.id, aktion: 'pfluegen', kostenCent: kosten });
+      } else if (f.zustand === 'gepfluegt') {
+        if (aktiveAktionen(s, 'saeen') >= 1) return;
+        var ziel = automatikPflanze(s, f);
+        if (levelFuerXp(s.xp).level < PFLANZEN[ziel].level) ziel = 'weizen';
+        var saat = saatKostenCent(s, ziel);
+        if (s.geldCent < kosten + saat) { pauseSetzen('geld'); return; }
+        s.geldCent -= kosten + saat;
+        f.aktion = { typ: 'saeen', start: jetzt, ende: jetzt + saeDaten(s).saeenMs * tempoFaktor(s), pflanze: ziel, automatik: true };
+        a.pause = null;
+        if (ereignisse) ereignisse.push({ typ: 'automatik-aktion', feldId: f.id, aktion: 'saeen', kostenCent: kosten, pflanze: ziel });
+      } else {
+        if (a.pause) a.pause = null; // wachsend: nichts zu tun, Pause hinfällig
+      }
+    });
+  }
+
+  /* ---------- Paket 8: Anbaugeräte & Parallel-Werte ---------- */
+  var GERAETE = {
+    schneidwerk:  { id: 'schneidwerk',  name: 'Breites Schneidwerk', emoji: '🌾', preisCent: 1200000, text: 'Der Mähdrescher erntet +1 Feld parallel.' },
+    frontlader:   { id: 'frontlader',   name: 'Frontlader',          emoji: '🏗️', preisCent: 900000,  text: 'Der Traktor pflügt +1 Feld parallel – und trägt in der 3D-Ansicht einen Frontlader-Arm.' },
+    drillmaschine:{ id: 'drillmaschine', name: 'Drillmaschine',      emoji: '🌱', preisCent: 1800000, text: 'Direktsaat: Auf brachen Feldern direkt säen – ohne Pflügen, dafür +50 % Sä-Zeit. (Ab Sämaschine Stufe 4.)' }
+  };
+  function geraeteSicher(s) {
+    if (!s.geraete || typeof s.geraete !== 'object') s.geraete = { schneidwerk: false, frontlader: false, drillmaschine: false };
+    Object.keys(GERAETE).forEach(function (id) { if (typeof s.geraete[id] !== 'boolean') s.geraete[id] = false; });
+    return s.geraete;
+  }
+  function geraetBedingung(s, id) {
+    if (id === 'schneidwerk') return s.maschinen.maehdrescher >= 3 ? null : 'Erst ab Mähdrescher Stufe 3.';
+    if (id === 'drillmaschine') return s.maschinen.saemaschine >= 4 ? null : 'Erst ab Sämaschine Stufe 4.';
+    return null;
+  }
+  function geraetKaufen(s, id) {
+    var def = GERAETE[id];
+    if (!def) return { ok: false, fehler: 'Unbekanntes Gerät.' };
+    var g = geraeteSicher(s);
+    if (g[id]) return { ok: false, fehler: 'Du hast das Gerät schon.' };
+    var sperre = geraetBedingung(s, id);
+    if (sperre) return { ok: false, fehler: sperre };
+    if (s.geldCent < def.preisCent) return { ok: false, fehler: 'Nicht genug Geld für ' + def.name + ' (' + formatGeld(def.preisCent) + ').' };
+    s.geldCent -= def.preisCent;
+    g[id] = true;
+    return { ok: true, preisCent: def.preisCent };
+  }
+  // Zentrale Parallel-Werte: Maschinen-Stufe + Anbaugeräte.
+  function pfluegenParallel(s) { return traktorDaten(s).parallel + (geraeteSicher(s).frontlader ? 1 : 0); }
+  function erntenParallel(s) { return 1 + (geraeteSicher(s).schneidwerk ? 1 : 0); }
+
+  /* ---------- Paket 5: Forschungs-Baum „Hof-Labor“ ---------- */
+  var FORSCHUNG_PREISE_CENT = [150000, 500000, 1500000, 4500000]; // je Zweig: Stufe 1–4
+  var FORSCHUNG = {
+    ertrag:   { id: 'ertrag',   name: 'Ertrag',   emoji: '🌾', text: '+5 % Ertrag je Stufe (max. +20 %)' },
+    tempo:    { id: 'tempo',    name: 'Tempo',    emoji: '⚡', text: '−8 % auf alle Aktions- und Wachstums-Dauern je Stufe (max. −32 %)' },
+    handel:   { id: 'handel',   name: 'Handel',   emoji: '💰', text: '+3 % auf alle Verkaufspreise je Stufe (max. +12 %)' },
+    automatik:{ id: 'automatik', name: 'Automatik', emoji: '🤖', text: '−10 % Automatik-Betriebskosten und Helfer-Löhne je Stufe; Stufe 4: +1 Automatik-Feld' }
+  };
+  var FORSCHUNG_IDS = ['ertrag', 'tempo', 'handel', 'automatik'];
+  function forschungSicher(s) {
+    if (!s.forschung || typeof s.forschung !== 'object') s.forschung = { ertrag: 0, tempo: 0, handel: 0, automatik: 0 };
+    FORSCHUNG_IDS.forEach(function (id) {
+      var w = s.forschung[id];
+      if (typeof w !== 'number' || isNaN(w)) w = 0;
+      s.forschung[id] = Math.max(0, Math.min(4, Math.floor(w)));
+    });
+    return s.forschung;
+  }
+  function forschungKaufen(s, zweig) {
+    var def = FORSCHUNG[zweig];
+    if (!def) return { ok: false, fehler: 'Unbekannter Forschungs-Zweig.' };
+    var f = forschungSicher(s);
+    if (f[zweig] >= 4) return { ok: false, fehler: 'Dieser Zweig ist schon voll erforscht.' };
+    var preis = FORSCHUNG_PREISE_CENT[f[zweig]];
+    if (s.geldCent < preis) return { ok: false, fehler: 'Nicht genug Geld für die Forschung (' + formatGeld(preis) + ').' };
+    s.geldCent -= preis;
+    f[zweig] += 1;
+    return { ok: true, preisCent: preis, stufe: f[zweig] };
+  }
+  // Zentrale Faktoren (wirken überall konsistent):
+  function ertragFaktor(s) { return Math.pow(1.05, forschungSicher(s).ertrag); }       // +5 % je Stufe, multiplikativ
+  function tempoFaktor(s) { return Math.pow(0.92, forschungSicher(s).tempo); }          // −8 % je Stufe auf alle Dauern
+  function handelFaktor(s) { return 1 + 0.03 * forschungSicher(s).handel; }             // +3 % je Stufe auf Verkaufspreise
+  function generationFaktor(s) { return 1 + Math.min(0.20, 0.02 * prestigeSicher(s).generation); } // Prestige: +2 % je Übergabe, max. +20 %
+
+  /* ---------- Paket 6: Bodenqualität je Feld ---------- */
+  var BODEN_PREISE_CENT = [40000, 120000, 350000, 900000]; // Ausbau auf Stufe 2, 3, 4, 5
+  function bodenStufe(f) {
+    var w = f && f.boden;
+    if (typeof w !== 'number' || isNaN(w)) return 1;
+    return Math.max(1, Math.min(5, Math.floor(w)));
+  }
+  function bodenFaktor(f) { return 1 + 0.04 * (bodenStufe(f) - 1); } // +4 % Ertrag je Stufe über 1 (max. +16 %)
+  function bodenKaufen(s, feldId) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (f.baum || f.reben) return { ok: false, fehler: 'Für Baum- und Reben-Felder gibt es keinen Boden-Ausbau.' };
+    var stufe = bodenStufe(f);
+    if (stufe >= 5) return { ok: false, fehler: 'Der Boden ist schon auf Stufe 5 – besser geht es nicht.' };
+    var preis = BODEN_PREISE_CENT[stufe - 1];
+    if (s.geldCent < preis) return { ok: false, fehler: 'Nicht genug Geld für den Boden-Ausbau (' + formatGeld(preis) + ').' };
+    s.geldCent -= preis;
+    f.boden = stufe + 1;
+    return { ok: true, preisCent: preis, stufe: stufe + 1 };
+  }
+
+  /* ---------- Paket 7: Gebäude-Stufen ---------- */
+  // Ausbau-Preise: Stufe 2 = 60 %, Stufe 3 = 150 % des Kaufpreises,
+  // gerundet auf volle 10 € (1.000 Cent).
+  function rund10Euro(cent) { return Math.round(cent / 1000) * 1000; }
+  function gebaeudeAusbauPreis(basisCent, zielStufe) {
+    if (zielStufe === 2) return rund10Euro(basisCent * 0.6);
+    if (zielStufe === 3) return rund10Euro(basisCent * 1.5);
+    return null;
+  }
+  function verarbeitungStufe(s, gid) {
+    var v = verarbeitungSicher(s)[gid];
+    var w = v && v.stufe;
+    if (typeof w !== 'number' || isNaN(w)) return 1;
+    return Math.max(1, Math.min(3, Math.floor(w)));
+  }
+  // Laufzeit eines Verarbeitungs-Gebäudes: Basis × Stufe-2-Bonus (−30 % ab
+  // Stufe 2) × Forschungs-Tempo. Stufe 3 erlaubt einen zweiten parallelen Lauf.
+  function verarbeitungDauerMs(s, gid) {
+    var g = VERARBEITUNG[gid];
+    if (!g) return 0;
+    var faktor = verarbeitungStufe(s, gid) >= 2 ? 0.7 : 1;
+    return Math.round(g.dauerMs * faktor * tempoFaktor(s));
+  }
+  function verarbeitungMaxLaeufe(s, gid) { return verarbeitungStufe(s, gid) >= 3 ? 2 : 1; }
+  function gebaeudeAusbauen(s, gid) {
+    var g = VERARBEITUNG[gid];
+    if (!g) return { ok: false, fehler: 'Unbekanntes Gebäude.' };
+    var v = verarbeitungSicher(s)[gid];
+    if (!v.gekauft) return { ok: false, fehler: 'Du hast die ' + g.name + ' noch nicht gebaut.' };
+    var stufe = verarbeitungStufe(s, gid);
+    if (stufe >= 3) return { ok: false, fehler: 'Die ' + g.name + ' ist schon auf Stufe 3 – maximal ausgebaut.' };
+    var preis = gebaeudeAusbauPreis(g.preisCent, stufe + 1);
+    if (s.geldCent < preis) return { ok: false, fehler: 'Nicht genug Geld für den Ausbau (' + formatGeld(preis) + ').' };
+    s.geldCent -= preis;
+    v.stufe = stufe + 1;
+    return { ok: true, preisCent: preis, stufe: stufe + 1 };
+  }
+  // Bienen/Hühner-Stufen (Brief-Werte): Stufe 2 = Lager 12 bzw. 24,
+  // Stufe 3 = Produktion alle 7 Min. (Honig) bzw. 3,5 Min. (Eier).
+  function tiereStufe(s, art) {
+    var p = s[art];
+    var w = p && p.stufe;
+    if (typeof w !== 'number' || isNaN(w)) return 1;
+    return Math.max(1, Math.min(3, Math.floor(w)));
+  }
+  function bienenMax(s) { return tiereStufe(s, 'bienen') >= 2 ? 12 : BIENEN_MAX; }
+  function bienenIntervallMs(s) { return tiereStufe(s, 'bienen') >= 3 ? 7 * 60 * 1000 : BIENEN_INTERVALL_MS; }
+  function huehnerMax(s) { return tiereStufe(s, 'huehner') >= 2 ? 24 : HUEHNER_MAX; }
+  function huehnerIntervallMs(s) { return tiereStufe(s, 'huehner') >= 3 ? 3.5 * 60 * 1000 : HUEHNER_INTERVALL_MS; }
+  function tiereAusbauen(s, art) {
+    var istBienen = art === 'bienen';
+    var p = s[art];
+    if (!p || !p.gekauft) return { ok: false, fehler: 'Du hast den ' + (istBienen ? 'Bienenstock' : 'Hühnerstall') + ' noch nicht.' };
+    var stufe = tiereStufe(s, art);
+    if (stufe >= 3) return { ok: false, fehler: 'Schon auf Stufe 3 – maximal ausgebaut.' };
+    var basis = istBienen ? BIENEN_PREIS_CENT : HUEHNER_PREIS_CENT;
+    var preis = gebaeudeAusbauPreis(basis, stufe + 1);
+    if (s.geldCent < preis) return { ok: false, fehler: 'Nicht genug Geld für den Ausbau (' + formatGeld(preis) + ').' };
+    s.geldCent -= preis;
+    p.stufe = stufe + 1;
+    return { ok: true, preisCent: preis, stufe: stufe + 1 };
+  }
+
+  /* ---------- Paket 4: Offline-Stufen ---------- */
+  var OFFLINE_STUFEN = [
+    { stufe: 1, stunden: 8,  preisCent: 0,       level: 1 },
+    { stufe: 2, stunden: 12, preisCent: 600000,  level: 7 },
+    { stufe: 3, stunden: 24, preisCent: 2500000, level: 10 }
+  ];
+  function offlineStufeSicher(s) {
+    var w = s.offlineStufe;
+    if (typeof w !== 'number' || isNaN(w)) w = 1;
+    s.offlineStufe = Math.max(1, Math.min(3, Math.floor(w)));
+    return s.offlineStufe;
+  }
+  function offlineCapMs(s) { return OFFLINE_STUFEN[offlineStufeSicher(s) - 1].stunden * 60 * 60 * 1000; }
+  function offlineKaufen(s) {
+    var stufe = offlineStufeSicher(s);
+    if (stufe >= 3) return { ok: false, fehler: 'Dein Offline-Ausbau ist schon auf Stufe 3 (24 Std.).' };
+    var ziel = OFFLINE_STUFEN[stufe];
+    if (levelFuerXp(s.xp).level < ziel.level) return { ok: false, fehler: 'Offline-Stufe ' + ziel.stufe + ' gibt es erst ab Level ' + ziel.level + '.' };
+    if (s.geldCent < ziel.preisCent) return { ok: false, fehler: 'Nicht genug Geld für den Offline-Ausbau (' + formatGeld(ziel.preisCent) + ').' };
+    s.geldCent -= ziel.preisCent;
+    s.offlineStufe = ziel.stufe;
+    return { ok: true, preisCent: ziel.preisCent, stufe: ziel.stufe, stunden: ziel.stunden };
+  }
+  // Strukturierter „Willkommen zurück“-Bericht aus den Offline-Ereignissen.
+  function offlineBerichtBauen(ereignisse, dauerMs, gedeckelt, geldDeltaCent, verdientDeltaCent) {
+    var bericht = {
+      dauerMs: dauerMs, gedeckelt: gedeckelt,
+      geldDeltaCent: geldDeltaCent, verdientCent: Math.max(0, verdientDeltaCent),
+      geerntet: {}, produziert: {}, belloFunde: [], automatikAktionen: 0,
+      autoVerkaufCent: 0, auftraegeAbgelaufen: 0, besonderheiten: []
+    };
+    (ereignisse || []).forEach(function (e) {
+      if (e.typ === 'geerntet') bericht.geerntet[e.pflanze] = (bericht.geerntet[e.pflanze] || 0) + e.menge;
+      else if (e.typ === 'helfer-abgeholt' || e.typ === 'lisa-abgeholt' || e.typ === 'tom-abgeholt') bericht.produziert[e.ware] = (bericht.produziert[e.ware] || 0) + (e.menge || 0);
+      else if (e.typ === 'bello-fund') bericht.belloFunde.push({ name: e.name, text: e.text });
+      else if (e.typ === 'automatik-aktion') bericht.automatikAktionen++;
+      else if (e.typ === 'auto-verkauf') bericht.autoVerkaufCent += e.umsatzCent || 0;
+      else if (e.typ === 'automatik-pause' && e.grund === 'silo') bericht.besonderheiten.push('Ein Automatik-Feld pausiert: Silo voll.');
+      else if (e.typ === 'automatik-pause' && e.grund === 'geld') bericht.besonderheiten.push('Ein Automatik-Feld pausiert: Geld reicht nicht für die Betriebskosten.');
+      else if (e.typ === 'saeen-geld-fehlt') bericht.besonderheiten.push('Für ein Feld aus der Sä-Warteschlange hat das Geld nicht gereicht.');
+      else if (e.typ === 'ziel-erfuellt') bericht.besonderheiten.push('Wochen-Ziel erfüllt: ' + e.text + ' (+' + formatGeld(e.belohnungCent) + ')');
+    });
+    return bericht;
+  }
+
+  /* ---------- Paket 3: Auto-Verkauf & Auto-Verarbeitung ---------- */
+  var AUTO_VERKAUF_SCHWELLEN = [1.1, 1.3, 1.5]; // 110 % / 130 % / 150 % des Basispreises
+  var AUTO_VERARBEITUNG_STROM_CENT = 100; // 1 € Strom je automatisch gestartetem Lauf
+  function autoVerkaufSicher(s) {
+    if (!s.autoVerkauf || typeof s.autoVerkauf !== 'object') s.autoVerkauf = {};
+    ALLE_WAREN_IDS.forEach(function (id) {
+      var w = s.autoVerkauf[id];
+      if (AUTO_VERKAUF_SCHWELLEN.indexOf(w) < 0) s.autoVerkauf[id] = 0;
+    });
+    return s.autoVerkauf;
+  }
+  function autoVerkaufSetzen(s, wareId, faktor) {
+    if (!wareInfo(wareId)) return { ok: false, fehler: 'Unbekannte Ware.' };
+    var av = autoVerkaufSicher(s);
+    if (faktor === 0 || faktor === null) { av[wareId] = 0; return { ok: true }; }
+    if (AUTO_VERKAUF_SCHWELLEN.indexOf(faktor) < 0) return { ok: false, fehler: 'Unbekannte Schwelle.' };
+    av[wareId] = faktor;
+    return { ok: true };
+  }
+  // Effektiver Preisfaktor einer Ware = aktueller Verkaufspreis ÷ Basispreis
+  // (inkl. aller Boni und Forschungs-/Generationen-Faktoren).
+  function preisFaktor(s, wareId, jetzt) {
+    var w = wareInfo(wareId);
+    if (!w) return 0;
+    return marktPreisCent(s, wareId, jetzt) / w.basisCent;
+  }
+  // Verkauft den kompletten NORMAL-Bestand einer Ware, sobald ihr effektiver
+  // Preisfaktor die Schwelle erreicht. Nie Silber/Gold, nie unter der
+  // Schwelle – und der Glücksklee-Bonus wird NICHT verbraucht.
+  function autoVerkaufPruefen(s, jetzt, ereignisse) {
+    var av = autoVerkaufSicher(s);
+    var summe = 0;
+    ALLE_WAREN_IDS.forEach(function (wareId) {
+      var schwelle = av[wareId] || 0;
+      if (!schwelle) return;
+      var bestandNormal = s.lager[wareId] || 0;
+      if (bestandNormal <= 0) return;
+      if (preisFaktor(s, wareId, jetzt) < schwelle) return;
+      var r = verkaufen(s, wareId, bestandNormal, jetzt, null, { ohneKlee: true, auto: true });
+      if (r.ok) {
+        summe += r.umsatzCent;
+        if (ereignisse) ereignisse.push({ typ: 'auto-verkauf', ware: wareId, menge: r.menge, umsatzCent: r.umsatzCent, schwelle: schwelle });
+      }
+    });
+    return summe;
+  }
+  function verarbeitungAutoSetzen(s, gid, an) {
+    if (!VERARBEITUNG[gid]) return { ok: false, fehler: 'Unbekanntes Gebäude.' };
+    var v = verarbeitungSicher(s)[gid];
+    if (!v.gekauft) return { ok: false, fehler: 'Du hast dieses Gebäude noch nicht gebaut.' };
+    v.auto = !!an;
+    return { ok: true };
+  }
+  // Auto-Verarbeitung: startet einen neuen Lauf, sobald das Gebäude frei ist
+  // (vorheriger Lauf abgeholt) und genug Eingangs-Ware da ist (Verbrauch wie
+  // immer: Normal zuerst). Kostet 1 € Strom je Lauf. Abholen bleibt manuell
+  // bzw. Lisas Aufgabe (Verarbeitungs-Chefin).
+  function autoVerarbeitungPruefen(s, jetzt, ereignisse) {
+    var v = verarbeitungSicher(s);
+    Object.keys(VERARBEITUNG).forEach(function (gid) {
+      var eintrag = v[gid];
+      if (!eintrag.gekauft || !eintrag.auto) return;
+      var st = verarbeitungStatus(s, gid, jetzt);
+      if (st.zustand !== 'frei') return;
+      if (s.geldCent < AUTO_VERARBEITUNG_STROM_CENT) return;
+      var r = verarbeitungStarten(s, gid, jetzt);
+      if (r.ok) {
+        s.geldCent -= AUTO_VERARBEITUNG_STROM_CENT;
+        if (ereignisse) ereignisse.push({ typ: 'auto-verarbeitung', gebaeude: gid, stromCent: AUTO_VERARBEITUNG_STROM_CENT });
+      }
+    });
+  }
+
+  /* ---------- Paket 2: Hof-Manager-Rollen & Azubi Tom ---------- */
+  var KARL_ROLLEN = {
+    erntechef:  { id: 'erntechef',  name: 'Ernte-Chef',  text: 'Wie bisher – und startet pausierte Automatik-Schleifen neu, sobald Geld/Silo wieder passen.' },
+    allrounder: { id: 'allrounder', name: 'Allrounder',  text: 'Das bisherige Verhalten: ernten, abholen, einsammeln – ohne Rollen-Bonus.' }
+  };
+  var LISA_ROLLEN = {
+    verarbeitung: { id: 'verarbeitung', name: 'Verarbeitungs-Chefin', text: 'Wie bisher: holt fertige Verarbeitung ab und sammelt Honig & Eier ein.' },
+    verkauf:      { id: 'verkauf',      name: 'Verkaufs-Profi',       text: 'Zusätzlich Notverkauf-Schutz: Ist das Silo zu ≥ 95 % voll, verkauft sie die billigste Normal-Ware zum aktuellen Marktpreis.' }
+  };
+  var TOM_PREIS_CENT = 8000, TOM_LEVEL = 8; // Azubi Tom: 80 € / 30 Min., ab Level 8
+  var TOM_DAUER_MS = 30 * 60 * 1000, TOM_MAX_MS = 2 * 60 * 60 * 1000;
+
+  function tomSicher(s) {
+    if (!s.tom || typeof s.tom !== 'object' || typeof s.tom.aktivBis !== 'number') s.tom = { aktivBis: 0 };
+    return s.tom;
+  }
+  function tomAktiv(s, jetzt) { return tomSicher(s).aktivBis > jetzt; }
+  function tomAnheuern(s, jetzt) {
+    if (levelFuerXp(s.xp).level < TOM_LEVEL) return { ok: false, fehler: 'Azubi Tom gibt es erst ab Level ' + TOM_LEVEL + '.' };
+    var t = tomSicher(s);
+    var neuBis = Math.max(jetzt, t.aktivBis) + TOM_DAUER_MS;
+    if (neuBis - jetzt > TOM_MAX_MS) return { ok: false, fehler: 'Tom kann höchstens 2 Stunden am Stück arbeiten.' };
+    var preis = Math.round(TOM_PREIS_CENT * helferKostenFaktor(s));
+    if (s.geldCent < preis) return { ok: false, fehler: 'Nicht genug Geld für Azubi Tom (' + euro(preis) + ').' };
+    s.geldCent -= preis;
+    t.aktivBis = neuBis;
+    return { ok: true, preisCent: preis, aktivBis: neuBis };
+  }
+  // Toms Durchlauf: NUR Honig/Eier einsammeln und Blattläuse behandeln
+  // (10 € wie üblich, nur bei Guthaben). Keine Feld-Ernte, keine Verarbeitung.
+  function tomArbeiten(s, jetzt, ereignisse) {
+    var gearbeitet = 0;
+    s.felder.forEach(function (f) {
+      if (f.id > s.felderBesitz || !f.befall) return;
+      if (s.geldCent < SCHAEDLING_BEHANDLUNG_CENT) return;
+      var rb = schaedlingBehandeln(s, f.id);
+      if (rb.ok) { gearbeitet++; if (ereignisse) ereignisse.push({ typ: 'tom-behandlung', feldId: f.id, pflanze: f.pflanze }); }
+    });
+    if (s.bienen && s.bienen.gekauft && s.bienen.menge > 0) {
+      var rh = honigErnten(s);
+      if (rh.ok) { gearbeitet++; if (ereignisse) ereignisse.push({ typ: 'tom-abgeholt', ware: 'honig', menge: rh.menge }); }
+    }
+    if (s.huehner && s.huehner.gekauft && s.huehner.menge > 0) {
+      var re = eierSammeln(s);
+      if (re.ok) { gearbeitet++; if (ereignisse) ereignisse.push({ typ: 'tom-abgeholt', ware: 'eier', menge: re.menge }); }
+    }
+    return gearbeitet;
+  }
+  // Lisas Notverkauf (Rolle „Verkaufs-Profi“): Silo ≥ 95 % voll → billigste
+  // Normal-Ware komplett zum aktuellen Marktpreis verkaufen (Glücksklee
+  // bleibt unangetastet – es ist ein Schutz, kein Timing-Verkauf).
+  function lisaNotverkauf(s, jetzt, ereignisse) {
+    var kap = siloKapazitaet(s);
+    if (kap <= 0 || siloBestand(s) / kap < 0.95) return 0;
+    var billigste = null, billigsterPreis = Infinity;
+    ALLE_WAREN_IDS.forEach(function (id) {
+      if ((s.lager[id] || 0) <= 0) return;
+      var basis = wareInfo(id).basisCent;
+      if (basis < billigsterPreis) { billigsterPreis = basis; billigste = id; }
+    });
+    if (!billigste) return 0;
+    var r = verkaufen(s, billigste, s.lager[billigste], jetzt, null, { ohneKlee: true, auto: true });
+    if (r.ok && ereignisse) ereignisse.push({ typ: 'lisa-notverkauf', ware: billigste, menge: r.menge, umsatzCent: r.umsatzCent });
+    return r.ok ? r.umsatzCent : 0;
+  }
+
+  /* ---------- Tages-Verdienst (Paket 15: Startkarte) ---------- */
+  function tagesVerdienstSicher(s, jetzt) {
+    if (!s.tagesVerdienst || typeof s.tagesVerdienst !== 'object') s.tagesVerdienst = { datum: null, cent: 0 };
+    var heute = berlinDatum(jetzt || Date.now());
+    if (s.tagesVerdienst.datum !== heute) s.tagesVerdienst = { datum: heute, cent: 0 };
+    if (typeof s.tagesVerdienst.cent !== 'number') s.tagesVerdienst.cent = 0;
+    return s.tagesVerdienst;
+  }
+  function tagesVerdienstGeben(s, cent, jetzt) {
+    if (!cent) return;
+    tagesVerdienstSicher(s, jetzt).cent += cent;
+    // Geheim-Erfolg-Zähler: Tages-Verdienst-Rekord merken
+    var g = geheimSicher(s);
+    if (s.tagesVerdienst.cent > (g.besterTagesVerdienstCent || 0)) g.besterTagesVerdienstCent = s.tagesVerdienst.cent;
+  }
+
+  /* ---------- Geheim-Erfolge: interne Zähler/Flags (Paket 11) ---------- */
+  function geheimSicher(s) {
+    if (!s.geheim || typeof s.geheim !== 'object') s.geheim = {};
+    var g = s.geheim;
+    if (typeof g.besterTagesVerdienstCent !== 'number') g.besterTagesVerdienstCent = 0;
+    if (!g.belloSerie || typeof g.belloSerie !== 'object') g.belloSerie = { letzterTag: null, serie: 0 };
+    return g;
+  }
+  function geheimSetzen(s, id) { geheimSicher(s)[id] = true; }
+
+  /* ---------- Paket 11: Meilenstein-Leiter (30 Stufen) ---------- */
+  function msWert(s, art) {
+    switch (art) {
+      case 'verdient': return s.statistik.verdientGesamtCent || 0;
+      case 'ernten': return s.statistik.ernten || 0;
+      case 'erntenStueck': return s.statistik.erntenStueck || 0;
+      case 'auftraege': return s.statistik.auftraegeErfuellt || 0;
+      case 'verkaeufe': return s.statistik.verkaeufe || 0;
+      case 'level': return levelFuerXp(s.xp).level;
+      case 'album': return albumFortschritt(s).anzahl;
+      case 'felder': return s.felderBesitz || 0;
+    }
+    return 0;
+  }
+  var MEILENSTEINE = [
+    { art: 'verdient', ziel: 100000,    text: '1.000 € Gesamtverdienst' },
+    { art: 'ernten', ziel: 25,          text: '25 Felder geerntet' },
+    { art: 'level', ziel: 3,            text: 'Level 3 erreicht' },
+    { art: 'album', ziel: 6,            text: '6 Waren im Sammel-Album' },
+    { art: 'auftraege', ziel: 5,        text: '5 Aufträge erfüllt' },
+    { art: 'verdient', ziel: 500000,    text: '5.000 € Gesamtverdienst' },
+    { art: 'erntenStueck', ziel: 1000,  text: '1.000 Stück geerntet' },
+    { art: 'felder', ziel: 6,           text: '6 Felder besitzen' },
+    { art: 'ernten', ziel: 100,         text: '100 Felder geerntet' },
+    { art: 'level', ziel: 5,            text: 'Level 5 erreicht' },
+    { art: 'verkaeufe', ziel: 50,       text: '50 Verkäufe' },
+    { art: 'verdient', ziel: 1000000,   text: '10.000 € Gesamtverdienst' },
+    { art: 'auftraege', ziel: 25,       text: '25 Aufträge erfüllt' },
+    { art: 'album', ziel: 12,           text: '12 Waren im Sammel-Album' },
+    { art: 'ernten', ziel: 250,         text: '250 Felder geerntet' },
+    { art: 'level', ziel: 7,            text: 'Level 7 erreicht' },
+    { art: 'erntenStueck', ziel: 5000,  text: '5.000 Stück geerntet' },
+    { art: 'felder', ziel: 9,           text: '9 Felder besitzen' },
+    { art: 'verdient', ziel: 2500000,   text: '25.000 € Gesamtverdienst' },
+    { art: 'auftraege', ziel: 50,       text: '50 Aufträge erfüllt' },
+    { art: 'ernten', ziel: 500,         text: '500 Felder geerntet' },
+    { art: 'level', ziel: 10,           text: 'Level 10 erreicht' },
+    { art: 'verkaeufe', ziel: 250,      text: '250 Verkäufe' },
+    { art: 'album', ziel: 18,           text: 'Sammel-Album komplett (18 Waren)' },
+    { art: 'verdient', ziel: 5000000,   text: '50.000 € Gesamtverdienst' },
+    { art: 'erntenStueck', ziel: 20000, text: '20.000 Stück geerntet' },
+    { art: 'felder', ziel: 12,          text: 'Alle 12 Felder besitzen' },
+    { art: 'auftraege', ziel: 100,      text: '100 Aufträge erfüllt' },
+    { art: 'ernten', ziel: 1000,        text: '1.000 Felder geerntet' },
+    { art: 'level', ziel: 12,           text: 'Level 12 erreicht' }
+  ].map(function (m, i) {
+    // Mini-Belohnungen: 50 € → 500 € gleichmäßig ansteigend (auf 1 € gerundet)
+    m.id = 'ms-' + (i + 1);
+    m.belohnungCent = Math.round((5000 + (50000 - 5000) * i / 29) / 100) * 100;
+    return m;
+  });
+  function meilensteineSicher(s) {
+    if (!s.meilensteine || typeof s.meilensteine !== 'object') s.meilensteine = { bezahlt: {} };
+    if (!s.meilensteine.bezahlt || typeof s.meilensteine.bezahlt !== 'object') s.meilensteine.bezahlt = {};
+    return s.meilensteine;
+  }
+  function meilensteinInfo(s) {
+    var bezahlt = meilensteineSicher(s).bezahlt;
+    return MEILENSTEINE.map(function (m) {
+      var wert = msWert(s, m.art);
+      return {
+        id: m.id, text: m.text, ziel: m.ziel, wert: wert,
+        einheit: m.art === 'verdient' ? 'cent' : 'stueck',
+        belohnungCent: m.belohnungCent,
+        erreicht: wert >= m.ziel, bezahlt: !!bezahlt[m.id]
+      };
+    });
+  }
+  // Prüft die Leiter und zahlt frisch erreichte Stufen EINMALIG aus.
+  // Wird von der App (Tick/nachAktion/Start) gerufen – nicht in
+  // aktualisiere(), damit Offline-/Simulations-Pfade unverändert bleiben.
+  function meilensteinePruefen(s) {
+    var m = meilensteineSicher(s);
+    var neu = [];
+    MEILENSTEINE.forEach(function (def) {
+      if (m.bezahlt[def.id]) return;
+      if (msWert(s, def.art) >= def.ziel) {
+        m.bezahlt[def.id] = true;
+        s.geldCent += def.belohnungCent;
+        neu.push({ id: def.id, text: def.text, belohnungCent: def.belohnungCent });
+      }
+    });
+    return neu;
+  }
+
+  /* ---------- Pakete 9+10: Ziel-Katalog, Freischalt-Ketten ---------- */
+  // Ketten-Definition: was ein Kauf / eine Stufe danach freischaltet.
+  var FREISCHALT_KETTEN = {
+    muehle: 'Schaltet danach frei: Bäckerei (ab Level 7) und Mühlen-Stufen 2–3',
+    presse: 'Schaltet danach frei: Ölpressen-Stufen 2–3',
+    baeckerei: 'Schaltet danach frei: Bäckerei-Stufen 2–3',
+    kocher: 'Schaltet danach frei: Marmeladen-Kocher-Stufen 2–3',
+    bienen: 'Schaltet danach frei: Bienenstock-Stufen 2–3 (mehr Lager, schneller)',
+    huehner: 'Schaltet danach frei: Hühnerstall-Stufen 2–3 (mehr Lager, schneller)',
+    saemaschine3: 'Schaltet danach frei: Auto-Nachsaat und (ab Level 5) die Feld-Automatik 🤖',
+    saemaschine4: 'Schaltet danach frei: Drillmaschine (Direktsaat ohne Pflügen)',
+    maehdrescher3: 'Schaltet danach frei: Breites Schneidwerk (+1 Ernte-Feld parallel)',
+    gebaeude: 'Schaltet danach frei: Gebäude-Stufen 2–3',
+    offline1: 'Schaltet danach frei: Offline-Stufe 3 (24 Std., ab Level 10)',
+    forschung: 'Jede Forschungs-Stufe macht die nächste zum Ziel'
+  };
+  function kettenText(id) { return FREISCHALT_KETTEN[id] || null; }
+
+  // Ziel-Katalog für die „Nächste Freischaltung“-Leiste und die Startkarte:
+  // jedes noch nicht erreichte, erreichbare Ziel mit Fertig-Prozent.
+  // Geld-Ziele: Prozent des Preises. Level-Tore: als XP-Ziel (Prozent der
+  // XP-Schwelle des nötigen Levels).
+  function zielKatalog(s, jetzt) {
+    var geld = s.geldCent;
+    var lvl = levelFuerXp(s.xp).level;
+    var liste = [];
+    function geldZiel(id, text, preisCent, ansicht) {
+      if (!preisCent || preisCent <= 0) return;
+      liste.push({ id: id, text: text, prozent: Math.min(100, Math.floor(geld / preisCent * 100)), ansicht: ansicht, preisCent: preisCent, art: 'geld' });
+    }
+    function levelZiel(id, text, zielLevel, ansicht) {
+      if (lvl >= zielLevel) return;
+      var schwelle = xpSchwelle(zielLevel);
+      liste.push({ id: id, text: text, prozent: schwelle > 0 ? Math.min(99, Math.floor(s.xp / schwelle * 100)) : 0, ansicht: ansicht, zielLevel: zielLevel, art: 'level' });
+    }
+    // Level-Fortschritt selbst ist immer ein Ziel
+    var li = levelFuerXp(s.xp);
+    liste.push({ id: 'level-next', text: 'Noch ' + (li.schritt - li.imLevel) + ' XP bis Level ' + (li.level + 1), prozent: li.prozent, ansicht: 'felder', art: 'level' });
+    // Maschinen-Stufen
+    Object.keys(MASCHINEN).forEach(function (mid) {
+      var m = MASCHINEN[mid];
+      var stufe = s.maschinen[mid];
+      if (stufe >= m.stufen.length) return;
+      var zielStufe = stufe + 1;
+      var noetig = MASCHINEN_LEVEL[zielStufe - 1];
+      var kosten = maschinenKosten(s, mid);
+      if (lvl >= noetig) geldZiel('maschine-' + mid, 'Noch ' + formatGeld(Math.max(0, kosten - geld)) + ' bis ' + m.name + ' Stufe ' + zielStufe, kosten, 'maschinen');
+      else levelZiel('maschine-' + mid, m.name + ' Stufe ' + zielStufe + ' ab Level ' + noetig, noetig, 'maschinen');
+    });
+    // Nächstes Feld & Silo
+    var feldPreis = naechsterFeldPreis(s);
+    if (feldPreis) geldZiel('feld', 'Noch ' + formatGeld(Math.max(0, feldPreis - geld)) + ' bis Feld ' + (s.felderBesitz + 1), feldPreis, 'felder');
+    if (s.siloStufe < SILO_STUFEN.length) {
+      var siloPreis = SILO_STUFEN[s.siloStufe].preisCent;
+      geldZiel('silo', 'Noch ' + formatGeld(Math.max(0, siloPreis - geld)) + ' bis Silo-Ausbau (' + SILO_STUFEN[s.siloStufe].kapazitaet + ' Stück)', siloPreis, 'upgrades');
+    }
+    // Forschung (nächste Stufe je Zweig)
+    var forschung = forschungSicher(s);
+    FORSCHUNG_IDS.forEach(function (zid) {
+      if (forschung[zid] >= 4) return;
+      var preis = FORSCHUNG_PREISE_CENT[forschung[zid]];
+      geldZiel('forschung-' + zid, 'Noch ' + formatGeld(Math.max(0, preis - geld)) + ' bis Forschung ' + FORSCHUNG[zid].name + ' Stufe ' + (forschung[zid] + 1), preis, 'upgrades');
+    });
+    // Verarbeitungs-Gebäude: Kauf oder Ausbau
+    var v = verarbeitungSicher(s);
+    Object.keys(VERARBEITUNG).forEach(function (gid) {
+      var g = VERARBEITUNG[gid];
+      if (!v[gid].gekauft) {
+        if (lvl >= g.level) geldZiel('gebaeude-' + gid, 'Noch ' + formatGeld(Math.max(0, g.preisCent - geld)) + ' bis ' + g.name, g.preisCent, 'verarbeitung');
+        else levelZiel('gebaeude-' + gid, g.name + ' ab Level ' + g.level, g.level, 'verarbeitung');
+      } else if (verarbeitungStufe(s, gid) < 3) {
+        var preisA = gebaeudeAusbauPreis(g.preisCent, verarbeitungStufe(s, gid) + 1);
+        geldZiel('ausbau-' + gid, 'Noch ' + formatGeld(Math.max(0, preisA - geld)) + ' bis ' + g.name + ' Stufe ' + (verarbeitungStufe(s, gid) + 1), preisA, 'verarbeitung');
+      }
+    });
+    // Bienen/Hühner: Kauf oder Ausbau
+    [['bienen', BIENEN_PREIS_CENT, BIENEN_LEVEL, 'Bienenstock'], ['huehner', HUEHNER_PREIS_CENT, HUEHNER_LEVEL, 'Hühnerstall']].forEach(function (t) {
+      var art = t[0];
+      if (!s[art].gekauft) {
+        if (lvl >= t[2]) geldZiel('tier-' + art, 'Noch ' + formatGeld(Math.max(0, t[1] - geld)) + ' bis ' + t[3], t[1], 'upgrades');
+        else levelZiel('tier-' + art, t[3] + ' ab Level ' + t[2], t[2], 'upgrades');
+      } else if (tiereStufe(s, art) < 3) {
+        var preisT = gebaeudeAusbauPreis(t[1], tiereStufe(s, art) + 1);
+        geldZiel('tierausbau-' + art, 'Noch ' + formatGeld(Math.max(0, preisT - geld)) + ' bis ' + t[3] + ' Stufe ' + (tiereStufe(s, art) + 1), preisT, 'upgrades');
+      }
+    });
+    // Offline-Stufen
+    var offStufe = offlineStufeSicher(s);
+    if (offStufe < 3) {
+      var offZiel = OFFLINE_STUFEN[offStufe];
+      if (lvl >= offZiel.level) geldZiel('offline', 'Noch ' + formatGeld(Math.max(0, offZiel.preisCent - geld)) + ' bis Offline-Ausbau (' + offZiel.stunden + ' Std.)', offZiel.preisCent, 'upgrades');
+      else levelZiel('offline', 'Offline-Ausbau (' + offZiel.stunden + ' Std.) ab Level ' + offZiel.level, offZiel.level, 'upgrades');
+    }
+    // Anbaugeräte
+    var ger = geraeteSicher(s);
+    Object.keys(GERAETE).forEach(function (gid) {
+      if (ger[gid]) return;
+      if (geraetBedingung(s, gid)) return; // Maschinen-Tor fehlt → das Maschinen-Ziel führt dorthin
+      geldZiel('geraet-' + gid, 'Noch ' + formatGeld(Math.max(0, GERAETE[gid].preisCent - geld)) + ' bis ' + GERAETE[gid].name, GERAETE[gid].preisCent, 'maschinen');
+    });
+    // Kompost-Tonne & Bello
+    if (!kompostSicher(s).gekauft) {
+      if (lvl >= KOMPOST_LEVEL) geldZiel('kompost', 'Noch ' + formatGeld(Math.max(0, KOMPOST_PREIS_CENT - geld)) + ' bis Kompost-Tonne', KOMPOST_PREIS_CENT, 'upgrades');
+      else levelZiel('kompost', 'Kompost-Tonne ab Level ' + KOMPOST_LEVEL, KOMPOST_LEVEL, 'upgrades');
+    }
+    if (!belloSicher(s).gekauft) {
+      if (lvl >= BELLO_LEVEL) geldZiel('bello', 'Noch ' + formatGeld(Math.max(0, BELLO_PREIS_CENT - geld)) + ' bis Hofhund Bello', BELLO_PREIS_CENT, 'upgrades');
+      else levelZiel('bello', 'Hofhund Bello ab Level ' + BELLO_LEVEL, BELLO_LEVEL, 'upgrades');
+    }
+    // Feld-Automatik als Ziel, sobald sie fast frei ist
+    if (!automatikFreigeschaltet(s)) {
+      if (lvl >= AUTOMATIK_LEVEL && s.maschinen.saemaschine < AUTOMATIK_SAE_STUFE) {
+        // Sämaschinen-Ziel oben führt dorthin – kein eigenes Ziel nötig
+      } else if (s.maschinen.saemaschine >= AUTOMATIK_SAE_STUFE) {
+        levelZiel('automatik', 'Feld-Automatik 🤖 ab Level ' + AUTOMATIK_LEVEL, AUTOMATIK_LEVEL, 'felder');
+      }
+    }
+    return liste;
+  }
+  // Das Ziel mit dem höchsten Fertig-Prozent („87 %-Gefühl“).
+  function naechstesZiel(s, jetzt) {
+    var liste = zielKatalog(s, jetzt);
+    if (!liste.length) return null;
+    liste.sort(function (a, b) { return b.prozent - a.prozent || (a.preisCent || 0) - (b.preisCent || 0); });
+    return liste[0];
+  }
+  function topZiele(s, jetzt, anzahl) {
+    var liste = zielKatalog(s, jetzt);
+    liste.sort(function (a, b) { return b.prozent - a.prozent || (a.preisCent || 0) - (b.preisCent || 0); });
+    return liste.slice(0, anzahl || 3);
+  }
+
+  /* ---------- Paket 10: Freischaltungen merken & einmalig feiern ---------- */
+  var FREISCHALTUNGEN = [
+    { id: 'kompost', name: 'Kompost-Tonne', ok: function (s) { return levelFuerXp(s.xp).level >= KOMPOST_LEVEL; } },
+    { id: 'bello', name: 'Hofhund Bello', ok: function (s) { return levelFuerXp(s.xp).level >= BELLO_LEVEL; } },
+    { id: 'bienen', name: 'Bienenstock', ok: function (s) { return levelFuerXp(s.xp).level >= BIENEN_LEVEL; } },
+    { id: 'muehle', name: 'Mühle', ok: function (s) { return levelFuerXp(s.xp).level >= VERARBEITUNG.muehle.level; } },
+    { id: 'huehner', name: 'Hühnerstall', ok: function (s) { return levelFuerXp(s.xp).level >= HUEHNER_LEVEL; } },
+    { id: 'presse', name: 'Ölpresse', ok: function (s) { return levelFuerXp(s.xp).level >= VERARBEITUNG.presse.level; } },
+    { id: 'kocher', name: 'Marmeladen-Kocher', ok: function (s) { return levelFuerXp(s.xp).level >= VERARBEITUNG.kocher.level; } },
+    { id: 'lisa', name: 'Helferin Lisa', ok: function (s) { return levelFuerXp(s.xp).level >= LISA_LEVEL; } },
+    { id: 'baeckerei', name: 'Bäckerei', ok: function (s) { return levelFuerXp(s.xp).level >= VERARBEITUNG.baeckerei.level; } },
+    { id: 'offline2', name: 'Offline-Ausbau 12 Std.', ok: function (s) { return levelFuerXp(s.xp).level >= 7; } },
+    { id: 'tom', name: 'Azubi Tom', ok: function (s) { return levelFuerXp(s.xp).level >= TOM_LEVEL; } },
+    { id: 'offline3', name: 'Offline-Ausbau 24 Std.', ok: function (s) { return levelFuerXp(s.xp).level >= 10; } },
+    { id: 'automatik', name: 'Feld-Automatik 🤖', ok: function (s) { return automatikFreigeschaltet(s); } },
+    { id: 'drillmaschine', name: 'Drillmaschine (Direktsaat)', ok: function (s) { return s.maschinen.saemaschine >= 4; } },
+    { id: 'schneidwerk', name: 'Breites Schneidwerk', ok: function (s) { return s.maschinen.maehdrescher >= 3; } },
+    { id: 'gebaeude-stufen', name: 'Gebäude-Stufen 2–3', ok: function (s) { var v = verarbeitungSicher(s); return Object.keys(VERARBEITUNG).some(function (g) { return v[g].gekauft; }) || !!(s.bienen && s.bienen.gekauft) || !!(s.huehner && s.huehner.gekauft); } }
+  ];
+  // Gibt die seit dem letzten Prüfen NEU freigeschalteten Dinge zurück und
+  // merkt sie sich. Beim allerersten Prüfen (freischaltungen === null) wird
+  // still der Ist-Stand als Basis übernommen – keine Karten-Flut für alte
+  // Spielstände.
+  function freischaltungenPruefen(s) {
+    if (!s.freischaltungen || typeof s.freischaltungen !== 'object') {
+      s.freischaltungen = {};
+      FREISCHALTUNGEN.forEach(function (f) { if (f.ok(s)) s.freischaltungen[f.id] = true; });
+      return [];
+    }
+    var neu = [];
+    FREISCHALTUNGEN.forEach(function (f) {
+      if (f.ok(s) && !s.freischaltungen[f.id]) {
+        s.freischaltungen[f.id] = true;
+        neu.push({ id: f.id, name: f.name });
+      }
+    });
+    return neu;
+  }
+
+  /* ---------- Paket 12: Prestige light „Hof übergeben“ ---------- */
+  var PRESTIGE_LEVEL = 12, PRESTIGE_VERDIENST_CENT = 25000000; // ab Level 12 UND 250.000 € Lebenszeit-Verdienst
+  var GEN_DEKO_NAMEN = ['Goldene Windfahne (Gen. 1)', 'Silbernes Hofschild (Gen. 2)', 'Goldener Brunnen-Kranz (Gen. 3)', 'Platin-Windrad (Gen. 4)', 'Diamant-Hoftor (Gen. 5)'];
+  function prestigeSicher(s) {
+    if (!s.prestige || typeof s.prestige !== 'object') s.prestige = { generation: 0 };
+    if (typeof s.prestige.generation !== 'number' || isNaN(s.prestige.generation)) s.prestige.generation = 0;
+    return s.prestige;
+  }
+  function prestigeInfo(s) {
+    var p = prestigeSicher(s);
+    var lvl = levelFuerXp(s.xp).level;
+    return {
+      sichtbar: lvl >= 10,
+      moeglich: lvl >= PRESTIGE_LEVEL && (s.statistik.verdientGesamtCent || 0) >= PRESTIGE_VERDIENST_CENT,
+      generation: p.generation,
+      bonusProzent: Math.min(20, p.generation * 2),
+      levelOk: lvl >= PRESTIGE_LEVEL, level: lvl,
+      verdienstOk: (s.statistik.verdientGesamtCent || 0) >= PRESTIGE_VERDIENST_CENT,
+      verdienstCent: s.statistik.verdientGesamtCent || 0,
+      naechsteDeko: p.generation < GEN_DEKO_NAMEN.length ? GEN_DEKO_NAMEN[p.generation] : null
+    };
+  }
+  // Führt die Übergabe aus (mutiert den Spielstand an Ort und Stelle, damit
+  // die App-Referenz gültig bleibt). Vorher legt die APP ein Backup an.
+  function prestigeAusfuehren(s, jetzt) {
+    var info = prestigeInfo(s);
+    if (!info.moeglich) return { ok: false, fehler: 'Für die Hof-Übergabe brauchst du Level ' + PRESTIGE_LEVEL + ' und ' + formatGeld(PRESTIGE_VERDIENST_CENT) + ' Lebenszeit-Verdienst.' };
+    var neuGen = info.generation + 1;
+    // --- Behalten ---
+    var behalten = {
+      erfolge: {}, album: JSON.parse(JSON.stringify(albumSicher(s))),
+      rekorde: JSON.parse(JSON.stringify(rekordeSicher(s))),
+      skins: JSON.parse(JSON.stringify(skinsSicher(s))),
+      deko: JSON.parse(JSON.stringify(dekoSicher(s))),
+      forschung: JSON.parse(JSON.stringify(forschungSicher(s))),
+      geheim: JSON.parse(JSON.stringify(geheimSicher(s))),
+      meilensteine: JSON.parse(JSON.stringify(meilensteineSicher(s))),
+      freischaltungen: (s.freischaltungen && typeof s.freischaltungen === 'object') ? JSON.parse(JSON.stringify(s.freischaltungen)) : {},
+      einstellungen: JSON.parse(JSON.stringify(einstellungenSicher(s)))
+    };
+    erfolgePruefen(s).forEach(function (e) { if (e.erreicht) behalten.erfolge[e.id] = true; });
+    var neu = neuesSpiel(jetzt);
+    // --- Zurücksetzen ist der Standard von neuesSpiel; Behaltenes einspielen ---
+    neu.prestige = { generation: neuGen };
+    neu.album = behalten.album;
+    neu.rekorde = behalten.rekorde;
+    neu.skins = behalten.skins;
+    neu.deko = behalten.deko;
+    neu.forschung = behalten.forschung;
+    neu.geheim = behalten.geheim;
+    neu.meilensteine = behalten.meilensteine;
+    neu.freischaltungen = behalten.freischaltungen;
+    neu.einstellungen = behalten.einstellungen;
+    neu.prestigeErfolge = behalten.erfolge;
+    neu.einfuehrung = { aktiv: false, schritt: EINFUEHRUNG_SCHRITTE.length, ohneBelohnung: false, abgeschlossen: true, willkommenGezeigt: true };
+    // Generationen-Deko (bis Gen. 5), danach 5.000 € Geld-Ersatz
+    var dekoName = null, ersatzCent = 0;
+    if (neuGen <= GEN_DEKO_NAMEN.length) {
+      dekoName = GEN_DEKO_NAMEN[neuGen - 1];
+      neu.deko['gen' + neuGen] = true;
+    } else {
+      ersatzCent = 500000;
+      neu.geldCent += ersatzCent;
+    }
+    Object.keys(s).forEach(function (k) { delete s[k]; });
+    Object.keys(neu).forEach(function (k) { s[k] = neu[k]; });
+    return { ok: true, generation: neuGen, dekoName: dekoName, ersatzCent: ersatzCent, bonusProzent: Math.min(20, neuGen * 2) };
+  }
+
   /* ---------- Export / Import ---------- */
 
   function exportieren(s) {
@@ -2993,6 +3942,29 @@
       if (typeof s.statistik.riesenErnten !== 'number') s.statistik.riesenErnten = 0;
       if (typeof s.statistik.belloFunde !== 'number') s.statistik.belloFunde = 0;
       if (typeof s.statistik.rennenGewonnen !== 'number') s.statistik.rennenGewonnen = 0;
+      // v14 (Runde 4): alle neuen Spielstand-Teile additiv auffüllen –
+      // bestehende Werte (Geld, Lager, Felder, Käufe) bleiben unangetastet.
+      forschungSicher(s);
+      geraeteSicher(s);
+      offlineStufeSicher(s);
+      autoVerkaufSicher(s);
+      tomSicher(s);
+      meilensteineSicher(s);
+      geheimSicher(s);
+      prestigeSicher(s);
+      tagesVerdienstSicher(s, jetzt);
+      if (!s.prestigeErfolge || typeof s.prestigeErfolge !== 'object') s.prestigeErfolge = {};
+      if (typeof s.freischaltungen === 'undefined') s.freischaltungen = null;
+      s.felder.forEach(function (f) {
+        if (typeof f.boden !== 'number' || isNaN(f.boden)) f.boden = 1;
+        f.boden = Math.max(1, Math.min(5, Math.floor(f.boden)));
+        automatikSicherFeld(f);
+        if (typeof f.letztePflanze === 'undefined') f.letztePflanze = f.pflanze || null;
+      });
+      ['bienen', 'huehner'].forEach(function (art) {
+        if (typeof s[art].stufe !== 'number' || isNaN(s[art].stufe)) s[art].stufe = 1;
+        s[art].stufe = Math.max(1, Math.min(3, Math.floor(s[art].stufe)));
+      });
       // Hof-Pass/Kalle setzen sich über ihre Sicher-Funktionen beim ersten
       // Zugriff mit Zeitstempel selbst auf (Monats-/Tages-Schlüssel).
       passSicher(s, Date.now());
@@ -3141,7 +4113,36 @@
     einfuehrungSicher: einfuehrungSicher, einstellungenSicher: einstellungenSicher,
     hofTeilenText: hofTeilenText,
     // v13: Auto-Nachsaat-Auswahl (gleiche Pflanze oder feste Wunsch-Pflanze)
-    autoNachsaatInfo: autoNachsaatInfo, autoNachsaatSetzen: autoNachsaatSetzen
+    autoNachsaatInfo: autoNachsaatInfo, autoNachsaatSetzen: autoNachsaatSetzen,
+    // v14 (Runde 4 – Tycoon): Pakete 1–15
+    AUTOMATIK_KOSTEN_CENT: AUTOMATIK_KOSTEN_CENT, AUTOMATIK_LEVEL: AUTOMATIK_LEVEL, AUTOMATIK_SAE_STUFE: AUTOMATIK_SAE_STUFE,
+    automatikSetzen: automatikSetzen, automatikLimit: automatikLimit, automatikAnzahl: automatikAnzahl,
+    automatikFreigeschaltet: automatikFreigeschaltet, automatikKostenCent: automatikKostenCent, automatikPflanze: automatikPflanze,
+    automatikVerarbeiten: automatikVerarbeiten,
+    KARL_ROLLEN: KARL_ROLLEN, LISA_ROLLEN: LISA_ROLLEN,
+    TOM_PREIS_CENT: TOM_PREIS_CENT, TOM_LEVEL: TOM_LEVEL, TOM_DAUER_MS: TOM_DAUER_MS, TOM_MAX_MS: TOM_MAX_MS,
+    tomAktiv: tomAktiv, tomAnheuern: tomAnheuern, tomArbeiten: tomArbeiten, lisaNotverkauf: lisaNotverkauf,
+    AUTO_VERKAUF_SCHWELLEN: AUTO_VERKAUF_SCHWELLEN, AUTO_VERARBEITUNG_STROM_CENT: AUTO_VERARBEITUNG_STROM_CENT,
+    autoVerkaufSetzen: autoVerkaufSetzen, autoVerkaufPruefen: autoVerkaufPruefen, preisFaktor: preisFaktor,
+    verarbeitungAutoSetzen: verarbeitungAutoSetzen, autoVerarbeitungPruefen: autoVerarbeitungPruefen,
+    OFFLINE_STUFEN: OFFLINE_STUFEN, offlineCapMs: offlineCapMs, offlineKaufen: offlineKaufen,
+    FORSCHUNG: FORSCHUNG, FORSCHUNG_IDS: FORSCHUNG_IDS, FORSCHUNG_PREISE_CENT: FORSCHUNG_PREISE_CENT,
+    forschungKaufen: forschungKaufen, ertragFaktor: ertragFaktor, tempoFaktor: tempoFaktor,
+    handelFaktor: handelFaktor, generationFaktor: generationFaktor, helferKostenFaktor: helferKostenFaktor,
+    BODEN_PREISE_CENT: BODEN_PREISE_CENT, bodenStufe: bodenStufe, bodenFaktor: bodenFaktor, bodenKaufen: bodenKaufen,
+    gebaeudeAusbauen: gebaeudeAusbauen, gebaeudeAusbauPreis: gebaeudeAusbauPreis,
+    verarbeitungStufe: verarbeitungStufe, verarbeitungDauerMs: verarbeitungDauerMs, verarbeitungMaxLaeufe: verarbeitungMaxLaeufe,
+    tiereAusbauen: tiereAusbauen, tiereStufe: tiereStufe,
+    bienenMax: bienenMax, bienenIntervallMs: bienenIntervallMs, huehnerMax: huehnerMax, huehnerIntervallMs: huehnerIntervallMs,
+    GERAETE: GERAETE, geraetKaufen: geraetKaufen, geraetBedingung: geraetBedingung,
+    pfluegenParallel: pfluegenParallel, erntenParallel: erntenParallel,
+    FREISCHALT_KETTEN: FREISCHALT_KETTEN, kettenText: kettenText,
+    zielKatalog: zielKatalog, naechstesZiel: naechstesZiel, topZiele: topZiele,
+    freischaltungenPruefen: freischaltungenPruefen, FREISCHALTUNGEN: FREISCHALTUNGEN,
+    MEILENSTEINE: MEILENSTEINE, meilensteinInfo: meilensteinInfo, meilensteinePruefen: meilensteinePruefen,
+    PRESTIGE_LEVEL: PRESTIGE_LEVEL, PRESTIGE_VERDIENST_CENT: PRESTIGE_VERDIENST_CENT, GEN_DEKO_NAMEN: GEN_DEKO_NAMEN,
+    prestigeInfo: prestigeInfo, prestigeAusfuehren: prestigeAusfuehren,
+    tagesVerdienstSicher: tagesVerdienstSicher
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

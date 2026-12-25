@@ -443,6 +443,96 @@ function kopfAktualisieren() {
   }
   badgesAktualisieren();
   naechsteZeileAktualisieren();
+  zielLeisteAktualisieren(); // v14 (Paket 9)
+  startKarteAktualisieren(); // v14 (Paket 15)
+}
+
+/* ---------- v14 (Paket 9): „Nächste Freischaltung“-Leiste ---------- */
+var letzteZielLeisteSignatur = '';
+function zielLeisteAktualisieren() {
+  var el = document.getElementById('zielLeiste');
+  if (!el) return;
+  var ein = zustand.einstellungen || {};
+  if (ein.zielLeiste === false) { el.classList.add('versteckt'); letzteZielLeisteSignatur = 'aus'; return; }
+  var ziel = L.naechstesZiel(zustand, Date.now());
+  if (!ziel) { el.classList.add('versteckt'); letzteZielLeisteSignatur = 'leer'; return; }
+  var sig = ziel.id + '|' + ziel.prozent + '|' + ziel.text;
+  if (sig === letzteZielLeisteSignatur) return;
+  letzteZielLeisteSignatur = sig;
+  el.innerHTML = '<span class="ziel-text">🎯 ' + esc(ziel.text) + ' · ' + ziel.prozent + ' %</span>' +
+    '<span class="ziel-balken"><span style="width:' + ziel.prozent + '%"></span></span>';
+  el.dataset.ansicht = ziel.ansicht || 'felder';
+  el.classList.remove('versteckt');
+}
+
+/* ---------- v14 (Paket 15): Startkarte „Dein Hof auf einen Blick“ ---------- */
+var letzteStartKarteSignatur = '';
+function startKarteHtml() {
+  var jetzt = Date.now();
+  var w = L.wetterJetzt(jetzt);
+  var glueck = L.tagesGlueck(jetzt);
+  var naechste = L.naechsteFertigeSache(zustand, jetzt);
+  var tv = L.tagesVerdienstSicher(zustand, jetzt);
+  var ziele = L.topZiele(zustand, jetzt, 3);
+  var html = '<div class="karte start-karte"><div class="karte-titel">🏡 Dein Hof auf einen Blick</div>' +
+    '<p>' + w.emoji + ' <strong>' + esc(w.name) + '</strong>' +
+    (w.id === 'regen' ? ' (+20 % Wachstum)' : w.id === 'duerre' ? ' (−20 % Wachstum)' : '') +
+    ' · ' + glueck.emoji + ' <strong>' + esc(glueck.name) + '</strong>' +
+    '<br>⏭️ Als Nächstes fertig: <strong>' + esc(naechste.text) + '</strong> (in ' + sekundenText(naechste.inMs) + ')' +
+    '<br>💰 <strong>Tages-Verdienst: ' + L.formatGeld(tv.cent) + '</strong> (Verkäufe heute)</p>';
+  if (ziele.length) {
+    html += '<div class="knopf-reihe">' + ziele.map(function (z) {
+      return '<button class="knopf sekundaer" data-ziel-ansicht="' + z.ansicht + '">🎯 ' + esc(z.text) + ' · ' + z.prozent + ' %</button>';
+    }).join('') + '</div>';
+  }
+  html += '</div>';
+  return html;
+}
+function startKarteRendern() {
+  var el = document.getElementById('startKarte');
+  if (!el) return;
+  var ein = zustand.einstellungen || {};
+  if (ein.startkarte === false) { el.innerHTML = ''; letzteStartKarteSignatur = 'aus'; return; }
+  el.innerHTML = startKarteHtml();
+  letzteStartKarteSignatur = startKarteSignatur();
+}
+function startKarteSignatur() {
+  var ziele = L.topZiele(zustand, Date.now(), 3);
+  return [L.tagesVerdienstSicher(zustand, Date.now()).cent,
+    ziele.map(function (z) { return z.id + z.prozent; }).join(','),
+    L.naechsteFertigeSache(zustand, Date.now()).text].join('|');
+}
+function startKarteAktualisieren() {
+  var el = document.getElementById('startKarte');
+  if (!el || aktiveAnsicht !== 'felder') return;
+  var ein = zustand.einstellungen || {};
+  if (ein.startkarte === false) { if (letzteStartKarteSignatur !== 'aus') startKarteRendern(); return; }
+  if (!el.innerHTML) { startKarteRendern(); return; }
+  if (startKarteSignatur() !== letzteStartKarteSignatur) startKarteRendern();
+}
+
+/* ---------- v14 (Pakete 10+11): Freischalt- & Meilenstein-Feiern ---------- */
+function freischaltPruefenUndMelden() {
+  var neu = L.freischaltungenPruefen(zustand);
+  neu.forEach(function (f, i) {
+    if (i === 0) { feierKarteZeigen('🔓', 'Neu freigeschaltet: ' + f.name, 'Ab jetzt verfügbar – schau es dir in der passenden Ansicht an!'); soundSpielen('fanfare'); }
+    else toast('🔓 Neu freigeschaltet: ' + f.name);
+  });
+  if (neu.length) speichern();
+}
+function meilensteinePruefenUndMelden() {
+  var neu = L.meilensteinePruefen(zustand);
+  neu.forEach(function (m, i) {
+    if (i === 0) { feierKarteZeigen('🏅', 'Meilenstein erreicht: ' + m.text, 'Belohnung: +' + L.formatGeld(m.belohnungCent) + ' – automatisch gutgeschrieben.'); soundSpielen('fanfare'); }
+    else toast('🏅 Meilenstein: ' + m.text + ' · +' + L.formatGeld(m.belohnungCent));
+  });
+  if (neu.length) speichern();
+}
+
+/* ---------- v14 (Paket 15): Theme anwenden ---------- */
+function themeAnwenden() {
+  var ein = zustand.einstellungen || {};
+  document.body.classList.toggle('theme-tag', ein.theme === 'tag');
 }
 
 /* ---------- Bereit-Badges an der Navigation (Paket 1) ---------- */
@@ -512,7 +602,9 @@ function feldSignatur() {
     var baumTeil = '';
     if (f.baum) baumTeil = 'B' + f.baum.reif + (L.baumGewachsen(f, jetzt) ? 'g' : 'w');
     if (f.reben) baumTeil = 'R' + f.reben.reif + (L.rebenGewachsen(f, jetzt) ? 'g' : 'w');
-    return [f.zustand, f.pflanze || '', f.aktion ? f.aktion.typ : '', f.geduengt ? 1 : 0, f.bewaessert ? 1 : 0, f.nachwuchs ? 1 : 0, f.befall ? 1 : 0, f.gewaechshaus ? 1 : 0, f.riesig ? 1 : 0, baumTeil].join(',');
+    return [f.zustand, f.pflanze || '', f.aktion ? f.aktion.typ : '', f.geduengt ? 1 : 0, f.bewaessert ? 1 : 0, f.nachwuchs ? 1 : 0, f.befall ? 1 : 0, f.gewaechshaus ? 1 : 0, f.riesig ? 1 : 0, baumTeil,
+      // v14: Automatik (an/Pause/Pflanze) + Boden-Stufe lösen Karten-Neuaufbau aus
+      (f.automatik ? (f.automatik.an ? 'A' : '') + (f.automatik.pause || '') + (f.automatik.pflanze || '') : ''), f.boden || 1].join(',');
   }).join('|') + '#' + zustand.felderBesitz +
   // Wetter-Slot in die Signatur: bei Wetterwechsel Karten neu zeichnen (Regen-Boost-Hinweis)
   '@' + Math.floor(Date.now() / L.WETTER_SLOT_MS) +
@@ -617,13 +709,21 @@ function feldKarteHtml(f) {
       (f.riesig ? '<br>🌟 <strong>RIESEN-Ernte! Ertrag ×3</strong>' : '') +
       (f.befall ? '<br>🐛 Blattläuse! Ertrag −30 %' : '');
   }
+  // v14: Automatik-Marke + Boden-Stufe kompakt auf der Feld-Karte
+  var autoZeile = '';
+  if (f.automatik && f.automatik.an) {
+    autoZeile = '<div class="feld-status">🤖 Automatik: ' + L.PFLANZEN[L.automatikPflanze(zustand, f)].name +
+      (f.automatik.pause === 'silo' ? ' · ⏸️ Silo voll' : f.automatik.pause === 'geld' ? ' · ⏸️ Geld fehlt' : ' · läuft') + '</div>';
+  }
+  var bodenZeile = '<div class="feld-status">Boden ' + '★'.repeat(L.bodenStufe(f)) + '☆'.repeat(5 - L.bodenStufe(f)) + '</div>';
   return '<button class="' + klasse + '" data-feld="' + f.id + '">' +
     leinwand +
     '<div class="feld-name">' + esc(name) + '</div>' +
-    '<div class="feld-status">' + status + '</div>' + balken + '</button>';
+    '<div class="feld-status">' + status + '</div>' + balken + autoZeile + bodenZeile + '</button>';
 }
 
 function felderRendern() {
+  startKarteRendern(); // v14 (Paket 15): „Dein Hof auf einen Blick“
   var html = '';
   zustand.felder.forEach(function (f) { html += feldKarteHtml(f); });
   document.getElementById('feldRaster').innerHTML = html;
@@ -1555,6 +1655,22 @@ function blattRendern() {
   } else if (f.zustand === 'brach') {
     html += '<p>Dieses Feld ist brach. Pflüge es, damit du säen kannst.</p>' +
       '<button class="knopf gross" data-aktion="pfluegen">🚜 Pflügen (' + sekundenText(L.MASCHINEN.traktor.stufen[zustand.maschinen.traktor - 1].pfluegenMs) + ')</button>';
+    // v14 (Paket 8): Direktsaat mit der Drillmaschine – ohne Pflügen, +50 % Sä-Zeit
+    if (zustand.geraete && zustand.geraete.drillmaschine && zustand.maschinen.saemaschine >= 4) {
+      html += '<p style="margin-top:10px">🌱 <strong>Direktsaat (Drillmaschine):</strong> Du kannst auch direkt auf das brache Feld säen – ohne Pflügen, dafür dauert das Säen 50 % länger:</p><div class="pflanzen-liste" style="margin-top:10px">';
+      var lvlD = L.levelFuerXp(zustand.xp).level;
+      L.PFLANZEN_IDS.forEach(function (pid) {
+        var pD = L.PFLANZEN[pid];
+        var gesperrtD = lvlD < pD.level;
+        var kostenD = L.saatKostenCent(zustand, pid);
+        html += '<button class="pflanze-knopf" data-saat-direkt="' + pid + '"' + (gesperrtD || zustand.geldCent < kostenD ? ' disabled' : '') + '>' +
+          '<span class="waren-emoji">' + pD.emoji + '</span>' +
+          '<span class="waren-info"><span class="waren-name">' + pD.name + ' (Direktsaat)</span><br>' +
+          '<span class="waren-details">Saat ' + L.formatGeld(kostenD) + ' · wächst ' + L.formatDauer(pD.wachstumMs) + ' · Ertrag ' + pD.ertrag + ' Stück</span></span>' +
+          '<span class="waren-details">' + (gesperrtD ? 'ab Level ' + pD.level : '') + '</span></button>';
+      });
+      html += '</div>';
+    }
   } else if (f.zustand === 'gepfluegt') {
     html += '<p>Das Feld ist gepflügt. Wähle eine Pflanze zum Säen:</p>';
     if (zustand.funde && zustand.funde.naechstesSaenGratis) {
@@ -1584,6 +1700,8 @@ function blattRendern() {
     var vorschau = L.ertragVorschau(zustand, f);
     var vorschauText = 'Basis ' + vorschau.basisStueck + ' Stück' +
       (vorschau.geduengt ? ' · 🧪 Dünger +50 %' : '') +
+      (vorschau.bodenProzent > 0 ? ' · 🌱 Boden-Stufe ' + vorschau.bodenStufe + ' +' + vorschau.bodenProzent + ' %' : '') +
+      (vorschau.forschungProzent > 0 ? ' · 🔬 Forschung +' + vorschau.forschungProzent + ' %' : '') +
       (vorschau.befall ? ' · 🐛 Blattläuse −30 %' : '') +
       (vorschau.verlustProzent > 0 ? ' · Mähdrescher-Verlust −' + vorschau.verlustProzent + ' %' : ' · kein Ernteverlust') +
       (vorschau.bonusProzent > 0 ? ' · 🎯 Präzisions-Ernte +' + vorschau.bonusProzent + ' %' : '') +
@@ -1629,6 +1747,8 @@ function blattRendern() {
       (f.riesig ? '<p>🌟 <strong>RIESEN-Ernte!</strong> Diese Pflanze ist riesig geworden – der Ertrag ist <strong>verdreifacht</strong>!</p>' : '') +
       '<p class="fussnote">Ernte-Vorschau: Basis ' + vorschauE.basisStueck + ' Stück' +
       (vorschauE.geduengt ? ' · 🧪 Dünger +50 %' : '') +
+      (vorschauE.bodenProzent > 0 ? ' · 🌱 Boden-Stufe ' + vorschauE.bodenStufe + ' +' + vorschauE.bodenProzent + ' %' : '') +
+      (vorschauE.forschungProzent > 0 ? ' · 🔬 Forschung +' + vorschauE.forschungProzent + ' %' : '') +
       (vorschauE.befall ? ' · 🐛 Blattläuse −30 %' : '') +
       (vorschauE.verlustProzent > 0 ? ' · Mähdrescher-Verlust −' + vorschauE.verlustProzent + ' %' : ' · kein Ernteverlust') +
       (vorschauE.bonusProzent > 0 ? ' · 🎯 Präzisions-Ernte +' + vorschauE.bonusProzent + ' %' : '') +
@@ -1646,6 +1766,48 @@ function blattRendern() {
     }
     if (pe.nachwuchsMs && !f.nachwuchs) html += '<p class="fussnote">' + pe.name + ' wachsen nach der Ernte noch einmal nach (2. Ernte mit halbem Ertrag).</p>';
   }
+
+  // v14 (Paket 1): Feld-Automatik – Schalter + Pflanzen-Wahl für dieses Feld
+  (function () {
+    var freiAuto = L.automatikFreigeschaltet(zustand);
+    html += '<div class="karte-titel" style="margin-top:14px">🤖 Feld-Automatik</div>';
+    if (!freiAuto) {
+      html += '<p class="fussnote">🔒 Die Feld-Automatik gibt es ab <strong>Level ' + L.AUTOMATIK_LEVEL + '</strong> und <strong>Sämaschine Stufe ' + L.AUTOMATIK_SAE_STUFE + '</strong> (du: Level ' + L.levelFuerXp(zustand.xp).level + ', Sämaschine Stufe ' + zustand.maschinen.saemaschine + '). Sie erntet, pflügt und sät dieses Feld dann endlos von selbst – für ' + L.formatGeld(L.automatikKostenCent(zustand)) + ' Betriebskosten pro Aktion.</p>';
+    } else if (f.automatik && f.automatik.an) {
+      var zielPflanze = L.automatikPflanze(zustand, f);
+      html += '<p class="fussnote">Die Automatik läuft auf diesem Feld: Sie erntet <strong>' + L.PFLANZEN[zielPflanze].emoji + ' ' + L.PFLANZEN[zielPflanze].name + '</strong>, pflügt und sät neu – für je ' + L.formatGeld(L.automatikKostenCent(zustand)) + ' Betriebskosten pro Aktion plus Saatgut. Keine Funde und keine Riesen-Ernten aus der Automatik; Blattläuse bleiben unbehandelt.' +
+        (f.automatik.pause === 'silo' ? '<br>⏸️ <strong>Pausiert: Silo voll</strong> – verkaufe Ware, dann läuft sie weiter.' : '') +
+        (f.automatik.pause === 'geld' ? '<br>⏸️ <strong>Pausiert: Geld reicht nicht</strong> für die Betriebskosten.' : '') + '</p>' +
+        '<button class="knopf sekundaer gross" data-automatik="aus">🤖 Automatik ausschalten</button>' +
+        '<p class="fussnote" style="margin-top:8px">Andere Pflanze automatisch anbauen:</p><div class="pflanzen-liste">';
+      L.PFLANZEN_IDS.forEach(function (pid) {
+        var pA = L.PFLANZEN[pid];
+        var gesperrtA = L.levelFuerXp(zustand.xp).level < pA.level;
+        html += '<button class="pflanze-knopf" data-automatik-pflanze="' + pid + '"' + (gesperrtA ? ' disabled' : '') + '>' +
+          '<span class="waren-emoji">' + pA.emoji + '</span>' +
+          '<span class="waren-info"><span class="waren-name">' + pA.name + '</span></span>' +
+          '<span class="waren-details">' + (gesperrtA ? 'ab Level ' + pA.level : (pid === zielPflanze ? '✓ läuft' : '')) + '</span></button>';
+      });
+      html += '</div>';
+    } else {
+      var limitA = L.automatikLimit(zustand), anzahlA = L.automatikAnzahl(zustand);
+      html += '<p class="fussnote">Automatik auf diesem Feld: <strong>' + anzahlA + ' von ' + limitA + '</strong> Automatik-Feldern aktiv (Limit steigt mit deinem Level). Die Automatik erntet, pflügt und sät die zuletzt angebaute Pflanze endlos – je ' + L.formatGeld(L.automatikKostenCent(zustand)) + ' Betriebskosten pro Aktion plus Saatgut. Kein Geld oder volles Silo = Pause mit Vermerk. Funde und Riesen-Ernten gibt es nur bei Hand-Ernte.</p>' +
+        '<button class="knopf gross" data-automatik="an"' + (anzahlA >= limitA ? ' disabled' : '') + '>🤖 Automatik einschalten' + (anzahlA >= limitA ? ' (Limit erreicht)' : '') + '</button>';
+    }
+  })();
+
+  // v14 (Paket 6): Bodenqualität dieses Felds
+  (function () {
+    var stufeB = L.bodenStufe(f);
+    html += '<div class="karte-titel" style="margin-top:14px">🌱 Bodenqualität</div>' +
+      '<p class="fussnote">Boden-Stufe <strong>' + stufeB + ' von 5</strong> (' + '★'.repeat(stufeB) + '☆'.repeat(5 - stufeB) + ') – jede Stufe über 1 gibt <strong>+4 % Ertrag</strong> auf diesem Feld (aktuell +' + Math.round((L.bodenFaktor(f) - 1) * 100) + ' %).</p>';
+    if (stufeB < 5) {
+      var preisB = L.BODEN_PREISE_CENT[stufeB - 1];
+      html += '<button class="knopf sekundaer gross" data-boden-kaufen="1"' + (zustand.geldCent < preisB ? ' disabled' : '') + '>🌱 Boden auf Stufe ' + (stufeB + 1) + ' verbessern – ' + L.formatGeld(preisB) + '</button>';
+    } else {
+      html += '<p class="fussnote">✅ Bester Boden – Stufe 5 erreicht.</p>';
+    }
+  })();
 
   // v11: Warteschlange – ein wartendes Feld kann hier wieder herausgenommen werden
   var wqBlatt = L.feldInWarteschlange(zustand, f.id);
@@ -1767,6 +1929,14 @@ function marktRendern() {
   if (mt.aktiv) info += '<br>🏪 <strong>Markttag läuft!</strong> Alle Preise +25 % – noch ' + sekundenText(mt.restMs) + '.';
   else info += '<br>🏪 Nächster Markttag in ' + L.formatDauer(mt.bisStartMs) + ' (30 Min. lang alle Preise +25 %).';
   if (L.erntefestAktiv(jetzt)) info += '<br>🎉 <strong>Erntefest-Woche!</strong> Dorf-Aufträge geben +100 % Bonus.';
+  // v14: Forschungs-Handel + Generationen-Bonus ehrlich ausweisen
+  var handelF = L.handelFaktor(zustand), genF = L.generationFaktor(zustand);
+  if (handelF > 1 || genF > 1) {
+    info += '<br>🔬💰 <strong>Deine Preis-Boni:</strong>' +
+      (handelF > 1 ? ' Forschung „Handel“ +' + Math.round((handelF - 1) * 100) + ' %' : '') +
+      (genF > 1 ? ' · Generationen-Bonus +' + Math.round((genF - 1) * 100) + ' %' : '') +
+      ' – schon in allen Preisen eingerechnet.';
+  }
   document.getElementById('marktInfo').innerHTML = info;
 
   // Steuerung (Sortierung & Filter) aus dem Spielstand übernehmen (Paket 6)
@@ -1831,6 +2001,15 @@ function marktRendern() {
       '<span class="waren-details">' + details + '</span></span>' +
       '<span class="' + preisKlasse(e.effFaktor) + '"><span data-preis="' + e.id + '">' + L.formatGeld(e.preis) + '</span> <span class="trend">' + trendSymbol(zustand.markt.trends[e.id]) + '</span></span></div>' +
       qualitaetHtml +
+      // v14 (Paket 3): Auto-Verkauf-Schwelle je Ware (nur Normal-Qualität)
+      '<div class="verkauf-reihe"><label class="waren-details" for="auto-verkauf-' + e.id + '">🤖 Auto-Verkauf:</label>' +
+      '<select class="auswahl" id="auto-verkauf-' + e.id + '" data-auto-verkauf="' + e.id + '">' +
+      [0, 1.1, 1.3, 1.5].map(function (schwelle) {
+        var aktivSchwelle = (zustand.autoVerkauf && zustand.autoVerkauf[e.id]) || 0;
+        return '<option value="' + schwelle + '"' + (aktivSchwelle === schwelle ? ' selected' : '') + '>' +
+          (schwelle === 0 ? 'Aus' : 'ab ' + Math.round(schwelle * 100) + ' % des Basispreises') + '</option>';
+      }).join('') +
+      '</select></div>' +
       '<div class="verkauf-reihe">' +
       '<input class="menge-eingabe" type="number" min="1" inputmode="numeric" placeholder="Menge" id="menge-' + e.id + '">' +
       '<button class="knopf" data-verkauf="' + e.id + '"' + ((zustand.lager[e.id] || 0) <= 0 ? ' disabled' : '') + '>Verkaufen</button>' +
@@ -1969,6 +2148,8 @@ function auftraegeAktualisieren() {
 
 var letzteVerarbeitungSignatur = '';
 
+function vAuto(gid) { var v = zustand.verarbeitung && zustand.verarbeitung[gid]; return v && v.auto ? 1 : 0; }
+
 function verarbeitungSignatur() {
   var jetzt = Date.now();
   return Object.keys(L.VERARBEITUNG).map(function (gid) {
@@ -1978,7 +2159,9 @@ function verarbeitungSignatur() {
       (zustand.lager[g.von] || 0) >= g.vonMenge ? 1 : 0,
       L.siloFrei(zustand) >= g.zuMenge ? 1 : 0,
       L.levelFuerXp(zustand.xp).level >= g.level ? 1 : 0,
-      zustand.geldCent >= g.preisCent ? 1 : 0].join(':');
+      zustand.geldCent >= g.preisCent ? 1 : 0,
+      // v14: Stufe, Auto-Schalter und zweiter Lauf gehören in die Signatur
+      L.verarbeitungStufe(zustand, gid), vAuto(gid), L.verarbeitungStatus(zustand, gid, jetzt).fertigAnzahl || 0].join(':');
   }).join('|');
 }
 
@@ -1988,8 +2171,9 @@ function verarbeitungKarteHtml(gid) {
   var jetzt = Date.now();
   var vonWare = L.wareInfo(g.von);
   var zuWare = L.WAREN[g.zu];
+  var stufeV = L.verarbeitungStufe(zustand, gid);
   var rezept = g.vonMenge + ' × ' + vonWare.emoji + ' ' + vonWare.name + ' → ' + g.zuMenge + ' × ' + zuWare.emoji + ' ' + zuWare.name +
-    ' · Dauer ' + L.formatDauer(g.dauerMs) + ' · ' + zuWare.name + ' verkauft sich für ' + L.formatGeld(zuWare.basisCent) + '/Stück (Basispreis)';
+    ' · Dauer ' + L.formatDauer(L.verarbeitungDauerMs(zustand, gid)) + ' · ' + zuWare.name + ' verkauft sich für ' + L.formatGeld(zuWare.basisCent) + '/Stück (Basispreis)';
   var html = '<div class="karte"><div class="karte-titel">' + g.emoji + ' ' + g.name;
   if (!v.gekauft) {
     var lvl = L.levelFuerXp(zustand.xp).level;
@@ -1999,7 +2183,19 @@ function verarbeitungKarteHtml(gid) {
       g.name + ' bauen – ' + L.formatGeld(g.preisCent) + (lvl < g.level ? ' (ab Level ' + g.level + ')' : '') + '</button></div>';
     return html;
   }
-  html += ' <span class="abzeichen gruen">gehört dir</span></div><p>' + rezept + '</p>';
+  html += ' <span class="abzeichen gruen">gehört dir</span> <span class="abzeichen">Stufe ' + stufeV + ' / 3</span></div><p>' + rezept + '</p>';
+  // v14 (Paket 7): Ausbau-Knopf + (Paket 3) Auto-Verarbeitung-Schalter
+  if (stufeV < 3) {
+    var preisAusbau = L.gebaeudeAusbauPreis(g.preisCent, stufeV + 1);
+    html += '<button class="knopf sekundaer gross" data-gebaeude-ausbau="' + gid + '"' + (zustand.geldCent < preisAusbau ? ' disabled' : '') + '>' +
+      '⬆️ Auf Stufe ' + (stufeV + 1) + ' ausbauen – ' + L.formatGeld(preisAusbau) +
+      (stufeV === 1 ? ' (−30 % Laufzeit)' : ' (zweiter paralleler Lauf)') + '</button>';
+  } else {
+    html += '<p class="fussnote">✅ Maximal ausgebaut: −30 % Laufzeit und zwei parallele Läufe.</p>';
+  }
+  html += '<button class="knopf sekundaer gross" data-auto-verarbeitung="' + gid + '">' +
+    (v.auto ? '🤖 Auto-Verarbeitung: AN (1 € Strom je Lauf) – ausschalten' : '🤖 Auto-Verarbeitung: AUS – einschalten') + '</button>' +
+    '<p class="fussnote">Auto-Verarbeitung startet von selbst einen neuen Lauf, sobald der vorige abgeholt ist und genug Ausgangs-Ware da ist (Normal zuerst). Abholen bleibt Handarbeit oder Lisas Job.</p>';
   var st = L.verarbeitungStatus(zustand, gid, jetzt);
   if (st.zustand === 'frei') {
     var bestandVon = zustand.lager[g.von] || 0;
@@ -2008,15 +2204,15 @@ function verarbeitungKarteHtml(gid) {
       'Verarbeitung starten (' + g.vonMenge + ' × ' + vonWare.name + ' → ' + g.zuMenge + ' × ' + zuWare.name + ')</button>' +
       (bestandVon < g.vonMenge ? '<p class="fussnote" style="margin-top:6px">Du brauchst erst ' + g.vonMenge + ' × ' + vonWare.name + ' im Silo.</p>' : '');
   } else if (st.zustand === 'laeuft') {
-    var gesamtDauer = g.dauerMs;
+    var gesamtDauer = L.verarbeitungDauerMs(zustand, gid);
     var gelaufen = gesamtDauer - st.restMs;
     var prozent = Math.min(100, Math.floor(gelaufen / gesamtDauer * 100));
     html += '<p style="margin-top:8px">⚙️ Die ' + g.name + ' arbeitet … fertig in <span data-v-zeit="' + gid + '">' + sekundenText(st.restMs) + '</span></p>' +
       '<div class="fortschritt"><div data-v-balken="' + gid + '" style="width:' + prozent + '%"></div></div>' +
-      '<p class="fussnote" style="margin-top:6px">Nur eine Verarbeitung pro Gebäude – danach hier abholen.</p>';
+      '<p class="fussnote" style="margin-top:6px">' + (st.laeufe > 1 ? 'Es laufen gerade ' + st.laeufe + ' Verarbeitungen parallel (Stufe 3).' : (stufeV >= 3 ? 'Ab Stufe 3 sind zwei parallele Läufe möglich.' : 'Nur eine Verarbeitung pro Gebäude – danach hier abholen.')) + '</p>';
   } else if (st.zustand === 'fertig') {
     var frei = L.siloFrei(zustand);
-    html += '<p style="margin-top:8px">✅ <strong>Fertig!</strong> ' + g.zuMenge + ' × ' + zuWare.emoji + ' ' + zuWare.name + ' warten auf die Abholung.</p>' +
+    html += '<p style="margin-top:8px">✅ <strong>Fertig!</strong> ' + ((st.fertigAnzahl || 1) * g.zuMenge) + ' × ' + zuWare.emoji + ' ' + zuWare.name + ' warten auf die Abholung' + ((st.fertigAnzahl || 1) > 1 ? ' (' + st.fertigAnzahl + ' Läufe – je einmal abholen)' : '') + '.</p>' +
       '<button class="knopf gross" data-verarbeitung-abholen="' + gid + '"' + (frei < g.zuMenge ? ' disabled' : '') + '>' +
       zuWare.name + ' ins Silo abholen (' + g.zuMenge + ' Stück)</button>' +
       (frei < g.zuMenge ? '<p style="color:var(--rot); margin-top:6px">⚠️ Das Silo ist zu voll dafür. Verkaufe erst Ware oder baue das Silo aus.</p>' : '');
@@ -2040,7 +2236,7 @@ function verarbeitungAktualisieren() {
     var zeit = document.querySelector('[data-v-zeit="' + gid + '"]');
     if (zeit) zeit.textContent = sekundenText(st.restMs);
     var balken = document.querySelector('[data-v-balken="' + gid + '"]');
-    if (balken) balken.style.width = Math.min(100, Math.floor((L.VERARBEITUNG[gid].dauerMs - st.restMs) / L.VERARBEITUNG[gid].dauerMs * 100)) + '%';
+    if (balken) balken.style.width = Math.min(100, Math.floor((L.verarbeitungDauerMs(zustand, gid) - st.restMs) / L.verarbeitungDauerMs(zustand, gid) * 100)) + '%';
   });
 }
 
@@ -2048,15 +2244,21 @@ function verarbeitungAktualisieren() {
 
 function maschinenRendern() {
   var beschreibungen = {
-    traktor: function (st) { return 'Pflügen: ' + sekundenText(st.pfluegenMs) + ' pro Feld · ' + st.parallel + ' Feld(er) gleichzeitig'; },
+    traktor: function (st) {
+      // v14 (Paket 8): Frontlader zählt zentral über L.pfluegenParallel dazu
+      var bonus = (zustand.geraete && zustand.geraete.frontlader) ? ' (inkl. Frontlader +1)' : '';
+      return 'Pflügen: ' + sekundenText(st.pfluegenMs) + ' pro Feld · ' + L.pfluegenParallel(zustand) + ' Feld(er) gleichzeitig' + bonus;
+    },
     saemaschine: function (st) {
       return 'Säen: ' + sekundenText(st.saeenMs) + ' pro Feld' +
         (st.autoNachsaat ? ' · sät nach der Ernte automatisch nach' : '') +
         (st.saatRabatt > 0 ? ' · 🎯 Präzisions-Saat: Saatgut −' + Math.round(st.saatRabatt * 100) + ' %' : '');
     },
     maehdrescher: function (st) {
+      // v14 (Paket 8): Schneidwerk zählt zentral über L.erntenParallel dazu
+      var bonusE = (zustand.geraete && zustand.geraete.schneidwerk) ? ' · inkl. Schneidwerk: ' + L.erntenParallel(zustand) + ' Felder parallel' : '';
       return 'Ernten: ' + sekundenText(st.erntenMs) + ' pro Feld · Ernteverlust ' + Math.round(st.verlust * 100) + ' %' +
-        (st.ertragBonus > 0 ? ' · 🎯 Präzisions-Ernte: +' + Math.round(st.ertragBonus * 100) + ' % Ertrag' : '');
+        (st.ertragBonus > 0 ? ' · 🎯 Präzisions-Ernte: +' + Math.round(st.ertragBonus * 100) + ' % Ertrag' : '') + bonusE;
     }
   };
   // Vergleich „alt → neu" für die Vorschau auf die nächste Stufe
@@ -2109,7 +2311,11 @@ function maschinenRendern() {
       var kosten = L.maschinenKosten(zustand, mid);
       var noetigLevel = L.MASCHINEN_LEVEL[stufe];
       var lvl = L.levelFuerXp(zustand.xp).level;
+      // v14 (Paket 10): Freischalt-Kette an der nächsten Stufe zeigen
+      var kettenId = mid === 'saemaschine' && stufe + 1 === 3 ? 'saemaschine3' : (mid === 'saemaschine' && stufe + 1 === 4 ? 'saemaschine4' : (mid === 'maehdrescher' && stufe + 1 === 3 ? 'maehdrescher3' : null));
+      var kette = kettenId ? L.kettenText(kettenId) : null;
       html += '<p style="margin-top:8px"><strong>Nächste Stufe ' + (stufe + 1) + ':</strong> ' + beschreibungen[mid](ziel) + '</p>' +
+        (kette ? '<p class="fussnote">🔓 ' + esc(kette) + '</p>' : '') +
         '<p class="fussnote">Verbesserung: ' + vergleiche[mid](aktuell, ziel) + '</p>' +
         '<button class="knopf gross" data-maschine="' + mid + '"' + (lvl < noetigLevel || zustand.geldCent < kosten ? ' disabled' : '') + '>' +
         'Auf Stufe ' + (stufe + 1) + ' verbessern – ' + L.formatGeld(kosten) +
@@ -2121,7 +2327,31 @@ function maschinenRendern() {
     html += '</div>';
   });
   document.getElementById('maschinenListe').innerHTML = html;
+  geraeteRendern(); // v14 (Paket 8)
   skinShopRendern();
+}
+
+// v14 (Paket 8): Anbaugeräte – Einmalkäufe mit Bedingung, Preis und Kette
+function geraeteRendern() {
+  var el = document.getElementById('geraeteListe');
+  if (!el) return;
+  var ger = zustand.geraete || {};
+  var html = '';
+  Object.keys(L.GERAETE).forEach(function (gid) {
+    var g = L.GERAETE[gid];
+    var hat = !!ger[gid];
+    var sperre = L.geraetBedingung(zustand, gid); // null = kaufbar, sonst Grund-Text
+    html += '<div class="karte' + (!hat && sperre ? ' gesperrt' : '') + '"><div class="karte-titel">' + g.emoji + ' ' + g.name +
+      (hat ? ' <span class="abzeichen gruen">gehört dir</span>' : (sperre ? ' <span class="abzeichen">🔒 gesperrt</span>' : '')) + '</div>' +
+      '<p>' + esc(g.text) + '</p>';
+    if (!hat) {
+      if (sperre) html += '<p class="fussnote">🔒 ' + esc(sperre) + ' · Preis: ' + L.formatGeld(g.preisCent) + '</p>';
+      html += '<button class="knopf gross" data-geraet-kaufen="' + gid + '"' + (sperre || zustand.geldCent < g.preisCent ? ' disabled' : '') + '>' +
+        g.name + ' kaufen – ' + L.formatGeld(g.preisCent) + '</button>';
+    }
+    html += '</div>';
+  });
+  el.innerHTML = html;
 }
 
 // Lackierungs-Laden (Runde 3, Paket 7): Kauf/Auswahl je Fahrzeug. Die
@@ -2163,6 +2393,12 @@ function upgradesZustandSignatur() {
     L.helferAktiv(zustand, jetzt) ? 1 : 0,
     L.karlLevelInfo(zustand).level, L.karlLevelInfo(zustand).preisCent,
     L.lisaAktiv(zustand, jetzt) ? 1 : 0,
+    // v14: Rollen, Tom, Forschung, Offline-Stufe und Tier-Stufen
+    (zustand.helfer && zustand.helfer.rolle) || '', (zustand.lisa && zustand.lisa.rolle) || '',
+    L.tomAktiv(zustand, jetzt) ? 1 : 0,
+    L.FORSCHUNG_IDS.map(function (z) { return (zustand.forschung || {})[z] || 0; }).join(','),
+    zustand.offlineStufe || 1,
+    (zustand.bienen && zustand.bienen.stufe) || 1, (zustand.huehner && zustand.huehner.stufe) || 1,
     zustand.bello && zustand.bello.gekauft ? 1 : 0,
     zustand.deko ? Object.keys(zustand.deko).filter(function (d) { return zustand.deko[d]; }).join(',') : '',
     zustand.skins ? zustand.skins.traktor.aktiv + '/' + zustand.skins.drescher.aktiv : '',
@@ -2185,14 +2421,23 @@ function helferKarteHtml() {
     : 'Karl-XP: ' + info.aktionen + ' Aktionen · Höchstlevel erreicht';
   var extras = '<p class="waren-details">' + xpText + ' · Lohn aktuell ' + L.formatGeld(info.preisCent) + ' pro 30 Min. (je Karl-Level 5 % günstiger)' +
     (info.level >= 3 ? ' · 🐛 Ab Level 3 behandelt Karl Blattläuse automatisch (10 €, wenn dein Geld reicht).' : ' · Ab Karl-Level 3 behandelt er Blattläuse automatisch.') + '</p>';
+  var preisEffektiv = Math.round(info.preisCent * L.helferKostenFaktor(zustand)); // v14: Forschung „Automatik“ senkt den Lohn
+  var rolleKarl = (zustand.helfer && zustand.helfer.rolle) || 'allrounder';
   if (aktiv) {
-    html += ' <span class="abzeichen gruen">arbeitet noch <span data-helfer-zeit>' + sekundenText(zustand.helfer.aktivBis - jetzt) + '</span></span></div>' +
+    html += ' <span class="abzeichen gruen">arbeitet noch <span data-helfer-zeit>' + sekundenText(zustand.helfer.aktivBis - jetzt) + '</span></span> <span class="abzeichen">Rolle: ' + L.KARL_ROLLEN[rolleKarl].name + '</span></div>' +
       '<p>Karl erntet erntereife Felder (mit Silber-/Gold-Qualität wie du), holt fertige Verarbeitung ab und sammelt Honig &amp; Eier ein – auch wenn die App zu ist. Er pflügt und sät <strong>nicht</strong> selbst, und Zufalls-Funde gibt es nur bei deiner eigenen Ernte.</p>' + extras +
-      '<button class="knopf gross" data-helfer="1"' + (zustand.geldCent < info.preisCent ? ' disabled' : '') + '>Um 30 Min. verlängern – ' + L.formatGeld(info.preisCent) + ' (max. 2 Std. gesamt)</button></div>';
+      '<p class="fussnote">🎭 <strong>Rolle „' + L.KARL_ROLLEN[rolleKarl].name + '“:</strong> ' + L.KARL_ROLLEN[rolleKarl].text + ' Ein Rollenwechsel geht nur beim nächsten Neu-Anheuern.</p>' +
+      '<button class="knopf gross" data-helfer="1"' + (zustand.geldCent < preisEffektiv ? ' disabled' : '') + '>Um 30 Min. verlängern – ' + L.formatGeld(preisEffektiv) + ' (max. 2 Std. gesamt)</button></div>';
   } else {
     html += '</div>' +
       '<p>Karl erntet für dich erntereife Felder ins Silo (mit Silber-/Gold-Qualität wie du) und sammelt Honig, Eier und fertige Verarbeitung ein – auch offline. Er pflügt und sät <strong>nicht</strong> selbst, und Zufalls-Funde gibt es nur bei deiner eigenen Ernte.</p>' + extras +
-      '<button class="knopf gross" data-helfer="1"' + (zustand.geldCent < info.preisCent ? ' disabled' : '') + '>Karl für 30 Min. anheuern – ' + L.formatGeld(info.preisCent) + '</button></div>';
+      '<p class="fussnote" style="margin-top:8px">🎭 <strong>Rolle wählen</strong> (gilt ab dem Anheuern, Wechsel nur bei Neu-Anheuern):</p>' +
+      '<div class="knopf-reihe">' +
+      '<button class="knopf' + (rolleKarl === 'erntechef' ? '' : ' sekundaer') + '" data-helfer-rolle="erntechef">🌾 Ernte-Chef</button>' +
+      '<button class="knopf' + (rolleKarl === 'allrounder' ? '' : ' sekundaer') + '" data-helfer-rolle="allrounder">🧑‍🌾 Allrounder</button>' +
+      '</div>' +
+      '<p class="fussnote">🌾 <strong>Ernte-Chef:</strong> ' + L.KARL_ROLLEN.erntechef.text + '<br>🧑‍🌾 <strong>Allrounder:</strong> ' + L.KARL_ROLLEN.allrounder.text + '</p>' +
+      '<button class="knopf gross" data-helfer="1"' + (zustand.geldCent < preisEffektiv ? ' disabled' : '') + '>Karl für 30 Min. anheuern – ' + L.formatGeld(preisEffektiv) + '</button></div>';
   }
   return html;
 }
@@ -2203,15 +2448,86 @@ function lisaKarteHtml() {
   var aktiv = L.lisaAktiv(zustand, jetzt);
   var lvl = L.levelFuerXp(zustand.xp).level;
   var html = '<div class="karte"><div class="karte-titel">👩‍🌾 Helferin Lisa';
+  var preisLisa = Math.round(L.LISA_PREIS_CENT * L.helferKostenFaktor(zustand)); // v14: Forschungs-Rabatt
+  var rolleLisa = (zustand.lisa && zustand.lisa.rolle) || 'verarbeitung';
   if (aktiv) {
-    html += ' <span class="abzeichen gruen">arbeitet noch <span data-lisa-zeit>' + sekundenText(zustand.lisa.aktivBis - jetzt) + '</span></span></div>' +
+    html += ' <span class="abzeichen gruen">arbeitet noch <span data-lisa-zeit>' + sekundenText(zustand.lisa.aktivBis - jetzt) + '</span></span> <span class="abzeichen">Rolle: ' + L.LISA_ROLLEN[rolleLisa].name + '</span></div>' +
       '<p>Lisa sammelt Honig &amp; Eier ein und holt fertige Verarbeitung ab – auch wenn die App zu ist. Felder erntet sie <strong>nicht</strong> (das bleibt deine und Karls Sache).</p>' +
-      '<button class="knopf gross" data-lisa="1"' + (zustand.geldCent < L.LISA_PREIS_CENT ? ' disabled' : '') + '>Um 30 Min. verlängern – ' + L.formatGeld(L.LISA_PREIS_CENT) + ' (max. 2 Std. gesamt)</button></div>';
+      '<p class="fussnote">🎭 <strong>Rolle „' + L.LISA_ROLLEN[rolleLisa].name + '“:</strong> ' + L.LISA_ROLLEN[rolleLisa].text + ' Ein Rollenwechsel geht nur beim nächsten Neu-Anheuern.</p>' +
+      '<button class="knopf gross" data-lisa="1"' + (zustand.geldCent < preisLisa ? ' disabled' : '') + '>Um 30 Min. verlängern – ' + L.formatGeld(preisLisa) + ' (max. 2 Std. gesamt)</button></div>';
   } else {
     html += ' <span class="abzeichen">ab Level ' + L.LISA_LEVEL + '</span></div>' +
       '<p>Lisa sammelt für dich Honig &amp; Eier ein und holt fertige Verarbeitung ab – auch offline. Felder erntet sie <strong>nicht</strong>. Karl und Lisa können gleichzeitig arbeiten.</p>' +
-      '<button class="knopf gross" data-lisa="1"' + (lvl < L.LISA_LEVEL || zustand.geldCent < L.LISA_PREIS_CENT ? ' disabled' : '') + '>Lisa für 30 Min. anheuern – ' + L.formatGeld(L.LISA_PREIS_CENT) + (lvl < L.LISA_LEVEL ? ' (ab Level ' + L.LISA_LEVEL + ')' : '') + '</button></div>';
+      '<p class="fussnote" style="margin-top:8px">🎭 <strong>Rolle wählen</strong> (gilt ab dem Anheuern, Wechsel nur bei Neu-Anheuern):</p>' +
+      '<div class="knopf-reihe">' +
+      '<button class="knopf' + (rolleLisa === 'verarbeitung' ? '' : ' sekundaer') + '" data-lisa-rolle="verarbeitung">🏭 Verarbeitungs-Chefin</button>' +
+      '<button class="knopf' + (rolleLisa === 'verkauf' ? '' : ' sekundaer') + '" data-lisa-rolle="verkauf">💰 Verkaufs-Profi</button>' +
+      '</div>' +
+      '<p class="fussnote">🏭 <strong>Verarbeitungs-Chefin:</strong> ' + L.LISA_ROLLEN.verarbeitung.text + '<br>💰 <strong>Verkaufs-Profi:</strong> ' + L.LISA_ROLLEN.verkauf.text + '</p>' +
+      '<button class="knopf gross" data-lisa="1"' + (lvl < L.LISA_LEVEL || zustand.geldCent < preisLisa ? ' disabled' : '') + '>Lisa für 30 Min. anheuern – ' + L.formatGeld(preisLisa) + (lvl < L.LISA_LEVEL ? ' (ab Level ' + L.LISA_LEVEL + ')' : '') + '</button></div>';
   }
+  return html;
+}
+
+// v14 (Paket 2): Azubi Tom – nur Honig/Eier einsammeln + Blattläuse behandeln
+function tomKarteHtml() {
+  var jetzt = Date.now();
+  var aktiv = L.tomAktiv(zustand, jetzt);
+  var lvl = L.levelFuerXp(zustand.xp).level;
+  var preisTom = Math.round(L.TOM_PREIS_CENT * L.helferKostenFaktor(zustand));
+  var html = '<div class="karte"><div class="karte-titel">🧢 Azubi Tom';
+  if (aktiv) {
+    html += ' <span class="abzeichen gruen">arbeitet noch <span data-tom-zeit>' + sekundenText(zustand.tom.aktivBis - jetzt) + '</span></span></div>' +
+      '<p>Tom sammelt Honig &amp; Eier ein und behandelt Blattläuse automatisch (10 € pro Feld, nur wenn dein Geld reicht). Felder ernten, pflügen oder säen kann er <strong>nicht</strong> – er ist noch Azubi.</p>' +
+      '<button class="knopf gross" data-tom="1"' + (zustand.geldCent < preisTom ? ' disabled' : '') + '>Um 30 Min. verlängern – ' + L.formatGeld(preisTom) + ' (max. 2 Std. gesamt)</button></div>';
+  } else {
+    html += ' <span class="abzeichen">ab Level ' + L.TOM_LEVEL + '</span></div>' +
+      '<p>Der günstige Azubi: Tom sammelt für dich <strong>Honig &amp; Eier</strong> ein und <strong>behandelt Blattläuse</strong> automatisch (10 € pro Feld, nur bei Guthaben). Felder ernten kann er nicht. Karl, Lisa und Tom können gleichzeitig arbeiten.</p>' +
+      '<button class="knopf gross" data-tom="1"' + (lvl < L.TOM_LEVEL || zustand.geldCent < preisTom ? ' disabled' : '') + '>Tom für 30 Min. anheuern – ' + L.formatGeld(preisTom) + (lvl < L.TOM_LEVEL ? ' (ab Level ' + L.TOM_LEVEL + ')' : '') + '</button></div>';
+  }
+  return html;
+}
+
+// v14 (Paket 5): Forschungs-Baum „Hof-Labor“ – eigener Bereich in den Upgrades
+// (kein 8. Nav-Punkt: Die Navigation hat schon 7 Punkte; die Forschung gehört
+// thematisch zu den Upgrades und bleibt so ohne Extra-Tipp erreichbar.)
+function forschungKarteHtml() {
+  var f = zustand.forschung || { ertrag: 0, tempo: 0, handel: 0, automatik: 0 };
+  var html = '<div class="karte"><div class="karte-titel">🔬 Hof-Labor (Forschung)</div>' +
+    '<p>Vier Forschungs-Zweige mit je 4 Stufen – gekauft wird der Reihe nach. Die Wirkung gilt <strong>überall</strong> im Spiel (Ernte-Vorschau, Marktpreise, Zeiten, Automatik-Kosten).</p>';
+  L.FORSCHUNG_IDS.forEach(function (zid) {
+    var z = L.FORSCHUNG[zid];
+    var stufe = f[zid] || 0;
+    html += '<div class="waren-zeile" style="margin-top:10px"><span class="waren-emoji">' + z.emoji + '</span>' +
+      '<span class="waren-info"><span class="waren-name">' + z.name + ' · Stufe ' + stufe + ' / 4</span><br>' +
+      '<span class="waren-details">' + esc(z.text) + '</span></span></div>';
+    if (stufe < 4) {
+      var preis = L.FORSCHUNG_PREISE_CENT[stufe];
+      html += '<button class="knopf sekundaer gross" data-forschung="' + zid + '"' + (zustand.geldCent < preis ? ' disabled' : '') + '>' +
+        '🔬 ' + z.name + ' Stufe ' + (stufe + 1) + ' erforschen – ' + L.formatGeld(preis) + '</button>';
+    } else {
+      html += '<p class="fussnote">✅ Zweig komplett erforscht.</p>';
+    }
+  });
+  html += '</div>';
+  return html;
+}
+
+// v14 (Paket 4): Offline-Ausbau – kaufbare Cap-Stufen
+function offlineKarteHtml() {
+  var stufe = zustand.offlineStufe || 1;
+  var aktuell = L.OFFLINE_STUFEN[stufe - 1];
+  var html = '<div class="karte"><div class="karte-titel">🌙 Offline-Ausbau <span class="abzeichen gruen">Stufe ' + stufe + ' / 3</span></div>' +
+    '<p>Deine Farm arbeitet weiter, während die App zu ist – aktuell werden bis zu <strong>' + aktuell.stunden + ' Stunden</strong> nachgeholt (Wachstum, Helfer, Feld-Automatik, Produktion).</p>';
+  if (stufe < 3) {
+    var naechste = L.OFFLINE_STUFEN[stufe];
+    var lvl = L.levelFuerXp(zustand.xp).level;
+    html += '<button class="knopf gross" data-offline-kaufen="1"' + (lvl < naechste.level || zustand.geldCent < naechste.preisCent ? ' disabled' : '') + '>' +
+      'Auf ' + naechste.stunden + ' Std. ausbauen – ' + L.formatGeld(naechste.preisCent) + (lvl < naechste.level ? ' (ab Level ' + naechste.level + ')' : '') + '</button>';
+  } else {
+    html += '<p style="margin-top:8px">✅ Maximal ausgebaut: 24 Stunden werden nachgeholt.</p>';
+  }
+  html += '</div>';
   return html;
 }
 
@@ -2242,7 +2558,9 @@ function dekoKarteHtml() {
       '<span class="waren-info"><span class="waren-name">' + esc(d.name) + '</span></span>' +
       (hat
         ? '<span class="abzeichen gruen">steht auf dem Hof</span>'
-        : '<button class="knopf sekundaer" data-deko-kaufen="' + id + '"' + (zustand.geldCent < d.preisCent ? ' disabled' : '') + '>' + L.formatGeld(d.preisCent) + '</button>') +
+        : d.nurPrestige
+          ? '<span class="abzeichen">🔒 nur über die Hof-Übergabe (Prestige)</span>'
+          : '<button class="knopf sekundaer" data-deko-kaufen="' + id + '"' + (zustand.geldCent < d.preisCent ? ' disabled' : '') + '>' + L.formatGeld(d.preisCent) + '</button>') +
       '</div>';
   });
   html += '</div>';
@@ -2300,8 +2618,8 @@ function tierKarteHtml(art) {
   var ware = istBienen ? L.WAREN.honig : L.WAREN.eier;
   var preis = istBienen ? L.BIENEN_PREIS_CENT : L.HUEHNER_PREIS_CENT;
   var levelNoetig = istBienen ? L.BIENEN_LEVEL : L.HUEHNER_LEVEL;
-  var intervall = istBienen ? L.BIENEN_INTERVALL_MS : L.HUEHNER_INTERVALL_MS;
-  var max = istBienen ? L.BIENEN_MAX : L.HUEHNER_MAX;
+  var intervall = istBienen ? L.bienenIntervallMs(zustand) : L.huehnerIntervallMs(zustand);
+  var max = istBienen ? L.bienenMax(zustand) : L.huehnerMax(zustand);
   var einheit = istBienen ? 'Glas' : 'Ei';
   var einheitMehrzahl = istBienen ? 'Gläser' : 'Eier';
   var html = '<div class="karte"><div class="karte-titel">' + emoji + ' ' + name;
@@ -2318,14 +2636,26 @@ function tierKarteHtml(art) {
   var voll = prod.menge >= max;
   var prozent = voll ? 100 : Math.floor((prod.fortschrittMs || 0) / intervall * 100);
   var frei = L.siloFrei(zustand);
-  html += ' <span class="abzeichen gruen">gehört dir</span></div>' +
+  var stufeTier = L.tiereStufe(zustand, art);
+  html += ' <span class="abzeichen gruen">gehört dir</span> <span class="abzeichen">Stufe ' + stufeTier + ' / 3</span></div>' +
     '<p>' + ware.emoji + ' <strong><span data-tier-menge="' + art + '">' + prod.menge + '</span> / ' + max + ' ' + einheitMehrzahl + '</strong> ' + (istBienen ? 'Honig' : 'Eier') + ' bereit' +
     (voll ? ' – Lager voll, bitte einsammeln!' : ' · nächstes ' + einheit + ' in <span data-tier-zeit="' + art + '">' + sekundenText(intervall - (prod.fortschrittMs || 0)) + '</span>') + '</p>' +
     '<div class="fortschritt"><div data-tier-balken="' + art + '" style="width:' + prozent + '%"></div></div>' +
     '<button class="knopf gross" data-tier-sammeln="' + art + '"' + (prod.menge <= 0 || frei < prod.menge ? ' disabled' : '') + '>' +
     ware.emoji + ' ' + (istBienen ? 'Honig ernten' : 'Eier einsammeln') + ' (<span data-tier-menge-knopf="' + art + '">' + prod.menge + '</span> ins Silo)</button>' +
-    (prod.menge > 0 && frei < prod.menge ? '<p style="color:var(--rot); margin-top:6px">⚠️ Das Silo ist zu voll dafür. Verkaufe erst Ware oder baue das Silo aus.</p>' : '') +
-    '</div>';
+    (prod.menge > 0 && frei < prod.menge ? '<p style="color:var(--rot); margin-top:6px">⚠️ Das Silo ist zu voll dafür. Verkaufe erst Ware oder baue das Silo aus.</p>' : '');
+  // v14 (Paket 7): Tier-Ställe ausbauen (Stufe 2 = mehr Lager, Stufe 3 = schneller)
+  if (stufeTier < 3) {
+    var preisTier = L.gebaeudeAusbauPreis(preis, stufeTier + 1);
+    html += '<button class="knopf sekundaer gross" data-tier-ausbau="' + art + '"' + (zustand.geldCent < preisTier ? ' disabled' : '') + '>' +
+      '⬆️ Auf Stufe ' + (stufeTier + 1) + ' ausbauen – ' + L.formatGeld(preisTier) +
+      (stufeTier === 1
+        ? (istBienen ? ' (Lager 12 statt 6 Gläser)' : ' (Lager 24 statt 12 Eier)')
+        : (istBienen ? ' (Honig alle 7 Min. statt 10)' : ' (Ei alle 3,5 Min. statt 5)')) + '</button>';
+  } else {
+    html += '<p class="fussnote">✅ Maximal ausgebaut: mehr Lager und schnellere Produktion.</p>';
+  }
+  html += '</div>';
   return html;
 }
 
@@ -2346,6 +2676,9 @@ function upgradesRendern() {
   html += tierKarteHtml('huehner');
   html += helferKarteHtml();
   html += lisaKarteHtml();
+  html += tomKarteHtml(); // v14 (Paket 2)
+  html += forschungKarteHtml(); // v14 (Paket 5)
+  html += offlineKarteHtml(); // v14 (Paket 4)
   html += belloKarteHtml();
   html += kompostKarteHtml();
   html += dekoKarteHtml();
@@ -2364,6 +2697,8 @@ function upgradesAktualisieren() {
   if (helferZeit && zustand.helfer) helferZeit.textContent = sekundenText(Math.max(0, zustand.helfer.aktivBis - Date.now()));
   var lisaZeit = document.querySelector('[data-lisa-zeit]');
   if (lisaZeit && zustand.lisa) lisaZeit.textContent = sekundenText(Math.max(0, zustand.lisa.aktivBis - Date.now()));
+  var tomZeit = document.querySelector('[data-tom-zeit]');
+  if (tomZeit && zustand.tom) tomZeit.textContent = sekundenText(Math.max(0, zustand.tom.aktivBis - Date.now()));
   var kompostZeit = document.querySelector('[data-kompost-zeit]');
   if (kompostZeit) {
     var stK = L.kompostStatus(zustand, Date.now());
@@ -2376,8 +2711,8 @@ function upgradesAktualisieren() {
   ['bienen', 'huehner'].forEach(function (art) {
     var prod = zustand[art];
     if (!prod || !prod.gekauft) return;
-    var intervall = art === 'bienen' ? L.BIENEN_INTERVALL_MS : L.HUEHNER_INTERVALL_MS;
-    var max = art === 'bienen' ? L.BIENEN_MAX : L.HUEHNER_MAX;
+    var intervall = art === 'bienen' ? L.bienenIntervallMs(zustand) : L.huehnerIntervallMs(zustand);
+    var max = art === 'bienen' ? L.bienenMax(zustand) : L.huehnerMax(zustand);
     var mengeEl = document.querySelector('[data-tier-menge="' + art + '"]');
     if (!mengeEl) return;
     var mengeAlt = parseInt(mengeEl.textContent, 10);
@@ -2430,11 +2765,17 @@ function statistikRendern() {
     var hat = !!(zustand.album && zustand.album.gesammelt[id]);
     return '<div class="album-chip' + (hat ? '' : ' offen') + '"><span class="album-emoji">' + w.emoji + '</span><span>' + w.name + '</span></div>';
   }).join('');
+  var albumProzent = Math.round(albumF.anzahl / albumF.gesamt * 100);
   document.getElementById('albumListe').innerHTML = '<div class="karte">' +
-    '<p><strong>' + albumF.anzahl + ' von ' + albumF.gesamt + ' Waren gesammelt</strong>' +
+    '<p><strong>' + albumF.anzahl + ' von ' + albumF.gesamt + ' Waren gesammelt · Album ' + albumProzent + ' %</strong>' +
     (albumF.komplett ? ' – Album komplett! 🎉 Die +500 € Abschluss-Bonus sind schon deins.' : ' · +50 € je neuer Ware, +500 € für das komplette Album.') + '</p>' +
     '<div class="album-raster">' + albumHtml + '</div></div>';
-  document.getElementById('erfolgeListe').innerHTML = L.erfolgePruefen(zustand).map(function (e) {
+  var erfolgeAlle = L.erfolgePruefen(zustand);
+  var erfolgeAnzahl = erfolgeAlle.filter(function (e) { return e.erreicht; }).length;
+  var erfolgeProzent = Math.round(erfolgeAnzahl / erfolgeAlle.length * 100);
+  document.getElementById('erfolgeListe').innerHTML =
+    '<p class="fussnote"><strong>' + erfolgeAnzahl + ' von ' + erfolgeAlle.length + ' Erfolgen · Erfolge ' + erfolgeProzent + ' %</strong> – darunter 5 geheime Erfolge (???), die du selbst entdecken musst.</p>' +
+    erfolgeAlle.map(function (e) {
     return '<div class="karte erfolg' + (e.erreicht ? '' : ' offen') + '">' +
       '<span class="erfolg-symbol">' + (e.erreicht ? '🏆' : '🔒') + '</span>' +
       '<span><strong>' + esc(e.name) + '</strong><br><span class="waren-details">' + esc(e.beschreibung) + '</span></span></div>';
@@ -2444,7 +2785,8 @@ function statistikRendern() {
   if (passEl) {
     var pi = L.passInfo(zustand, Date.now());
     var naechsteStufe = pi.stufen.filter(function (s2) { return !s2.erreicht; })[0];
-    var passHtml = '<div class="karte"><p><strong>' + pi.punkte + ' Punkte</strong> in diesem Monat (' + pi.monat + ')' +
+    var passProzent = Math.round(pi.punkte / pi.stufen[pi.stufen.length - 1].punkte * 100);
+    var passHtml = '<div class="karte"><p><strong>' + pi.punkte + ' Punkte</strong> in diesem Monat (' + pi.monat + ') · Hof-Pass ' + Math.min(100, passProzent) + ' %' +
       (naechsteStufe ? ' · nächste Stufe bei ' + naechsteStufe.punkte + ' Punkten' : ' · alle Stufen erreicht! 🎉') + '</p>';
     pi.stufen.forEach(function (s2) {
       passHtml += '<div class="waren-zeile" style="margin-top:8px"><span class="waren-emoji">' + (s2.abgeholt ? '✅' : (s2.erreicht ? '🎁' : '🔒')) + '</span>' +
@@ -2476,10 +2818,19 @@ function statistikRendern() {
       return '<div class="stat-zeile"><span>' + z[0] + '</span><span>' + z[1] + '</span></div>';
     }).join('') + '</div>';
   }
+  meilensteineRendern(); // v14 (Paket 11)
+  prestigeRendern(); // v14 (Paket 12)
   // Sound-/Vibrations-Schalter (Paket 5) auf den gespeicherten Stand setzen
   var ein = zustand.einstellungen || { ton: true, vibration: true };
   var tonEl = document.getElementById('tonSchalter');
   if (tonEl) tonEl.textContent = '🔊 Töne: ' + (ein.ton ? 'An' : 'Aus');
+  // v14 (Paket 15): Theme- und Anzeige-Schalter
+  var themeEl = document.getElementById('themeSchalter');
+  if (themeEl) themeEl.textContent = '🎨 Theme: ' + (ein.theme === 'tag' ? 'Tag-Hell' : 'Nacht-Grün');
+  var zielEl = document.getElementById('zielLeisteSchalter');
+  if (zielEl) zielEl.textContent = '🎯 Ziel-Leiste: ' + (ein.zielLeiste === false ? 'Aus' : 'An');
+  var startEl = document.getElementById('startkarteSchalter');
+  if (startEl) startEl.textContent = '🏡 Startkarte: ' + (ein.startkarte === false ? 'Aus' : 'An');
   var vibEl = document.getElementById('vibrationSchalter');
   if (vibEl) vibEl.textContent = '📳 Vibration: ' + (ein.vibration ? 'An' : 'Aus');
   // v12: Animationen-Schalter + Grafik-Modus + Sicherungen-Liste
@@ -2489,6 +2840,47 @@ function statistikRendern() {
   if (grafikEl) grafikEl.value = ein.grafik || 'auto';
   autoNachsaatRendern(); // v13: Auto-Nachsaat-Auswahl
   backupListeRendern();
+}
+
+/* ---------- v14 (Paket 11): Meilenstein-Leiter in der Statistik ---------- */
+function meilensteineRendern() {
+  var el = document.getElementById('meilensteinListe');
+  if (!el) return;
+  var info = L.meilensteinInfo(zustand);
+  var erreichtAnzahl = info.filter(function (m) { return m.erreicht; }).length;
+  var html = '<p class="fussnote"><strong>' + erreichtAnzahl + ' von ' + info.length + ' Meilensteinen erreicht</strong> – Belohnungen (50 € bis 500 €) werden beim Erreichen automatisch gutgeschrieben.</p>';
+  info.forEach(function (m) {
+    var wertText = m.einheit === 'cent' ? L.formatGeld(Math.min(m.wert, m.ziel)) + ' / ' + L.formatGeld(m.ziel) : Math.min(m.wert, m.ziel) + ' / ' + m.ziel;
+    html += '<div class="karte erfolg' + (m.erreicht ? '' : ' offen') + '">' +
+      '<span class="erfolg-symbol">' + (m.erreicht ? '🏅' : '🔒') + '</span>' +
+      '<span><strong>' + esc(m.text) + '</strong><br><span class="waren-details">' +
+      (m.erreicht ? 'Erreicht · Belohnung ' + L.formatGeld(m.belohnungCent) + ' erhalten' : 'Fortschritt: ' + wertText + ' · Belohnung ' + L.formatGeld(m.belohnungCent)) +
+      '</span></span></div>';
+  });
+  el.innerHTML = html;
+}
+
+/* ---------- v14 (Paket 12): Prestige light „Hof übergeben“ ---------- */
+function prestigeRendern() {
+  var el = document.getElementById('prestigeKarte');
+  if (!el) return;
+  var info = L.prestigeInfo(zustand);
+  if (!info.sichtbar) {
+    el.innerHTML = '<div class="karte"><div class="karte-titel">👑 Hof übergeben (Prestige)</div>' +
+      '<p>Ab <strong>Level 10</strong> siehst du hier die Hof-Übergabe: Du gibst deinen Hof ab, startest frisch – und behältst Erfolge, Album, Rekorde, Forschung, Deko und Lackierungen. Dazu gibt es je Übergabe <strong>+2 % auf alle Verkaufspreise</strong> (max. +20 %) und eine exklusive Generationen-Deko. Aktuell: Level ' + info.level + '.</p></div>';
+    return;
+  }
+  var html = '<div class="karte"><div class="karte-titel">👑 Hof übergeben (Prestige) <span class="abzeichen gruen">Generation ' + info.generation + '</span></div>' +
+    '<p><strong>Alles im Spiel ist auch ohne Übergabe erreichbar.</strong> Die Übergabe ist nur für Spieler, die gern neu starten – mit einem kleinen Dauer-Bonus.</p>' +
+    '<p style="margin-top:8px"><strong>Voraussetzungen:</strong> Level 12 ' + (info.levelOk ? '✅' : '(' + info.level + ' – fehlt noch)') +
+    ' · Lebenszeit-Verdienst ' + L.formatGeld(L.PRESTIGE_VERDIENST_CENT) + ' ' + (info.verdienstOk ? '✅' : '(' + L.formatGeld(info.verdienstCent) + ' bisher)') + '</p>' +
+    '<p style="margin-top:8px"><strong>Bleibt erhalten:</strong> Erfolge, Sammel-Album (Boni werden nicht doppelt gezahlt), Rekorde, Forschung (komplett), Deko, Lackierungen, Meilenstein-Stand, Generationen-Zähler +1, Preis-Bonus +2 % (aktuell +' + info.bonusProzent + ' %, max. +20 %).' +
+    (info.naechsteDeko ? '<br>🎁 Nächste Generationen-Deko: <strong>' + esc(info.naechsteDeko) + '</strong>' : '<br>🎁 Alle Generationen-Deko gesammelt – ab jetzt gibt es je Übergabe 5.000 € Ersatz.') + '</p>' +
+    '<p style="margin-top:8px"><strong>Wird zurückgesetzt:</strong> Geld (Start 500 €), Felder (Start-Setup), Maschinen (Stufe 1), Gebäude &amp; Stufen, Waren/Lager, Level/XP (Start 1), <strong>Bodenqualität (startet wieder bei Stufe 1)</strong>, Anbaugeräte, Offline-Stufe (wieder 8 Std.), Hof-Pass-Monat und Wochen-Ziele.</p>' +
+    '<button class="knopf gefahr gross" data-prestige="1"' + (info.moeglich ? '' : ' disabled') + '>👑 Hof übergeben und neu starten</button>' +
+    (info.moeglich ? '' : '<p class="fussnote">Der Knopf wird aktiv, sobald beide Voraussetzungen erfüllt sind.</p>') +
+    '</div>';
+  el.innerHTML = html;
 }
 
 /* ---------- v13: Auto-Nachsaat-Auswahl in den Einstellungen ---------- */
@@ -2600,6 +2992,8 @@ function nachAktion() {
   kopfAktualisieren();
   einfuehrungPruefenUndMelden(); // v12: Schritte sofort abhaken (z. B. erster Verkauf)
   erfolgeFeierPruefen(); // v12: neue Erfolge sofort feiern
+  meilensteinePruefenUndMelden(); // v14 (Paket 11): Auszahlung + Meldung
+  freischaltPruefenUndMelden(); // v14 (Paket 10): neue Freischaltungen einmalig feiern
   if (aktiveAnsicht === 'felder') felderRendern();
   if (aktiveAnsicht === 'auftraege') auftraegeRendern();
   if (aktiveAnsicht === 'markt') marktRendern();
@@ -2961,6 +3355,37 @@ function verdrahten() {
       nachAktion();
       return;
     }
+    // v14 (Paket 8): Direktsaat auf brachem Feld
+    var saatDirekt = ev.target.closest('[data-saat-direkt]');
+    if (saatDirekt) {
+      var rd = L.saeenStarten(zustand, offenesFeld, saatDirekt.dataset.saatDirekt, jetzt, { direktsaat: true });
+      if (ergebnisAnzeigen(rd)) toast('🌱 Direktsaat gestartet – ganz ohne Pflügen (dauert dafür länger)');
+      nachAktion();
+      return;
+    }
+    // v14 (Paket 1): Feld-Automatik schalten / Pflanze wählen
+    var autoKnopf = ev.target.closest('[data-automatik]');
+    if (autoKnopf) {
+      var ra = L.automatikSetzen(zustand, offenesFeld, autoKnopf.dataset.automatik === 'an', null);
+      if (ergebnisAnzeigen(ra)) toast(autoKnopf.dataset.automatik === 'an' ? '🤖 Automatik läuft – dieses Feld macht jetzt alles selbst.' : '🤖 Automatik ausgeschaltet.');
+      nachAktion();
+      return;
+    }
+    var autoPflanze = ev.target.closest('[data-automatik-pflanze]');
+    if (autoPflanze) {
+      var rp = L.automatikSetzen(zustand, offenesFeld, true, autoPflanze.dataset.automatikPflanze);
+      if (ergebnisAnzeigen(rp)) toast('🤖 Automatik baut jetzt ' + L.PFLANZEN[autoPflanze.dataset.automatikPflanze].name + ' an.');
+      nachAktion();
+      return;
+    }
+    // v14 (Paket 6): Boden verbessern
+    var bodenKnopf = ev.target.closest('[data-boden-kaufen]');
+    if (bodenKnopf) {
+      var rb = L.bodenKaufen(zustand, offenesFeld);
+      if (ergebnisAnzeigen(rb)) toast('🌱 Boden verbessert – mehr Ertrag auf diesem Feld!');
+      nachAktion();
+      return;
+    }
     var aktion = ev.target.closest('[data-aktion]');
     if (!aktion) return;
     var typ = aktion.dataset.aktion;
@@ -2984,6 +3409,19 @@ function verdrahten() {
       else if (typ === 'duengen' && r.gratis) toast('🎁 Gratis-Düngung genutzt (+50 % Ertrag)');
       else toast({ pfluegen: 'Pflügen gestartet', ernten: 'Ernte gestartet', duengen: 'Feld gedüngt (+50 % Ertrag)', 'kompost-duengen': '♻️ Mit Kompost gedüngt (+50 % Ertrag, gratis)', 'wunder-duengen': '✨ Mit Wunderdünger gedüngt (+50 % Ertrag, +10 % Gold-Chance)', behandeln: 'Blattläuse behandelt – wieder voller Ertrag', bewaesserung: 'Bewässerung gebaut', baum: '🌳 Apfelbaum gepflanzt – er wächst jetzt 30 Min.', reben: '🍇 Weinreben gepflanzt – sie wachsen jetzt 45 Min.', gewaechshaus: '🏠 Gewächshaus gebaut (+30 % Wachstum)', 'warteschlange-entfernen': '⏳ Feld aus der Warteschlange genommen' }[typ] || 'Erledigt');
       if (typ === 'ernten') soundSpielen('klick');
+    }
+    nachAktion();
+  });
+
+  // v14 (Paket 3): Auto-Verkauf-Schwelle ändern
+  document.getElementById('marktListe').addEventListener('change', function (ev) {
+    var auswahl = ev.target.closest('[data-auto-verkauf]');
+    if (!auswahl) return;
+    var r = L.autoVerkaufSetzen(zustand, auswahl.dataset.autoVerkauf, parseFloat(auswahl.value));
+    if (ergebnisAnzeigen(r)) {
+      toast(parseFloat(auswahl.value) > 0
+        ? '🤖 Auto-Verkauf für ' + L.wareName(auswahl.dataset.autoVerkauf) + ' aktiv: Normal-Bestand wird ab ' + Math.round(parseFloat(auswahl.value) * 100) + ' % des Basispreises verkauft.'
+        : '🤖 Auto-Verkauf für ' + L.wareName(auswahl.dataset.autoVerkauf) + ' ausgeschaltet.');
     }
     nachAktion();
   });
@@ -3053,7 +3491,20 @@ function verdrahten() {
     var kaufen = ev.target.closest('[data-gebaeude-kaufen]');
     var starten = ev.target.closest('[data-verarbeitung-starten]');
     var abholen = ev.target.closest('[data-verarbeitung-abholen]');
-    if (kaufen) {
+    var ausbau = ev.target.closest('[data-gebaeude-ausbau]');
+    var autoSchalter = ev.target.closest('[data-auto-verarbeitung]');
+    if (ausbau) {
+      var gidB = ausbau.dataset.gebaeudeAusbau;
+      var rAus = L.gebaeudeAusbauen(zustand, gidB);
+      if (ergebnisAnzeigen(rAus)) toast('⬆️ ' + L.VERARBEITUNG[gidB].name + ' ist jetzt Stufe ' + L.verarbeitungStufe(zustand, gidB) + '!');
+      nachAktion();
+    } else if (autoSchalter) {
+      var gidAuto = autoSchalter.dataset.autoVerarbeitung;
+      var vAutoZustand = zustand.verarbeitung[gidAuto];
+      var rAuto = L.verarbeitungAutoSetzen(zustand, gidAuto, !(vAutoZustand && vAutoZustand.auto));
+      if (ergebnisAnzeigen(rAuto)) toast('🤖 Auto-Verarbeitung für die ' + L.VERARBEITUNG[gidAuto].name + (vAutoZustand && vAutoZustand.auto ? ' ausgeschaltet.' : ' eingeschaltet (1 € Strom je Lauf).'));
+      nachAktion();
+    } else if (kaufen) {
       var gidK = kaufen.dataset.gebaeudeKaufen;
       var rk = L.gebaeudeKaufen(zustand, gidK);
       if (ergebnisAnzeigen(rk)) toast(L.VERARBEITUNG[gidK].emoji + ' ' + L.VERARBEITUNG[gidK].name + ' gebaut!');
@@ -3076,6 +3527,16 @@ function verdrahten() {
     if (!knopf) return;
     var r = L.maschineKaufen(zustand, knopf.dataset.maschine);
     if (ergebnisAnzeigen(r)) toast('Maschine verbessert!');
+    nachAktion();
+  });
+
+  // v14 (Paket 8): Anbaugeräte kaufen
+  document.getElementById('geraeteListe').addEventListener('click', function (ev) {
+    var knopf = ev.target.closest('[data-geraet-kaufen]');
+    if (!knopf) return;
+    var gid = knopf.dataset.geraetKaufen;
+    var r = L.geraetKaufen(zustand, gid);
+    if (ergebnisAnzeigen(r)) toast(L.GERAETE[gid].emoji + ' ' + L.GERAETE[gid].name + ' gekauft!');
     nachAktion();
   });
 
@@ -3130,18 +3591,50 @@ function verdrahten() {
       if (ergebnisAnzeigen(r2)) toast(art2 === 'bienen' ? '🍯 ' + r2.menge + ' Gläser Honig ins Silo geerntet' : '🥚 ' + r2.menge + ' Eier ins Silo gesammelt');
       nachAktion();
     } else if (helfer) {
-      var rh = L.helferAnheuern(zustand, Date.now());
+      var rh = L.helferAnheuern(zustand, Date.now(), (zustand.helfer && zustand.helfer.rolle) || undefined);
       if (ergebnisAnzeigen(rh)) {
         toast('🧑‍🌾 Karl ist angeheuert – er arbeitet bis ' + new Date(rh.aktivBis).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr für dich!');
         soundSpielen('fanfare');
       }
       nachAktion();
+    } else if (ev.target.closest('[data-helfer-rolle]')) {
+      // v14 (Paket 2): Rolle vorwählen (wird beim Anheuern übernommen)
+      if (!zustand.helfer) zustand.helfer = { aktivBis: 0, karlAktionen: 0, rolle: null };
+      zustand.helfer.rolle = ev.target.closest('[data-helfer-rolle]').dataset.helferRolle;
+      speichern();
+      upgradesRendern();
     } else if (lisa) {
-      var rl = L.lisaAnheuern(zustand, Date.now());
+      var rl = L.lisaAnheuern(zustand, Date.now(), (zustand.lisa && zustand.lisa.rolle) || undefined);
       if (ergebnisAnzeigen(rl)) {
         toast('👩‍🌾 Lisa ist angeheuert – sie sammelt Honig & Eier und holt Verarbeitung ab, bis ' + new Date(rl.aktivBis).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr!');
         soundSpielen('fanfare');
       }
+      nachAktion();
+    } else if (ev.target.closest('[data-lisa-rolle]')) {
+      if (!zustand.lisa) zustand.lisa = { aktivBis: 0, rolle: null };
+      zustand.lisa.rolle = ev.target.closest('[data-lisa-rolle]').dataset.lisaRolle;
+      speichern();
+      upgradesRendern();
+    } else if (ev.target.closest('[data-tom]')) {
+      var rt = L.tomAnheuern(zustand, Date.now());
+      if (ergebnisAnzeigen(rt)) {
+        toast('🧢 Tom ist angeheuert – er sammelt Honig & Eier und behandelt Blattläuse, bis ' + new Date(rt.aktivBis).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr!');
+        soundSpielen('fanfare');
+      }
+      nachAktion();
+    } else if (ev.target.closest('[data-forschung]')) {
+      var zid = ev.target.closest('[data-forschung]').dataset.forschung;
+      var rf = L.forschungKaufen(zustand, zid);
+      if (ergebnisAnzeigen(rf)) toast('🔬 Forschung „' + L.FORSCHUNG[zid].name + '“ ist jetzt Stufe ' + zustand.forschung[zid] + '!');
+      nachAktion();
+    } else if (ev.target.closest('[data-offline-kaufen]')) {
+      var ro = L.offlineKaufen(zustand);
+      if (ergebnisAnzeigen(ro)) toast('🌙 Offline-Ausbau gekauft – jetzt werden ' + L.OFFLINE_STUFEN[zustand.offlineStufe - 1].stunden + ' Stunden nachgeholt!');
+      nachAktion();
+    } else if (ev.target.closest('[data-tier-ausbau]')) {
+      var artA = ev.target.closest('[data-tier-ausbau]').dataset.tierAusbau;
+      var rta = L.tiereAusbauen(zustand, artA);
+      if (ergebnisAnzeigen(rta)) toast('⬆️ ' + (artA === 'bienen' ? 'Bienenstock' : 'Hühnerstall') + ' ist jetzt Stufe ' + L.tiereStufe(zustand, artA) + '!');
       nachAktion();
     } else if (belloKaufen) {
       var rbk = L.belloKaufen(zustand);
@@ -3178,6 +3671,55 @@ function verdrahten() {
       soundSpielen('fanfare');
     }
     nachAktion();
+  });
+
+  // v14 (Paket 12): Hof-Übergabe mit doppelter Sicherheitsabfrage
+  document.getElementById('prestigeKarte').addEventListener('click', function (ev) {
+    if (!ev.target.closest('[data-prestige]')) return;
+    var info = L.prestigeInfo(zustand);
+    if (!info.moeglich) return;
+    if (!confirm('👑 Hof wirklich übergeben?\n\nZurückgesetzt werden: Geld (Start 500 €), Felder, Maschinen (Stufe 1), Gebäude, Lager, Level (Start 1), Bodenqualität, Anbaugeräte und die Offline-Stufe.\n\nErhalten bleiben: Erfolge, Sammel-Album, Rekorde, Forschung, Deko, Lackierungen und dein Meilenstein-Stand.\n\nDu bekommst: Generation ' + (info.generation + 1) + ', dauerhaft +2 % Verkaufspreise (max. +20 %)' + (info.naechsteDeko ? ' und die Deko „' + info.naechsteDeko + '“.' : ' und 5.000 € Ersatz.'))) return;
+    if (!confirm('Letzte Sicherheitsfrage: Wirklich übergeben? Vorher wird automatisch eine Sicherung deines aktuellen Hofs angelegt – über „Sicherungen“ in den Einstellungen kannst du notfalls zurück.')) return;
+    backupErstellen(true); // v14: Sicherung VOR der Übergabe (v12-System)
+    var r = L.prestigeAusfuehren(zustand, Date.now());
+    if (ergebnisAnzeigen(r)) {
+      geldAnzeigeWert = null;
+      letztesBekanntesLevel = 1;
+      erfolgeFeierInit();
+      blattSchliessen();
+      speichern();
+      ansichtZeigen('felder');
+      feierKarteZeigen('👑', 'Hof übergeben – Generation ' + r.generation + '!', 'Dein neuer Hof startet mit 500 €. Erfolge, Album, Rekorde, Forschung, Deko und Lackierungen sind geblieben – und alle Verkaufspreise haben jetzt dauerhaft +' + Math.min(20, r.generation * 2) + ' % Generationen-Bonus.' + (r.ersatzCent ? ' Dazu gab es ' + L.formatGeld(r.ersatzCent) + ' Ersatz für die schon komplette Generationen-Deko.' : ''));
+      soundSpielen('fanfare');
+    }
+  });
+
+  // v14 (Paket 15): Theme- und Anzeige-Schalter
+  document.getElementById('themeSchalter').addEventListener('click', function () {
+    var ein = zustand.einstellungen;
+    ein.theme = ein.theme === 'tag' ? 'nacht' : 'tag';
+    themeAnwenden();
+    toast('🎨 Theme: ' + (ein.theme === 'tag' ? 'Tag-Hell' : 'Nacht-Grün'));
+    nachAktion();
+  });
+  document.getElementById('zielLeisteSchalter').addEventListener('click', function () {
+    zustand.einstellungen.zielLeiste = zustand.einstellungen.zielLeiste === false ? true : false;
+    toast('🎯 Ziel-Leiste ' + (zustand.einstellungen.zielLeiste ? 'eingeschaltet' : 'ausgeschaltet'));
+    nachAktion();
+  });
+  document.getElementById('startkarteSchalter').addEventListener('click', function () {
+    zustand.einstellungen.startkarte = zustand.einstellungen.startkarte === false ? true : false;
+    toast('🏡 Startkarte ' + (zustand.einstellungen.startkarte ? 'eingeschaltet' : 'ausgeschaltet'));
+    nachAktion();
+  });
+
+  // v14 (Paket 9+15): Ziel-Leiste + Startkarten-Knöpfe springen in die Ansicht
+  document.getElementById('zielLeiste').addEventListener('click', function () {
+    ansichtZeigen(document.getElementById('zielLeiste').dataset.ansicht || 'felder');
+  });
+  document.getElementById('startKarte').addEventListener('click', function (ev) {
+    var knopf = ev.target.closest('[data-ziel-ansicht]');
+    if (knopf) ansichtZeigen(knopf.dataset.zielAnsicht);
   });
 
   // Einstellungen: Export / Import / Neustart
@@ -3271,6 +3813,8 @@ function start() {
   speichern();
   verdrahten();
   animationsEinstellungAnwenden();
+  themeAnwenden(); // v14 (Paket 15): gespeichertes Theme ab dem ersten Bild
+  L.freischaltungenPruefen(zustand); // v14 (Paket 10): Basis still übernehmen – keine Karten-Flut beim Laden
   erfolgeFeierInit(); // still: offline verdiente Erfolge lösen keine Karten aus
   kopfAktualisieren();
   szene3dStarten(); // vor dem ersten Rendern: entscheidet 3D oder 2D-Rückfall
@@ -3288,7 +3832,28 @@ function start() {
       'Leider war auch keine intakte Sicherung da – ein neues Spiel wurde gestartet. Deine Sicherungen findest du künftig in den Einstellungen.');
   }
 
-  if (warGespeichert && offline.ms >= 60 * 1000) {
+  if (warGespeichert && offline.ms >= 5 * 60 * 1000 && offline.bericht) {
+    // v14 (Paket 4): „Willkommen zurück“-Karte aus dem Offline-Bericht –
+    // ersetzt die alte Text-Zusammenfassung (keine Doppel-Meldungen).
+    var b = offline.bericht;
+    var zeilen = [];
+    zeilen.push('🌙 <strong>Willkommen zurück!</strong> Du warst ' + L.formatDauer(b.dauerMs) + ' weg' + (b.gedeckelt ? ' (auf ' + L.formatDauer(L.offlineCapMs(zustand)) + ' begrenzt – Offline-Stufe ' + (zustand.offlineStufe || 1) + ')' : '') + '.');
+    if (b.verdientCent > 0) zeilen.push('💰 Verkauft wurde für <strong>' + L.formatGeld(b.verdientCent) + '</strong>' + (b.autoVerkaufCent > 0 ? ' (davon Auto-Verkauf: ' + L.formatGeld(b.autoVerkaufCent) + ')' : '') + '.');
+    var geerntetListe = Object.keys(b.geerntet).map(function (w) { return b.geerntet[w] + ' × ' + L.wareName(w); });
+    if (geerntetListe.length) zeilen.push('🌾 Geerntet: ' + geerntetListe.join(', ') + '.');
+    var produziertListe = Object.keys(b.produziert).map(function (w) { return b.produziert[w] + ' × ' + L.wareName(w); });
+    if (produziertListe.length) zeilen.push('📦 Eingesammelt/produziert: ' + produziertListe.join(', ') + '.');
+    if (b.automatikAktionen > 0) zeilen.push('🤖 Die Feld-Automatik hat ' + b.automatikAktionen + ' Aktion(en) ausgeführt.');
+    b.belloFunde.forEach(function (fu) { zeilen.push('🐕 Bello-Fund: ' + fu.name + ' – ' + fu.text); });
+    b.besonderheiten.forEach(function (t) { zeilen.push('ℹ️ ' + esc(t)); });
+    if (b.geldDeltaCent !== 0) zeilen.push('💶 Geld-Veränderung: ' + (b.geldDeltaCent > 0 ? '+' : '') + L.formatGeld(b.geldDeltaCent) + ' (Verkäufe minus Kosten für Helfer, Automatik & Co.)');
+    var hinweisW = document.getElementById('offlineHinweis');
+    hinweisW.innerHTML = zeilen.join('<br>') + '<br><button class="knopf" id="offlineOkKnopf" style="margin-top:8px">👍 Einsammeln</button>';
+    hinweisW.classList.remove('versteckt');
+    hinweisW.addEventListener('click', function () { hinweisW.classList.add('versteckt'); });
+    // Offline verdiente Meilensteine direkt melden (Auszahlung ist schon durch)
+    meilensteinePruefenUndMelden();
+  } else if (warGespeichert && offline.ms >= 60 * 1000) {
     var teile = [];
     var reif = offline.ereignisse.filter(function (e) { return e.typ === 'erntereif'; }).length;
     var geerntet = offline.ereignisse.filter(function (e) { return e.typ === 'geerntet'; }).length;
@@ -3382,6 +3947,19 @@ function start() {
       if (rennenGeschafft) { toast('🏁 Rennen geschafft! ' + rennenGeschafft.fortschritt + ' / ' + rennenGeschafft.ziel + ' Stück · +' + L.formatGeld(rennenGeschafft.belohnungCent) + ' + ' + rennenGeschafft.xp + ' XP'); soundSpielen('fanfare'); }
       var rennenVorbei = ereignisse.filter(function (e) { return e.typ === 'rennen-vorbei'; })[0];
       if (rennenVorbei && !rennenGeschafft) toast('🏁 Das Ernte-Rennen ist vorbei – die Zeit war um. Morgen gibt es eine neue Chance.', true);
+      // v14: Autoplay-Ereignisse melden
+      var autoVerkaufEv = ereignisse.filter(function (e) { return e.typ === 'auto-verkauf'; })[0];
+      if (autoVerkaufEv) { toast('🤖 Auto-Verkauf: ' + autoVerkaufEv.menge + ' × ' + L.wareName(autoVerkaufEv.ware) + ' für ' + L.formatGeld(autoVerkaufEv.umsatzCent) + ' verkauft (Schwelle erreicht)'); soundSpielen('muenze'); }
+      var autoVerarbEv = ereignisse.filter(function (e) { return e.typ === 'auto-verarbeitung'; })[0];
+      if (autoVerarbEv) toast('🤖 Auto-Verarbeitung: Lauf in der ' + L.VERARBEITUNG[autoVerarbEv.gebaeude].name + ' gestartet (−1 € Strom).');
+      var lisaNotEv = ereignisse.filter(function (e) { return e.typ === 'lisa-notverkauf'; })[0];
+      if (lisaNotEv) toast('👩‍🌾 Lisa (Verkaufs-Profi) hat einen Notverkauf gemacht: ' + lisaNotEv.menge + ' × ' + L.wareName(lisaNotEv.ware) + ' für ' + L.formatGeld(lisaNotEv.umsatzCent) + ' – das Silo war fast voll.');
+      var tomBehEv = ereignisse.filter(function (e) { return e.typ === 'tom-behandlung'; })[0];
+      if (tomBehEv) toast('🧢 Tom hat die Blattläuse auf Feld ' + tomBehEv.feldId + ' behandelt (−10 €).');
+      var karlAutoEv = ereignisse.filter(function (e) { return e.typ === 'karl-automatik-neustart'; })[0];
+      if (karlAutoEv) toast('🧑‍🌾 Karl (Ernte-Chef) hat ' + karlAutoEv.anzahl + ' pausierte Automatik-Feld(er) neu gestartet.');
+      var autoPauseEv = ereignisse.filter(function (e) { return e.typ === 'automatik-pause'; })[0];
+      if (autoPauseEv) toast(autoPauseEv.grund === 'silo' ? '🤖 Automatik auf Feld ' + autoPauseEv.feldId + ' pausiert: Silo voll.' : '🤖 Automatik auf Feld ' + autoPauseEv.feldId + ' pausiert: Geld reicht nicht für die Betriebskosten.', true);
     } else {
       felderFortschrittAktualisieren();
       traktorSchleifePruefen();
@@ -3408,6 +3986,10 @@ function start() {
     // neue Erfolge werden gefeiert)
     einfuehrungPruefenUndMelden();
     erfolgeFeierPruefen();
+    // v14: Meilensteine zahlen auch für Offline-/Automatik-Fortschritt aus,
+    // Freischaltungen werden einmalig gefeiert
+    meilensteinePruefenUndMelden();
+    freischaltPruefenUndMelden();
   }, 1000);
 
   // Autosave alle 10 Sekunden

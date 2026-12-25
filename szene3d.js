@@ -223,6 +223,155 @@
     gluehGruppe.visible = false;
     szene.add(gluehGruppe);
 
+    /* ----- v14 (Paket 14): Hof-Umgebung -----
+       Wiese gibt es schon (Kreis oben). Dazu kommen: Schotter-Weg an den
+       Feldern entlang, ein schlichter Grenzzaun, Rand-Bäume, langsam
+       ziehende Wolken und Hof-Gebäude als reine Deko-Modelle am Rand
+       (Scheune immer, Silo-Turm ab Silo-Stufe 2, Mühle mit drehendem Rad
+       ab Mühlen-Kauf, Bienenstock/Hühnerstall ab Kauf). */
+    var umgebungGruppe = new THREE.Group();
+    szene.add(umgebungGruppe);
+    (function umgebungBauen() {
+      var kies = mat(0xb3a488, { roughness: 1 });
+      // Schotter-Weg: Band vor den Feldern (Süd) + Band an der Ost-Seite
+      var wegSued = kiste(GEO.box, kies, (HOF.x + 5) * 2, 0.07, 2.4, 0, -0.06, HOF.z + 3.1);
+      umgebungGruppe.add(wegSued);
+      var wegOst = kiste(GEO.box, kies, 2.4, 0.07, (HOF.z + 5) * 2, HOF.x + 3.1, -0.06, 0);
+      umgebungGruppe.add(wegOst);
+      // Grenzzaun am Hofrand (bewusst schlichter als die kaufbare Deko)
+      var zaunM = mat(0x6d4c33);
+      var zx = HOF.x + 5.6, zz = HOF.z + 5.6;
+      [[0, -zz, zx * 2, 0], [0, zz, zx * 2, 0]].forEach(function (s) {
+        umgebungGruppe.add(kiste(GEO.box, zaunM, s[2], 0.1, 0.08, s[0], 0.5, s[1]));
+        umgebungGruppe.add(kiste(GEO.box, zaunM, s[2], 0.1, 0.08, s[0], 0.85, s[1]));
+      });
+      [[-zx, 0], [zx, 0]].forEach(function (s) {
+        umgebungGruppe.add(kiste(GEO.box, zaunM, 0.08, 0.1, zz * 2, s[0], 0.5, s[1]));
+        umgebungGruppe.add(kiste(GEO.box, zaunM, 0.08, 0.1, zz * 2, s[0], 0.85, s[1]));
+      });
+      for (var px = -zx; px <= zx; px += 4.2) {
+        umgebungGruppe.add(kiste(GEO.box, zaunM, 0.14, 1.0, 0.14, px, 0.5, -zz));
+        umgebungGruppe.add(kiste(GEO.box, zaunM, 0.14, 1.0, 0.14, px, 0.5, zz));
+      }
+      // Rand-Bäume (wie die Apfelbaum-Modelle, ohne Spielfunktion)
+      [[-zx - 2.5, -zz + 3, 1.15], [zx + 2.5, -zz + 6, 0.95], [-zx - 2, zz - 4, 1.3], [zx + 3, zz - 2, 1.05], [-zx + 6, -zz - 2.5, 0.9]].forEach(function (b) {
+        var bg = new THREE.Group();
+        bg.position.set(b[0], 0, b[1]);
+        bg.scale.setScalar(b[2]);
+        var stamm = new THREE.Mesh(GEO.zylinder, mat(0x6d4c33));
+        stamm.scale.set(0.55, 1.9, 0.55); stamm.position.y = 0.95;
+        bg.add(stamm);
+        [[0, 3.0, 0, 2.7], [-1.0, 2.5, 0.2, 1.8], [1.0, 2.55, -0.2, 1.85]].forEach(function (k) {
+          var kugel = new THREE.Mesh(GEO.kugel, mat(0x466e2e));
+          kugel.scale.set(k[3], k[3] * 0.92, k[3]);
+          kugel.position.set(k[0], k[1], k[2]);
+          bg.add(kugel);
+        });
+        umgebungGruppe.add(bg);
+      });
+    })();
+
+    // Wolken: flache Kugel-Gruppen, ziehen langsam über den Hof
+    var wolkenGruppe = new THREE.Group();
+    var wolken = [];
+    (function wolkenBauen() {
+      var wm = mat(0xf4f7ee, { roughness: 1 });
+      [[-30, 27, -18, 1.2], [12, 30, -26, 1.5], [38, 26, 8, 0.95], [-8, 29, 22, 1.1]].forEach(function (w, i) {
+        var g = new THREE.Group();
+        [[0, 0, 0, 3.4], [2.6, -0.25, 0.4, 2.4], [-2.6, -0.2, -0.3, 2.6], [0.6, 0.5, -0.5, 2.2]].forEach(function (k) {
+          var kugel = new THREE.Mesh(GEO.kugel, wm);
+          kugel.scale.set(k[3], k[3] * 0.42, k[3] * 0.7);
+          kugel.position.set(k[0], k[1], k[2]);
+          g.add(kugel);
+        });
+        g.position.set(w[0], w[1], w[2]);
+        g.scale.setScalar(w[3]);
+        g.userData = { startX: w[0], tempo: 0.55 + i * 0.13 };
+        wolkenGruppe.add(g);
+        wolken.push(g);
+      });
+    })();
+    szene.add(wolkenGruppe);
+
+    // Hof-Gebäude am Rand (reine Deko) – werden per Signatur neu gebaut
+    var hofGebaeudeGruppe = new THREE.Group();
+    szene.add(hofGebaeudeGruppe);
+    var hofGebaeudeSignatur = null;
+    var muehlenRad = null;
+    function hofGebaeudeBauen(zustand) {
+      gruppeLeerenHof(hofGebaeudeGruppe);
+      muehlenRad = null;
+      var holz = mat(0x8a6844), holzDunkel = mat(0x6d4c33), dachRot = mat(0xa0402f), wand = mat(0xcbb59a);
+      // Scheune (immer da) – Westseite hinten
+      var scheune = new THREE.Group();
+      scheune.position.set(-(HOF.x + 6.5), 0, -(HOF.z - 3));
+      scheune.add(kiste(GEO.box, wand, 5.2, 2.8, 4.0, 0, 1.4, 0));
+      var dachS = kiste(GEO.box, dachRot, 5.8, 0.18, 4.6, 0, 3.3, 0);
+      dachS.rotation.z = 0; // flaches Satteldach-Plateau (Low-Poly ehrlich eckig)
+      scheune.add(dachS);
+      scheune.add(kiste(GEO.box, dachRot, 5.8, 1.1, 0.16, 0, 2.95, -2.05));
+      scheune.add(kiste(GEO.box, dachRot, 5.8, 1.1, 0.16, 0, 2.95, 2.05));
+      scheune.add(kiste(GEO.box, holzDunkel, 1.8, 2.1, 0.12, 0, 1.05, 2.03)); // Tor
+      hofGebaeudeGruppe.add(scheune);
+      // Silo-Turm (ab erster Silo-Stufe 2)
+      if ((zustand.siloStufe || 1) >= 2) {
+        var silo = new THREE.Group();
+        silo.position.set(HOF.x + 6.2, 0, -(HOF.z - 3));
+        var turm = new THREE.Mesh(GEO.zylinder, mat(0xb8bfc4, { roughness: 0.35, metalness: 0.5 }));
+        turm.scale.set(2.6, 6.4, 2.6); turm.position.y = 3.2;
+        silo.add(turm);
+        var kappe = new THREE.Mesh(GEO.kegel, mat(0x78909c, { roughness: 0.4, metalness: 0.4 }));
+        kappe.scale.set(2.9, 1.4, 2.9); kappe.position.y = 7.1;
+        silo.add(kappe);
+        hofGebaeudeGruppe.add(silo);
+      }
+      // Mühle mit drehendem Windrad (ab Mühlen-Kauf) – Ostseite hinten
+      if (zustand.verarbeitung && zustand.verarbeitung.muehle && zustand.verarbeitung.muehle.gekauft) {
+        var muehle = new THREE.Group();
+        muehle.position.set(HOF.x + 6.5, 0, HOF.z - 7);
+        var turmM = new THREE.Mesh(GEO.zylinder, mat(0xd8cfbc, { roughness: 0.8 }));
+        turmM.scale.set(3.4, 5.2, 3.4); turmM.position.y = 2.6;
+        muehle.add(turmM);
+        var kappeM = new THREE.Mesh(GEO.kegel, holzDunkel);
+        kappeM.scale.set(3.8, 1.8, 3.8); kappeM.position.y = 6.1;
+        muehle.add(kappeM);
+        var rad = new THREE.Group();
+        rad.position.set(-1.85, 4.6, 0);
+        for (var w2 = 0; w2 < 4; w2++) {
+          var blattM = kiste(GEO.box, mat(0xe8e2d2, { roughness: 0.6 }), 0.08, 2.6, 0.55, 0, 1.15, 0);
+          var halterM = new THREE.Group();
+          halterM.rotation.x = (w2 / 4) * Math.PI * 2;
+          halterM.add(blattM);
+          rad.add(halterM);
+        }
+        muehle.add(rad);
+        muehlenRad = rad;
+        hofGebaeudeGruppe.add(muehle);
+      }
+      // Bienenstöcke (ab Kauf) – kleine Kästen an der Ostseite
+      if (zustand.bienen && zustand.bienen.gekauft) {
+        var stock = new THREE.Group();
+        stock.position.set(HOF.x + 4.6, 0, 2.5);
+        [0, 1.15].forEach(function (dx) {
+          stock.add(kiste(GEO.box, mat(0xf2c14e, { roughness: 0.6 }), 0.95, 0.75, 0.8, dx, 0.38, 0));
+          stock.add(kiste(GEO.box, mat(0xd9a92c), 1.05, 0.12, 0.9, dx, 0.82, 0));
+        });
+        hofGebaeudeGruppe.add(stock);
+      }
+      // Hühnerstall (ab Kauf) – kleines Haus mit Auslauf an der Ostseite
+      if (zustand.huehner && zustand.huehner.gekauft) {
+        var stall = new THREE.Group();
+        stall.position.set(HOF.x + 4.8, 0, 6.8);
+        stall.add(kiste(GEO.box, holz, 2.2, 1.3, 1.6, 0, 0.65, 0));
+        stall.add(kiste(GEO.box, dachRot, 2.5, 0.14, 1.9, 0, 1.42, 0));
+        stall.add(kiste(GEO.box, holzDunkel, 0.6, 0.8, 0.1, 0.4, 0.4, 0.82));
+        hofGebaeudeGruppe.add(stall);
+      }
+    }
+    function gruppeLeerenHof(g) {
+      for (var i = g.children.length - 1; i >= 0; i--) g.remove(g.children[i]);
+    }
+
     // Hofhund Bello (Paket 5): Low-Poly-Hund, Schwanz wedelt, läuft Wegpunkte
     function belloBauen() {
       var g = new THREE.Group();
@@ -426,6 +575,63 @@
       return s;
     }
 
+    // v14 (Paket 13): Fahrer-Figur mit Cap – sitzt in beiden Kabinen.
+    function fahrerBauen() {
+      var g = new THREE.Group();
+      g.userData.teil = 'fahrer';
+      var hose = mat(0x37474f), jacke = mat(0x2e7d32), haut = mat(0xe8b98a), capM = mat(0xd84315);
+      g.add(kiste(GEO.box, hose, 0.4, 0.3, 0.42, 0, 0.15, 0));            // Beine/Sitz
+      g.add(kiste(GEO.box, jacke, 0.46, 0.55, 0.4, -0.03, 0.55, 0));      // Oberkörper
+      var kopf = new THREE.Mesh(GEO.kugel, haut);
+      kopf.scale.set(0.34, 0.36, 0.34); kopf.position.set(0, 1.0, 0);
+      g.add(kopf);
+      var cap = new THREE.Mesh(GEO.zylinder, capM);
+      cap.scale.set(0.38, 0.09, 0.38); cap.position.set(0, 1.16, 0);
+      g.add(cap);
+      g.add(kiste(GEO.box, capM, 0.26, 0.04, 0.2, 0.2, 1.13, 0));          // Cap-Schirm nach vorn
+      return g;
+    }
+
+    // v14 (Paket 13): Außenspiegel an der Kabine (Stiel + Spiegelplatte).
+    function spiegelBauen(x, y, z) {
+      var g = new THREE.Group();
+      g.userData.teil = 'spiegel';
+      g.add(kiste(GEO.box, mat(0x263238), 0.05, 0.05, 0.22, x, y, z));
+      var platte = kiste(GEO.box, mat(0xb0bec5, { roughness: 0.2, metalness: 0.5 }), 0.05, 0.24, 0.17, x + 0.03, y - 0.05, z * 1.13);
+      g.add(platte);
+      return g;
+    }
+
+    // v14 (Paket 13): Kennzeichen „CH-1“ hinten. Im Browser mit Canvas-Textur,
+    // in Node (Tests, kein document) als schlichte weiße Platte.
+    var kennzeichenMat = null;
+    function kennzeichenMaterial() {
+      if (kennzeichenMat) return kennzeichenMat;
+      var m = null;
+      try {
+        if (typeof document !== 'undefined' && document.createElement) {
+          var cv = document.createElement('canvas');
+          cv.width = 128; cv.height = 40;
+          var ctx = cv.getContext('2d');
+          ctx.fillStyle = '#f5f5f0'; ctx.fillRect(0, 0, 128, 40);
+          ctx.strokeStyle = '#263238'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, 124, 36);
+          ctx.fillStyle = '#1a1a1a'; ctx.font = 'bold 26px sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('CH-1', 64, 22);
+          var tex = new THREE.CanvasTexture(cv);
+          m = new THREE.MeshBasicMaterial({ map: tex });
+        }
+      } catch (e) { m = null; }
+      if (!m) m = mat(0xf5f5f0, { roughness: 0.4 });
+      kennzeichenMat = m;
+      return kennzeichenMat;
+    }
+    function kennzeichenBauen(x, y, z) {
+      var platte = kiste(GEO.box, kennzeichenMaterial(), 0.05, 0.3, 0.85, x, y, z);
+      platte.userData.teil = 'kennzeichen';
+      return platte;
+    }
+
     // Warnleuchte (ab Maschinen-Stufe 3): orange Kuppel auf der Kabine.
     // Stufe 3/4 blinkt sie (emissiveIntensity wird im Update getaktet),
     // Stufe 5 hat einen rotierenden Reflektor (spinner wird gedreht).
@@ -450,7 +656,7 @@
       return { gruppe: gruppe, mat: leuchtMat, spinner: spinner };
     }
 
-    function baueTraktor(stufe, farbe) {
+    function baueTraktor(stufe, farbe, mitFrontlader) {
       stufe = stufe || 1;
       var g = new THREE.Group();
       // Farbgebung je Stufe: 1/2 Basis-Grün, 3 dunkler/kräftiger, 4 mit Chrom,
@@ -481,6 +687,14 @@
       g.add(kiste(GEO.box, dunkel, 1.0, 1.0, 1.24, -0.58, 1.78, 0));
       g.add(kiste(GEO.box, fensterMat, 0.88, 0.74, 1.28, -0.58, 1.82, 0));
       g.add(kiste(GEO.box, stufe >= 5 ? gold : gruen, 1.08, 0.09, 1.3, -0.58, 2.32, 0));
+      // v14 (Paket 13): Fahrer mit Cap in der Kabine + Spiegel + Kennzeichen
+      var fahrerT = fahrerBauen();
+      fahrerT.position.set(-0.58, 1.22, 0);
+      fahrerT.scale.setScalar(0.92);
+      g.add(fahrerT);
+      g.add(spiegelBauen(-0.12, 2.05, -0.68));
+      g.add(spiegelBauen(-0.12, 2.05, 0.68));
+      g.add(kennzeichenBauen(-1.16, 0.95, 0));
       // Auspuff (ab Stufe 4 in Chrom) + Frontlichter
       var auspuff = new THREE.Mesh(GEO.zylinder, stufe >= 4 ? chrom : mat(0x263238));
       auspuff.scale.set(0.09, 0.75, 0.09);
@@ -519,7 +733,22 @@
         leuchte.gruppe.position.set(-0.58, 2.37, 0);
         g.add(leuchte.gruppe);
       }
-      return { gruppe: g, raeder: raeder, haspel: null, halbLaenge: 1.45 * skalierung, typ: 'traktor', stufe: stufe, leuchte: leuchte, farbe: typeof farbe === 'number' ? farbe : null, lichtMat: lichtMat };
+      // v14 (Paket 13/8): Frontlader-Arm, sobald das Gerät gekauft ist
+      if (mitFrontlader) {
+        var fl = new THREE.Group();
+        fl.userData.teil = 'frontlader';
+        var flM = mat(0x455a64, { roughness: 0.5, metalness: 0.3 });
+        [-0.52, 0.52].forEach(function (z) {
+          fl.add(kiste(GEO.box, flM, 0.14, 1.15, 0.14, 1.12, 0.95, z)); // Mast
+          var arm = kiste(GEO.box, flM, 1.35, 0.13, 0.13, 1.62, 1.32, z);
+          arm.rotation.z = -0.38;
+          fl.add(arm);
+        });
+        fl.add(kiste(GEO.box, flM, 0.55, 0.16, 1.25, 2.18, 0.92, 0));  // Schaufel-Unterteil
+        fl.add(kiste(GEO.box, flM, 0.12, 0.42, 1.25, 1.95, 1.08, 0));  // Schaufel-Rückwand
+        g.add(fl);
+      }
+      return { gruppe: g, raeder: raeder, haspel: null, halbLaenge: 1.45 * skalierung, typ: 'traktor', stufe: stufe, leuchte: leuchte, farbe: typeof farbe === 'number' ? farbe : null, lichtMat: lichtMat, frontlader: !!mitFrontlader };
     }
 
     function baueDrescher(stufe, farbe) {
@@ -551,6 +780,14 @@
       // Kabine vorn oben mit Glasfront
       g.add(kiste(GEO.box, dunkel, 0.95, 0.95, 1.6, 1.0, 2.3, 0));
       g.add(kiste(GEO.box, fensterMat, 0.2, 0.7, 1.45, 1.5, 2.32, 0));
+      // v14 (Paket 13): Fahrer mit Cap + Spiegel + Kennzeichen hinten
+      var fahrerD = fahrerBauen();
+      fahrerD.position.set(0.98, 1.78, 0);
+      fahrerD.scale.setScalar(0.92);
+      g.add(fahrerD);
+      g.add(spiegelBauen(1.42, 2.72, -0.86));
+      g.add(spiegelBauen(1.42, 2.72, 0.86));
+      g.add(kennzeichenBauen(-2.32, 1.35, 0));
       // Frontlichter (Runde 3: leuchten nachts stärker)
       var lichtMatD = mat(0xfff3a6, { emissive: new THREE.Color(0xccaa33), emissiveIntensity: 0.7 });
       g.add(kiste(GEO.box, lichtMatD, 0.08, 0.16, 0.22, 1.52, 1.85, -0.55));
@@ -981,12 +1218,13 @@
       }
     }
 
-    function fahrzeugAktualisieren(e, f, jetzt, stufe, farbe) {
+    function fahrzeugAktualisieren(e, f, jetzt, stufe, farbe, mitFrontlader) {
       var typ = f.aktion.typ === 'ernten' ? 'maehdrescher' : 'traktor';
       stufe = stufe || 1;
-      if (!e.fahrzeug || e.fahrzeug.typ !== typ || e.fahrzeug.stufe !== stufe || e.fahrzeug.farbe !== (typeof farbe === 'number' ? farbe : null)) {
+      var flAktiv = typ === 'traktor' && !!mitFrontlader;
+      if (!e.fahrzeug || e.fahrzeug.typ !== typ || e.fahrzeug.stufe !== stufe || e.fahrzeug.farbe !== (typeof farbe === 'number' ? farbe : null) || !!e.fahrzeug.frontlader !== flAktiv) {
         fahrzeugEntfernen(e);
-        e.fahrzeug = typ === 'maehdrescher' ? baueDrescher(stufe, farbe) : baueTraktor(stufe, farbe);
+        e.fahrzeug = typ === 'maehdrescher' ? baueDrescher(stufe, farbe) : baueTraktor(stufe, farbe, flAktiv);
         e.gruppe.add(e.fahrzeug.gruppe);
       }
       var anteil = aktionsAnteil(f, jetzt);
@@ -999,6 +1237,34 @@
         (pos.z01 - 0.5) * FELD_T
       );
       fz.gruppe.rotation.y = pos.winkel;
+      // v14 (Paket 13): leichte Federung – das Fahrzeug wippt über die Furchen
+      fz.gruppe.position.y = Math.abs(Math.sin(anteil * Math.PI * BAHNEN * 2)) * 0.045;
+      // v14 (Paket 13): Auspuff-Rauch beim Anfahren + Staub hinter den Rädern
+      var feldPos = feldPosition(f.id);
+      var winkelF = pos.winkel;
+      var cosW = Math.cos(winkelF), sinW = Math.sin(winkelF);
+      function weltPunkt(lx, ly, lz) {
+        // Fahrzeug-Lokal (x vorn) → Welt: Fahrzeuggruppe rotiert um Y (winkel)
+        var rx = lx * cosW + lz * sinW;
+        var rz = -lx * sinW + lz * cosW;
+        return {
+          x: feldPos.x + fz.gruppe.position.x + rx,
+          y: ly,
+          z: feldPos.z + fz.gruppe.position.z + rz
+        };
+      }
+      if (e.rauchAktionStart !== f.aktion.start) {
+        e.rauchAktionStart = f.aktion.start;
+        var ap = weltPunkt(typ === 'maehdrescher' ? -0.2 : 1.0, 2.0, typ === 'maehdrescher' ? 1.0 : -0.36);
+        partikelStoss(ap.x, ap.y, ap.z, 0x9e9e9e, 4, 'rauch', jetzt);
+      }
+      if (!e.staubZuletzt || jetzt - e.staubZuletzt >= 200) {
+        e.staubZuletzt = jetzt;
+        [-0.62, 0.62].forEach(function (seite) {
+          var sp = weltPunkt(-0.7, 0.3, seite);
+          partikelStoss(sp.x, sp.y, sp.z, 0xa8895c, 1, 'staub', jetzt);
+        });
+      }
       // Räder + Haspel drehen sich mit der zurückgelegten Wegstrecke
       var weg = anteil * (BAHNEN * 2 * nutzHalb + (BAHNEN - 1) * (FELD_T / BAHNEN));
       fz.raeder.forEach(function (rad) {
@@ -1074,7 +1340,28 @@
         partikel.push({
           mesh: m, start: start, zuletzt: start, dauer: 850 + partikelRng() * 250, basis: g,
           vx: (partikelRng() - 0.5) * 1.6, vy: 2.6 + partikelRng() * 1.8, vz: (partikelRng() - 0.5) * 1.6,
-          dreh: (partikelRng() - 0.5) * 6
+          dreh: (partikelRng() - 0.5) * 6, art: 'ernte', grav: 5.5
+        });
+      }
+    }
+
+    // v14 (Paket 13): Auspuff-Rauch & Rad-Staub über dasselbe Partikel-System.
+    // Gedeckelt (max. ~90 Partikel gesamt) und nur bei laufender Aktion.
+    function partikelStoss(x, y, z, farbe, anzahl, art, jetzt) {
+      if (partikel.length > 90) return;
+      for (var i = 0; i < anzahl; i++) {
+        var m = new THREE.Mesh(GEO.box, mat(farbe, { transparent: true, opacity: art === 'rauch' ? 0.55 : 0.8 }));
+        var g = art === 'rauch' ? 0.22 + partikelRng() * 0.2 : 0.16 + partikelRng() * 0.14;
+        m.scale.set(g, g, g);
+        m.position.set(x + (partikelRng() - 0.5) * 0.3, y + partikelRng() * 0.2, z + (partikelRng() - 0.5) * 0.3);
+        partikelGruppe.add(m);
+        partikel.push({
+          mesh: m, start: jetzt, zuletzt: jetzt,
+          dauer: art === 'rauch' ? 900 + partikelRng() * 400 : 600 + partikelRng() * 300, basis: g,
+          vx: (partikelRng() - 0.5) * 0.7,
+          vy: art === 'rauch' ? 1.5 + partikelRng() * 0.9 : 0.7 + partikelRng() * 0.6,
+          vz: (partikelRng() - 0.5) * 0.7,
+          dreh: (partikelRng() - 0.5) * 3, art: art, grav: art === 'rauch' ? -0.9 : 2.2
         });
       }
     }
@@ -1092,14 +1379,15 @@
         aktiv = true;
         var dt = Math.min(0.05, Math.max(0, (jetzt - p.zuletzt) / 1000));
         p.zuletzt = jetzt;
-        p.vy -= 5.5 * dt; // Schwerkraft
+        p.vy -= (p.grav || 5.5) * dt; // Schwerkraft (Rauch: negativ = steigt)
         p.mesh.position.x += p.vx * dt;
         p.mesh.position.y = Math.max(0.15, p.mesh.position.y + p.vy * dt);
         p.mesh.position.z += p.vz * dt;
         p.mesh.rotation.x += p.dreh * dt;
         p.mesh.rotation.z += p.dreh * 0.7 * dt;
-        var f = Math.max(0.05, 1 - alter * 0.7); // zum Ende hin kleiner werden
-        p.mesh.scale.set(p.basis * f, p.basis * 0.55 * f, p.basis * f);
+        // Ernte-/Staub-Partikel schrumpfen zum Ende, Rauch wächst auf und verweht
+        var f = p.art === 'rauch' ? (0.7 + alter * 1.3) : Math.max(0.05, 1 - alter * 0.7);
+        p.mesh.scale.set(p.basis * f, p.basis * (p.art === 'ernte' ? 0.55 : 1) * f, p.basis * f);
       }
       return aktiv;
     }
@@ -1200,6 +1488,17 @@
       if (windradFluegel) { windradFluegel.rotation.z = jetzt / 900; geaendert = true; }
       // v12: laufende Ernte-Partikel halten die Szene kurz in Bewegung
       if (partikel.length) { partikelAktualisieren(jetzt); geaendert = true; }
+      // v14 (Paket 14): Wolken ziehen langsam über den Hof
+      wolken.forEach(function (w) {
+        var spanne = (HOF.x + 34) * 2;
+        var gefahren = ((jetzt / 1000 * w.userData.tempo + w.userData.startX + HOF.x + 34) % spanne + spanne) % spanne;
+        w.position.x = gefahren - (HOF.x + 34);
+      });
+      geaendert = true;
+      // v14 (Paket 14): Hof-Gebäude per Signatur pflegen + Mühlenrad drehen
+      var hSig = [(zustand.siloStufe || 1) >= 2 ? 's' : '', zustand.verarbeitung && zustand.verarbeitung.muehle && zustand.verarbeitung.muehle.gekauft ? 'm' : '', zustand.bienen && zustand.bienen.gekauft ? 'b' : '', zustand.huehner && zustand.huehner.gekauft ? 'h' : ''].join('|');
+      if (hSig !== hofGebaeudeSignatur) { hofGebaeudeSignatur = hSig; hofGebaeudeBauen(zustand); geaendert = true; }
+      if (muehlenRad) { muehlenRad.rotation.x = jetzt / 1100; geaendert = true; }
 
       zustand.felder.forEach(function (f) {
         var e = felder[f.id];
@@ -1214,7 +1513,8 @@
           var fzStufe = f.aktion.typ === 'ernten' ? zustand.maschinen.maehdrescher : zustand.maschinen.traktor;
           var fzTyp = f.aktion.typ === 'ernten' ? 'drescher' : 'traktor';
           var fzFarbe = L.skinFarbe ? L.skinFarbe(zustand, fzTyp) : null;
-          fahrzeugAktualisieren(e, f, jetzt, fzStufe, fzFarbe);
+          var fzFrontlader = fzTyp === 'traktor' && !!(zustand.geraete && zustand.geraete.frontlader);
+          fahrzeugAktualisieren(e, f, jetzt, fzStufe, fzFarbe, fzFrontlader);
           geaendert = true;
         } else if (e.fahrzeug) {
           fahrzeugEntfernen(e);
@@ -1240,6 +1540,10 @@
       regenbogenGruppe: regenbogenGruppe,
       schnuppeGruppe: schnuppeGruppe,
       dekoGruppe: dekoGruppe,
+      // v14 (Paket 14): Hof-Umgebung für Tests sichtbar
+      umgebungGruppe: umgebungGruppe,
+      wolkenGruppe: wolkenGruppe,
+      hofGebaeudeGruppe: hofGebaeudeGruppe,
       sterneGruppe: sterneGruppe,
       gluehGruppe: gluehGruppe,
       schmetterlingGruppe: schmetterlingGruppe
@@ -1269,8 +1573,8 @@
       kamera.aspect = b / h;
       // Kamera so weit zurück, dass das ganze Raster (12 Parzellen) passt
       var fovR = kamera.fov * Math.PI / 180;
-      var distH = 29.5 / (2 * Math.tan(fovR / 2));
-      var distB = 36.0 / (2 * Math.tan(fovR / 2) * kamera.aspect);
+      var distH = 31.5 / (2 * Math.tan(fovR / 2));
+      var distB = 40.5 / (2 * Math.tan(fovR / 2) * kamera.aspect);
       var dist = Math.max(distH, distB) * 1.04;
       var richtung = new THREE.Vector3(0, 1.05, 0.86).normalize();
       kamera.position.copy(richtung).multiplyScalar(dist);
