@@ -273,10 +273,21 @@ function rr(ctx, x, y, b, h, r) {
   ctx.closePath();
 }
 
+// Weicher Vertikal-Verlauf (oben → unten). Gibt null zurück, wenn die
+// Umgebung keine Verläufe kann – dann malt der Aufrufer flach weiter.
+function weicherVerlauf(ctx, h, oben, unten) {
+  if (!ctx.createLinearGradient) return null;
+  var g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, oben);
+  g.addColorStop(1, unten);
+  return g;
+}
+
 /* --- Boden-Texturen --- */
 
 function bodenBrach(ctx, b, h, samen) {
-  ctx.fillStyle = '#8a6d46';
+  var bodenVerlauf = weicherVerlauf(ctx, h, '#9a7c58', '#7a5f3e');
+  ctx.fillStyle = bodenVerlauf || '#8a6d46';
   ctx.fillRect(0, 0, b, h);
   var rng = feldZufall(samen);
   var i, x, y;
@@ -305,10 +316,12 @@ function bodenBrach(ctx, b, h, samen) {
 function furchenStreifen(ctx, b, y, lh, hell) {
   ctx.fillStyle = hell ? '#6d4c33' : '#63452c';
   ctx.fillRect(0, y, b, lh);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)'; // Furche (dunkle Rinne oben)
+  ctx.fillStyle = 'rgba(0,0,0,0.28)'; // Furche (weiche dunkle Rinne oben)
   ctx.fillRect(0, y, b, 3);
-  ctx.fillStyle = 'rgba(255,225,170,0.13)'; // Damm-Lichtkante
+  ctx.fillStyle = 'rgba(255,225,170,0.16)'; // Damm-Lichtkante
   ctx.fillRect(0, y + lh * 0.52, b, 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.13)'; // weiche Schattenlinie unter dem Damm
+  ctx.fillRect(0, y + lh - 2, b, 2);
 }
 
 function bodenFurchen(ctx, b, h, hell) {
@@ -339,6 +352,9 @@ function zeichnePflanze(ctx, x, y, stufe, farben, reif, pflanzeId) {
   }
   var r = [0, 4.5, 7.5, 10.5][stufe];
   if (pflanzeId === 'mais') r *= 1.25; // Mais wächst höher/breiter
+  // weicher Bodenschatten unter der Pflanze
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.beginPath(); ctx.ellipse(x, y + r * 0.28, r * 0.85, r * 0.36, 0, 0, Math.PI * 2); ctx.fill();
   // 5 Blatt-Ellipsen sternförmig aus der Mitte
   ctx.fillStyle = blattFarbe;
   for (var k = 0; k < 5; k++) {
@@ -351,6 +367,8 @@ function zeichnePflanze(ctx, x, y, stufe, farben, reif, pflanzeId) {
   }
   ctx.fillStyle = farben.blattDunkel; // Herz
   ctx.beginPath(); ctx.arc(x, y, r * 0.34, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'; // dezentes Licht-Highlight
+  ctx.beginPath(); ctx.ellipse(x - r * 0.22, y - r * 0.30, r * 0.30, r * 0.16, -0.6, 0, Math.PI * 2); ctx.fill();
   if (reif && farben.frucht) { // Früchte / Blütenköpfe
     if (pflanzeId === 'sonnenblumen') {
       ctx.fillStyle = farben.frucht;
@@ -428,6 +446,9 @@ function zeichneFahrzeug(ctx, x, y, richtung, istDrescher) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(richtung, 1);
+  // weicher Schlagschatten unter dem Fahrzeug
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath(); ctx.ellipse(1, breite * 0.30, laenge * 0.58, breite * 0.62, 0, 0, Math.PI * 2); ctx.fill();
   // Räder (dunkel, mit Nabe) – hinten größer
   function rad(rx, ry, rl, rb) {
     ctx.fillStyle = '#263238';
@@ -452,6 +473,10 @@ function zeichneFahrzeug(ctx, x, y, richtung, istDrescher) {
     // Körper goldgelb
     ctx.fillStyle = '#e3b341';
     rr(ctx, -laenge / 2, -breite / 2, laenge, breite, 5); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.13)'; // Lichtkante oben
+    rr(ctx, -laenge / 2 + 2, -breite / 2 + 2, laenge - 4, breite * 0.30, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.14)'; // Schattenkante unten
+    rr(ctx, -laenge / 2 + 2, breite * 0.22, laenge - 4, breite * 0.24, 4); ctx.fill();
     ctx.fillStyle = '#c9971f'; // Heckteil
     rr(ctx, -laenge / 2, -breite / 2, laenge * 0.34, breite, 5); ctx.fill();
     // Kabine vorne
@@ -463,6 +488,10 @@ function zeichneFahrzeug(ctx, x, y, richtung, istDrescher) {
     // Traktor-Körper grün
     ctx.fillStyle = '#558b2f';
     rr(ctx, -laenge / 2, -breite / 2, laenge, breite, 5); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.13)'; // Lichtkante oben
+    rr(ctx, -laenge / 2 + 2, -breite / 2 + 2, laenge - 4, breite * 0.30, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.14)'; // Schattenkante unten
+    rr(ctx, -laenge / 2 + 2, breite * 0.22, laenge - 4, breite * 0.24, 4); ctx.fill();
     ctx.fillStyle = '#689f38'; // Motorhaube vorne
     rr(ctx, laenge * 0.10, -breite * 0.36, laenge * 0.40, breite * 0.72, 4); ctx.fill();
     // Kabine hinten
@@ -543,8 +572,9 @@ function befallZeichnen(ctx, b, h, f) {
 /* --- Apfelbaum (Welle 3): Wiese, Stamm, Krone – wächst mit dem Fortschritt --- */
 
 function baumZeichnen(ctx, b, h, f, jetzt) {
-  // Wiese als Untergrund
-  ctx.fillStyle = '#5d7d38';
+  // Wiese als Untergrund (weicher Verlauf)
+  var wiesenVerlauf = weicherVerlauf(ctx, h, '#688a42', '#4f6d2e');
+  ctx.fillStyle = wiesenVerlauf || '#5d7d38';
   ctx.fillRect(0, 0, b, h);
   var rng = feldZufall(f.id * 41 + 7);
   var i, x, y;
@@ -573,6 +603,8 @@ function baumZeichnen(ctx, b, h, f, jetzt) {
   ctx.beginPath(); ctx.arc(cx + kronenR * 0.62, kronenY + kronenR * 0.28, kronenR * 0.68, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#5d9242'; // helleres Herz
   ctx.beginPath(); ctx.arc(cx - kronenR * 0.18, kronenY - kronenR * 0.22, kronenR * 0.55, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.10)'; // weiche Schattierung unten in der Krone
+  ctx.beginPath(); ctx.ellipse(cx, kronenY + kronenR * 0.62, kronenR * 0.82, kronenR * 0.34, 0, 0, Math.PI); ctx.fill();
   // Rote Äpfel, sobald ein Satz reif hängt (feste Positionen in der Krone)
   if (f.baum.reif > 0) {
     var apfelPos = [[-0.45, -0.25], [0.35, -0.45], [0.05, 0.05], [-0.15, -0.65], [0.55, 0.15], [-0.6, 0.3]];
@@ -596,6 +628,11 @@ function baumZeichnen(ctx, b, h, f, jetzt) {
 function gewaechshausZeichnen(ctx, b, h) {
   ctx.fillStyle = 'rgba(179,229,252,0.20)'; // Glas-Tönung über dem Feld
   ctx.fillRect(0, 0, b, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.07)'; // diagonales Glanzband (moderne Glas-Reflexion)
+  ctx.beginPath();
+  ctx.moveTo(b * 0.06, h); ctx.lineTo(b * 0.36, 0);
+  ctx.lineTo(b * 0.54, 0); ctx.lineTo(b * 0.24, h);
+  ctx.closePath(); ctx.fill();
   ctx.strokeStyle = 'rgba(230,247,255,0.60)';
   ctx.lineWidth = 2.5;
   ctx.strokeRect(5, 5, b - 10, h - 10); // Außenrahmen
@@ -620,7 +657,11 @@ function zeichneFeld2D(ctx, b, h, f, jetzt) {
   ctx.clearRect(0, 0, b, h);
   if (f.baum) {
     baumZeichnen(ctx, b, h, f, jetzt);
-    ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+    if (f.baum.reif > 0) { // warmer Schimmer, wenn Äpfel reif hängen
+      ctx.fillStyle = 'rgba(242,184,75,0.08)';
+      ctx.fillRect(0, 0, b, h);
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
     ctx.lineWidth = 2;
     ctx.strokeRect(1, 1, b - 2, h - 2);
     return;
@@ -673,10 +714,19 @@ function zeichneFeld2D(ctx, b, h, f, jetzt) {
     if (f.befall) befallZeichnen(ctx, b, h, f);
   }
   if (f.gewaechshaus) gewaechshausZeichnen(ctx, b, h); // Glasdach über allem
-  // dezenter Innenrahmen
-  ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+  if (!f.aktion && f.zustand === 'erntereif') { // weicher Gold-Glow statt hartem Blinken
+    ctx.fillStyle = 'rgba(242,184,75,0.10)';
+    ctx.fillRect(0, 0, b, h);
+  }
+  var vignette = weicherVerlauf(ctx, h, 'rgba(0,0,0,0)', 'rgba(0,0,0,0.13)');
+  if (vignette) { ctx.fillStyle = vignette; ctx.fillRect(0, 0, b, h); }
+  // dezenter Innenrahmen: dunkle Tiefe + feine Lichtkante
+  ctx.strokeStyle = 'rgba(0,0,0,0.28)';
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, b - 2, h - 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(3, 3, b - 6, h - 6);
 }
 
 function feldLeinwandZeichnen(f) {
