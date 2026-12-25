@@ -16,12 +16,16 @@
   var PFLANZEN = {
     weizen:       { id: 'weizen',       name: 'Weizen',       emoji: '🌾', level: 1, saatCent: 1000,  wachstumMs: 2 * 60 * 1000,  ertrag: 10, basisCent: 300 },
     mais:         { id: 'mais',         name: 'Mais',         emoji: '🌽', level: 1, saatCent: 2000,  wachstumMs: 4 * 60 * 1000,  ertrag: 12, basisCent: 500 },
+    zuckerrueben: { id: 'zuckerrueben', name: 'Zuckerrüben',  emoji: '🍠', level: 2, saatCent: 4500,  wachstumMs: 8 * 60 * 1000,  ertrag: 13, basisCent: 1000 },
     kartoffeln:   { id: 'kartoffeln',   name: 'Kartoffeln',   emoji: '🥔', level: 2, saatCent: 3500,  wachstumMs: 6 * 60 * 1000,  ertrag: 14, basisCent: 700 },
+    raps:         { id: 'raps',         name: 'Raps',         emoji: '🌼', level: 3, saatCent: 6000,  wachstumMs: 10 * 60 * 1000, ertrag: 11, basisCent: 1500 },
     tomaten:      { id: 'tomaten',      name: 'Tomaten',      emoji: '🍅', level: 3, saatCent: 5000,  wachstumMs: 8 * 60 * 1000,  ertrag: 12, basisCent: 1100, nachwuchsMs: 4 * 60 * 1000, nachwuchsFaktor: 0.5 },
+    gurken:       { id: 'gurken',       name: 'Gurken',       emoji: '🥒', level: 3, saatCent: 7000,  wachstumMs: 11 * 60 * 1000, ertrag: 10, basisCent: 1800 },
+    erdbeeren:    { id: 'erdbeeren',    name: 'Erdbeeren',    emoji: '🍓', level: 4, saatCent: 9000,  wachstumMs: 14 * 60 * 1000, ertrag: 9,  basisCent: 2600, nachwuchsMs: 6 * 60 * 1000, nachwuchsFaktor: 0.5 },
     sonnenblumen: { id: 'sonnenblumen', name: 'Sonnenblumen', emoji: '🌻', level: 4, saatCent: 8000,  wachstumMs: 12 * 60 * 1000, ertrag: 10, basisCent: 2000 },
     kuerbis:      { id: 'kuerbis',      name: 'Kürbis',       emoji: '🎃', level: 5, saatCent: 12000, wachstumMs: 20 * 60 * 1000, ertrag: 8,  basisCent: 3800 }
   };
-  var PFLANZEN_IDS = ['weizen', 'mais', 'kartoffeln', 'tomaten', 'sonnenblumen', 'kuerbis'];
+  var PFLANZEN_IDS = ['weizen', 'mais', 'zuckerrueben', 'kartoffeln', 'raps', 'tomaten', 'gurken', 'erdbeeren', 'sonnenblumen', 'kuerbis'];
 
   // Preis je weiterer Parzelle: Feld 4 bis 12
   var FELDPREISE_CENT = [30000, 60000, 120000, 250000, 500000, 1000000, 2000000, 4000000, 7500000];
@@ -66,6 +70,16 @@
   var MARKT_SLOT_MS = 2 * 60 * 1000; // neue Preise alle 2 Minuten
   var MARKT_MIN = 0.6, MARKT_MAX = 1.6;
   var WETTER_SLOT_MS = 5 * 60 * 1000; // Wetter wechselt alle 5 Minuten
+
+  /* ---------- Welle 1: Pflanze der Woche, Markttag, Schädlinge ---------- */
+  var WOCHE_MS = 7 * 24 * 60 * 60 * 1000; // Kalenderwoche als Zeitblock ab Epoche
+  var WOCHEN_BONUS_FAKTOR = 1.3; // Pflanze der Woche: +30 % Marktpreis
+  var MARKTTAG_INTERVALL_MS = 3 * 60 * 60 * 1000; // alle 3 Stunden ein Markttag-Fenster
+  var MARKTTAG_DAUER_MS = 30 * 60 * 1000; // … das 30 Minuten dauert
+  var MARKTTAG_BONUS_FAKTOR = 1.25; // Markttag: +25 % auf alle Marktpreise
+  var SCHAEDLING_CHANCE = 0.12; // 12 % Befall-Chance je frisch gesätem Feld
+  var SCHAEDLING_FAKTOR = 0.7; // Blattläuse: Ertrag × 0,7 (−30 %)
+  var SCHAEDLING_BEHANDLUNG_CENT = 1000; // Behandlung kostet 10 €
 
   var ERFOLGE = [
     { id: 'erste-ernte',   name: 'Erste Ernte',          beschreibung: 'Ernte dein erstes Feld ab.',        pruefe: function (s) { return s.statistik.ernten >= 1; } },
@@ -118,7 +132,7 @@
     return {
       id: id, zustand: 'brach', pflanze: null,
       fortschrittMs: 0, gesamtMs: 0,
-      geduengt: false, bewaessert: false, nachwuchs: false,
+      geduengt: false, bewaessert: false, nachwuchs: false, befall: false,
       aktion: null // { typ: 'pfluegen'|'saeen'|'ernten', start, ende, pflanze }
     };
   }
@@ -175,21 +189,49 @@
   function saeDaten(s) { return MASCHINEN.saemaschine.stufen[s.maschinen.saemaschine - 1]; }
   function drescherDaten(s) { return MASCHINEN.maehdrescher.stufen[s.maschinen.maehdrescher - 1]; }
 
-  // Erwarteter Ertrag eines erntereifen/wachsenden Felds (inkl. Dünger & Ernteverlust)
+  // Erwarteter Ertrag eines erntereifen/wachsenden Felds (inkl. Dünger, Schädlings-Malus & Ernteverlust)
   function erwarteterErtrag(s, f) {
     if (!f.pflanze) return 0;
     var p = PFLANZEN[f.pflanze];
     var basis = p.ertrag * (f.nachwuchs ? (p.nachwuchsFaktor || 1) : 1);
     if (f.geduengt) basis *= DUENGER_FAKTOR;
+    if (f.befall) basis *= SCHAEDLING_FAKTOR; // Dünger-Bonus und Schädlings-Malus verrechnen sich multiplikativ
     basis *= (1 - drescherDaten(s).verlust);
     return Math.max(1, Math.round(basis));
   }
 
+  /* ---------- Pflanze der Woche & Markttag (deterministisch, Zeitstempel-basiert) ---------- */
+
+  // Jede Woche (fester 7-Tage-Block) ist eine andere Pflanze die „Pflanze der Woche“.
+  // Deterministisch aus der Wochennummer abgeleitet – auch nach Offline-Zeit korrekt.
+  function pflanzeDerWoche(jetzt) {
+    var woche = Math.floor(jetzt / WOCHE_MS);
+    var idx = Math.abs(Math.floor(woche * 2654435761) % PFLANZEN_IDS.length);
+    return PFLANZEN_IDS[idx];
+  }
+
+  // Markttag: deterministisches Fenster-Schema – in jedem 3-Stunden-Block ab der
+  // Epoche sind die ersten 30 Minuten Markttag. Kein Zufall, kein Neu-Würfeln beim Laden.
+  function markttagInfo(jetzt) {
+    var blockStart = Math.floor(jetzt / MARKTTAG_INTERVALL_MS) * MARKTTAG_INTERVALL_MS;
+    var seitStart = jetzt - blockStart;
+    if (seitStart < MARKTTAG_DAUER_MS) return { aktiv: true, restMs: MARKTTAG_DAUER_MS - seitStart, bisStartMs: 0 };
+    return { aktiv: false, restMs: 0, bisStartMs: MARKTTAG_INTERVALL_MS - seitStart };
+  }
+  function markttagAktiv(jetzt) { return markttagInfo(jetzt).aktiv; }
+
   /* ---------- Markt ---------- */
 
-  function marktPreisCent(s, pflanzeId) {
+  // Aktueller Verkaufspreis: Basispreis × Marktfaktor, plus Boni (Pflanze der Woche
+  // +30 %, Markttag +25 %). Die Boni schlagen auf den Basispreis auf und kombinieren
+  // sich multiplikativ: Basis × Faktor × 1,3 × 1,25.
+  function marktPreisCent(s, pflanzeId, jetzt) {
     var p = PFLANZEN[pflanzeId];
-    return Math.max(1, Math.round(p.basisCent * s.markt.faktoren[pflanzeId]));
+    if (typeof jetzt !== 'number') jetzt = s.zuletztAktualisiert || 0;
+    var preis = p.basisCent * (s.markt.faktoren[pflanzeId] || 1);
+    if (pflanzeDerWoche(jetzt) === pflanzeId) preis *= WOCHEN_BONUS_FAKTOR;
+    if (markttagAktiv(jetzt)) preis *= MARKTTAG_BONUS_FAKTOR;
+    return Math.max(1, Math.round(preis));
   }
 
   function aktualisiereMarkt(s, jetzt, rng) {
@@ -210,7 +252,8 @@
 
   /* ---------- Aktionen abschließen + Wachstum (Zeitstempel-basiert) ---------- */
 
-  function aktionAbschliessen(s, f, ereignisse) {
+  function aktionAbschliessen(s, f, ereignisse, rng) {
+    rng = rng || Math.random;
     var aktion = f.aktion;
     var ende = aktion.ende;
     f.aktion = null;
@@ -224,11 +267,16 @@
       f.gesamtMs = PFLANZEN[aktion.pflanze].wachstumMs;
       f.geduengt = false;
       f.nachwuchs = false;
+      // Schädlings-Ereignis: Beim Übergang in „wachsend“ (nach dem Säen) kann das
+      // Feld von Blattläusen befallen werden (Ertrag −30 %, bis es behandelt wird).
+      f.befall = rng() < SCHAEDLING_CHANCE;
       ereignisse.push({ typ: 'gesaet', feldId: f.id, pflanze: aktion.pflanze });
+      if (f.befall) ereignisse.push({ typ: 'befall', feldId: f.id, pflanze: aktion.pflanze });
     } else if (aktion.typ === 'ernten') {
       var pflanzeId = f.pflanze;
       var menge = erwarteterErtrag(s, f);
       var warNachwuchs = f.nachwuchs;
+      f.befall = false; // Mit der Ernte ist der Befall vorbei (kein neuer Wurf für den Nachwuchs)
       s.lager[pflanzeId] = (s.lager[pflanzeId] || 0) + menge;
       s.xp += menge; // XP je Ernte = Ertrag des Felds
       s.statistik.ernten += 1;
@@ -261,7 +309,7 @@
 
   // Verarbeitet alle fälligen Aktionen (chronologisch) und lässt Pflanzen wachsen.
   // Offline-Zeit (dt > 10 Min.) wächst neutral (Wetterfaktor 1,0), gedeckelt durch den Aufrufer.
-  function aktualisiere(s, jetzt) {
+  function aktualisiere(s, jetzt, rng) {
     var ereignisse = [];
     if (jetzt < s.zuletztAktualisiert) jetzt = s.zuletztAktualisiert;
     var dt = jetzt - s.zuletztAktualisiert;
@@ -277,7 +325,7 @@
       s.felder.forEach(function (f) {
         if (f.aktion && f.aktion.ende <= jetzt && (!naechstes || f.aktion.ende < naechstes.aktion.ende)) naechstes = f;
       });
-      if (naechstes) { aktionAbschliessen(s, naechstes, ereignisse); laeuft = true; }
+      if (naechstes) { aktionAbschliessen(s, naechstes, ereignisse, rng); laeuft = true; }
     }
 
     // Wachstum
@@ -356,6 +404,19 @@
     return { ok: true };
   }
 
+  // Blattläuse behandeln: kostet 10 €, entfernt den Befall sofort (wieder voller Ertrag).
+  function schaedlingBehandeln(s, feldId) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (!f.befall) return { ok: false, fehler: 'Dieses Feld hat keine Blattläuse.' };
+    if (f.aktion) return { ok: false, fehler: 'Während einer Aktion kann nicht behandelt werden.' };
+    if (f.zustand !== 'wachsend' && f.zustand !== 'erntereif') return { ok: false, fehler: 'Behandeln geht nur bei wachsenden oder erntereifen Pflanzen.' };
+    if (s.geldCent < SCHAEDLING_BEHANDLUNG_CENT) return { ok: false, fehler: 'Nicht genug Geld für die Behandlung (10 €).' };
+    s.geldCent -= SCHAEDLING_BEHANDLUNG_CENT;
+    f.befall = false;
+    return { ok: true };
+  }
+
   function erntenStarten(s, feldId, jetzt) {
     var f = feld(s, feldId);
     if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
@@ -431,7 +492,7 @@
     menge = Math.floor(menge);
     if (!menge || menge <= 0) return { ok: false, fehler: 'Nichts zu verkaufen da.' };
     if (menge > bestand) return { ok: false, fehler: 'So viel ist nicht im Silo.' };
-    var preis = marktPreisCent(s, pflanzeId);
+    var preis = marktPreisCent(s, pflanzeId, jetzt);
     var umsatz = preis * menge;
     s.lager[pflanzeId] -= menge;
     s.geldCent += umsatz;
@@ -463,6 +524,18 @@
       if (typeof s.geldCent !== 'number' || !Array.isArray(s.felder) || s.felder.length !== MAX_FELDER) return null;
       if (!s.lager || !s.maschinen || !s.markt || !s.statistik) return null;
       if (typeof s.felderBesitz !== 'number' || s.felderBesitz < 3 || s.felderBesitz > MAX_FELDER) return null;
+      // Migration älterer Spielstände (z. B. v2): neue Pflanzen und neue Feld-Werte
+      // mit Standardwerten auffüllen – nichts wird zurückgesetzt.
+      if (!s.markt.faktoren) s.markt.faktoren = {};
+      if (!s.markt.trends) s.markt.trends = {};
+      PFLANZEN_IDS.forEach(function (id) {
+        if (typeof s.lager[id] !== 'number') s.lager[id] = 0;
+        if (typeof s.markt.faktoren[id] !== 'number') s.markt.faktoren[id] = 1.0;
+        if (typeof s.markt.trends[id] !== 'number') s.markt.trends[id] = 0;
+      });
+      s.felder.forEach(function (f) {
+        if (typeof f.befall !== 'boolean') f.befall = false;
+      });
       // Zeitstempel auffrischen, damit importierte Aktions-Enden nicht rückwärts laufen
       var jetzt = Date.now();
       s.zuletztAktualisiert = jetzt;
@@ -498,6 +571,13 @@
     MASCHINEN: MASCHINEN, MASCHINEN_LEVEL: MASCHINEN_LEVEL,
     SILO_STUFEN: SILO_STUFEN, MARKT_SLOT_MS: MARKT_SLOT_MS, MARKT_MIN: MARKT_MIN, MARKT_MAX: MARKT_MAX,
     WETTER_SLOT_MS: WETTER_SLOT_MS, ERFOLGE: ERFOLGE,
+    WOCHE_MS: WOCHE_MS, WOCHEN_BONUS_FAKTOR: WOCHEN_BONUS_FAKTOR,
+    MARKTTAG_INTERVALL_MS: MARKTTAG_INTERVALL_MS, MARKTTAG_DAUER_MS: MARKTTAG_DAUER_MS,
+    MARKTTAG_BONUS_FAKTOR: MARKTTAG_BONUS_FAKTOR,
+    SCHAEDLING_CHANCE: SCHAEDLING_CHANCE, SCHAEDLING_FAKTOR: SCHAEDLING_FAKTOR,
+    SCHAEDLING_BEHANDLUNG_CENT: SCHAEDLING_BEHANDLUNG_CENT,
+    pflanzeDerWoche: pflanzeDerWoche, markttagInfo: markttagInfo, markttagAktiv: markttagAktiv,
+    schaedlingBehandeln: schaedlingBehandeln,
     neuesSpiel: neuesSpiel, levelFuerXp: levelFuerXp, xpSchritt: xpSchritt, xpSchwelle: xpSchwelle,
     wetterFuerSlot: wetterFuerSlot, wetterJetzt: wetterJetzt,
     siloKapazitaet: siloKapazitaet, siloBestand: siloBestand, siloFrei: siloFrei,

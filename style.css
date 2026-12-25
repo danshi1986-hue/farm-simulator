@@ -56,6 +56,11 @@ button { font: inherit; cursor: pointer; }
   background: #3a2f14; border: 1px solid var(--gold); border-radius: 12px;
   font-size: 0.95rem; line-height: 1.45;
 }
+.hinweis.markttag {
+  background: #274016; border-color: var(--akzent);
+  font-weight: 700; text-align: center;
+}
+#marktInfo { margin: 10px 0 0; }
 .toast {
   position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%);
   background: var(--flaeche-2); border: 1px solid var(--akzent);

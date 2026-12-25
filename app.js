@@ -76,13 +76,22 @@ function kopfAktualisieren() {
   if (w.id === 'regen') wText += ' (+20 %)';
   if (w.id === 'duerre') wText += ' (−20 %)';
   document.getElementById('wetterAnzeige').textContent = wText;
+  // Markttag-Banner mit Countdown (nur sichtbar, solange der Markttag läuft)
+  var mt = L.markttagInfo(jetzt);
+  var banner = document.getElementById('markttagBanner');
+  if (mt.aktiv) {
+    banner.textContent = '🏪 Markttag! Alle Preise +25 % – noch ' + sekundenText(mt.restMs);
+    banner.classList.remove('versteckt');
+  } else {
+    banner.classList.add('versteckt');
+  }
 }
 
 /* ---------- Felder-Ansicht ---------- */
 
 function feldSignatur() {
   return zustand.felder.map(function (f) {
-    return [f.zustand, f.pflanze || '', f.aktion ? f.aktion.typ : '', f.geduengt ? 1 : 0, f.bewaessert ? 1 : 0, f.nachwuchs ? 1 : 0].join(',');
+    return [f.zustand, f.pflanze || '', f.aktion ? f.aktion.typ : '', f.geduengt ? 1 : 0, f.bewaessert ? 1 : 0, f.nachwuchs ? 1 : 0, f.befall ? 1 : 0].join(',');
   }).join('|') + '#' + zustand.felderBesitz;
 }
 
@@ -116,13 +125,15 @@ function feldKarteHtml(f) {
     var prozent = Math.floor(f.fortschrittMs / f.gesamtMs * 100);
     var rest = f.gesamtMs - f.fortschrittMs;
     status = prozent + ' % · noch <span data-zeit="' + f.id + '">' + sekundenText(rest) + '</span>' +
-      (f.geduengt ? '<br>🧪 gedüngt' : '') + (f.bewaessert ? ' · 💧' : '');
+      (f.geduengt ? '<br>🧪 gedüngt' : '') + (f.bewaessert ? ' · 💧' : '') +
+      (f.befall ? '<br>🐛 Blattläuse! Ertrag −30 %' : '');
     balken = '<div class="fortschritt"><div data-balken="' + f.id + '" style="width:' + prozent + '%"></div></div>';
   } else if (f.zustand === 'erntereif') {
     klasse += ' feld-erntereif';
     var p2 = L.PFLANZEN[f.pflanze];
     name = p2.name;
-    status = 'Erntereif! Ertrag: ' + L.erwarteterErtrag(zustand, f) + ' Stück';
+    status = 'Erntereif! Ertrag: ' + L.erwarteterErtrag(zustand, f) + ' Stück' +
+      (f.befall ? '<br>🐛 Blattläuse! Ertrag −30 %' : '');
   }
   return '<button class="' + klasse + '" data-feld="' + f.id + '">' +
     leinwand +
@@ -192,8 +203,12 @@ function feldZufall(samen) {
 var PFLANZEN_FARBEN = {
   weizen:       { blatt: '#7fae4c', blattDunkel: '#5d8a36', reif: '#d9a92c' },
   mais:         { blatt: '#3e7d32', blattDunkel: '#2c5c24', reif: '#c9971f' },
+  zuckerrueben: { blatt: '#5d9242', blattDunkel: '#47702f', reif: '#6d9c4a', frucht: '#c9a3d6' },
   kartoffeln:   { blatt: '#5d9242', blattDunkel: '#47702f', reif: '#6d9c4a' },
+  raps:         { blatt: '#5d9242', blattDunkel: '#47702f', reif: '#e8c51a', frucht: '#f7d038' },
   tomaten:      { blatt: '#4e8d3a', blattDunkel: '#3a6d2b', reif: '#4e8d3a', frucht: '#d23c2a' },
+  gurken:       { blatt: '#4e8d3a', blattDunkel: '#3a6d2b', reif: '#4e8d3a', frucht: '#33691e' },
+  erdbeeren:    { blatt: '#4e8d3a', blattDunkel: '#3a6d2b', reif: '#4e8d3a', frucht: '#d23c2a' },
   sonnenblumen: { blatt: '#5d9242', blattDunkel: '#47702f', reif: '#5d9242', frucht: '#f2c618' },
   kuerbis:      { blatt: '#4e7d32', blattDunkel: '#3a5f24', reif: '#4e7d32', frucht: '#e07b24' }
 };
@@ -297,7 +312,14 @@ function zeichnePflanze(ctx, x, y, stufe, farben, reif, pflanzeId) {
       ctx.fillStyle = farben.frucht;
       ctx.beginPath(); ctx.arc(x + r * 0.5, y + r * 0.45, r * 0.48, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(x - r * 0.55, y + r * 0.3, r * 0.36, 0, Math.PI * 2); ctx.fill();
-    } else { // Tomaten: rote Punkte in der Pflanze
+    } else if (pflanzeId === 'gurken') {
+      // Gurken: längliche dunkelgrüne Früchte an der Pflanze
+      ctx.fillStyle = farben.frucht;
+      ctx.save(); ctx.translate(x - r * 0.35, y + r * 0.25); ctx.rotate(0.6);
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.52, r * 0.20, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.translate(x + r * 0.4, y - r * 0.1); ctx.rotate(-0.5);
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.44, r * 0.18, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    } else { // Tomaten & Erdbeeren: rote Punkte · Raps: gelbe Blüten · Zuckerrüben: helle Köpfe
       ctx.fillStyle = farben.frucht;
       ctx.beginPath(); ctx.arc(x - r * 0.4, y - r * 0.2, r * 0.26, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(x + r * 0.35, y + r * 0.3, r * 0.26, 0, Math.PI * 2); ctx.fill();
@@ -444,6 +466,31 @@ function bahnClip(ctx, b, h, bahn, deckung, malen) {
   ctx.restore();
 }
 
+/* --- Blattlaus-Befall: dunkle Punkte auf den Pflanzen + Käfer-Markierung --- */
+
+function befallZeichnen(ctx, b, h, f) {
+  var rng = feldZufall(f.id * 29 + 11);
+  ctx.fillStyle = 'rgba(26,18,8,0.85)'; // Blattläuse als dunkle Punkte
+  for (var i = 0; i < 16; i++) {
+    var x = 8 + rng() * (b - 16);
+    var y = 8 + rng() * (h - 16);
+    ctx.beginPath(); ctx.arc(x, y, 1.6 + rng() * 1.4, 0, Math.PI * 2); ctx.fill();
+  }
+  // Käfer-Markierung oben rechts: dunkler Körper mit Beinen
+  var kx = b - 20, ky = 16;
+  ctx.strokeStyle = '#1a1208'; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(kx - 6, ky - 5); ctx.lineTo(kx - 10, ky - 8);
+  ctx.moveTo(kx - 6, ky + 5); ctx.lineTo(kx - 10, ky + 8);
+  ctx.moveTo(kx + 6, ky - 5); ctx.lineTo(kx + 10, ky - 8);
+  ctx.moveTo(kx + 6, ky + 5); ctx.lineTo(kx + 10, ky + 8);
+  ctx.stroke();
+  ctx.fillStyle = '#1a1208';
+  ctx.beginPath(); ctx.ellipse(kx, ky, 7, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(240,230,200,0.7)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(kx - 7, ky); ctx.lineTo(kx + 7, ky); ctx.stroke();
+}
+
 /* --- Haupt-Zeichenfunktion je Feld --- */
 
 function zeichneFeld2D(ctx, b, h, f, jetzt) {
@@ -489,9 +536,11 @@ function zeichneFeld2D(ctx, b, h, f, jetzt) {
   } else if (f.zustand === 'wachsend') {
     bodenFurchen(ctx, b, h, false);
     pflanzenFeld(ctx, b, h, f, wachstumsStufe(f), false);
+    if (f.befall) befallZeichnen(ctx, b, h, f);
   } else if (f.zustand === 'erntereif') {
     bodenFurchen(ctx, b, h, false);
     pflanzenFeld(ctx, b, h, f, 3, true);
+    if (f.befall) befallZeichnen(ctx, b, h, f);
   }
   // dezenter Innenrahmen
   ctx.strokeStyle = 'rgba(0,0,0,0.30)';
@@ -573,6 +622,7 @@ function blattRendern() {
   } else if (f.zustand === 'gepfluegt') {
     html += '<p>Das Feld ist gepflügt. Wähle eine Pflanze zum Säen:</p><div class="pflanzen-liste" style="margin-top:10px">';
     var lvl = L.levelFuerXp(zustand.xp).level;
+    var wochenPflanze = L.pflanzeDerWoche(jetzt);
     L.PFLANZEN_IDS.forEach(function (pid) {
       var p = L.PFLANZEN[pid];
       var gesperrt = lvl < p.level;
@@ -580,9 +630,9 @@ function blattRendern() {
       var gewinn = p.ertrag * p.basisCent - p.saatCent;
       html += '<button class="pflanze-knopf" data-saat="' + pid + '"' + (gesperrt || zuTeuer ? ' disabled' : '') + '>' +
         '<span class="waren-emoji">' + p.emoji + '</span>' +
-        '<span class="waren-info"><span class="waren-name">' + p.name + '</span><br>' +
+        '<span class="waren-info"><span class="waren-name">' + p.name + (pid === wochenPflanze ? ' ⭐' : '') + '</span><br>' +
         '<span class="waren-details">Saat ' + L.formatGeld(p.saatCent) + ' · wächst ' + L.formatDauer(p.wachstumMs) + ' · Ertrag ' + p.ertrag + ' Stück' +
-        (p.nachwuchsMs ? ' · 2. Ernte möglich' : '') + '</span></span>' +
+        (p.nachwuchsMs ? ' · 2. Ernte möglich' : '') + (pid === wochenPflanze ? ' · ⭐ Pflanze der Woche (+30 % Preis)' : '') + '</span></span>' +
         '<span class="waren-details">' + (gesperrt ? 'ab Level ' + p.level : '≈ +' + L.formatGeld(gewinn)) + '</span></button>';
     });
     html += '</div>';
@@ -591,7 +641,11 @@ function blattRendern() {
     var prozent = Math.floor(f.fortschrittMs / f.gesamtMs * 100);
     html += '<p>' + pw.emoji + ' <strong>' + pw.name + '</strong>' + (f.nachwuchs ? ' (Nachwuchs – 2. Ernte)' : '') + ' wächst: ' + prozent + ' %</p>' +
       '<div class="fortschritt" style="margin:12px 0"><div data-balken style="width:' + prozent + '%"></div></div>' +
-      '<p class="fussnote">Noch etwa ' + sekundenText(f.gesamtMs - f.fortschrittMs) + ' · Erwarteter Ertrag: ' + L.erwarteterErtrag(zustand, f) + ' Stück' + (f.geduengt ? ' (inkl. Dünger +50 %)' : '') + '</p>';
+      '<p class="fussnote">Noch etwa ' + sekundenText(f.gesamtMs - f.fortschrittMs) + ' · Erwarteter Ertrag: ' + L.erwarteterErtrag(zustand, f) + ' Stück' + (f.geduengt ? ' (inkl. Dünger +50 %)' : '') + (f.befall ? ' (inkl. Blattläuse −30 %)' : '') + '</p>';
+    if (f.befall) {
+      html += '<p style="color:var(--rot)">🐛 <strong>Blattlaus-Befall!</strong> Ohne Behandlung gibt es 30 % weniger Ertrag.</p>' +
+        '<button class="knopf gross" data-aktion="behandeln">🐛 Blattläuse behandeln – ' + L.formatGeld(L.SCHAEDLING_BEHANDLUNG_CENT) + ' (wieder voller Ertrag)</button>';
+    }
     if (!f.geduengt) {
       html += '<button class="knopf gross" data-aktion="duengen">🧪 Düngen – ' + L.formatGeld(L.DUENGER_KOSTEN_CENT) + ' (+50 % Ertrag)</button>';
     } else {
@@ -603,12 +657,16 @@ function blattRendern() {
     var frei = L.siloFrei(zustand);
     html += '<p>' + pe.emoji + ' <strong>' + pe.name + '</strong> ist erntereif!</p>' +
       '<p class="fussnote">Ertrag: ' + menge + ' Stück · Freier Platz im Silo: ' + frei + ' Stück</p>';
+    if (f.befall) {
+      html += '<p style="color:var(--rot)">🐛 <strong>Blattlaus-Befall!</strong> Der Ertrag ist schon um 30 % gekürzt – behandeln stellt den vollen Ertrag wieder her.</p>' +
+        '<button class="knopf gross" data-aktion="behandeln">🐛 Blattläuse behandeln – ' + L.formatGeld(L.SCHAEDLING_BEHANDLUNG_CENT) + ' (wieder voller Ertrag)</button>';
+    }
     if (frei < menge) {
       html += '<p style="color:var(--rot)">⚠️ Das Silo ist zu voll für diese Ernte. Verkaufe erst Ware oder baue das Silo aus.</p>';
     } else {
       html += '<button class="knopf gross" data-aktion="ernten">🌾 Ernten (' + sekundenText(L.MASCHINEN.maehdrescher.stufen[zustand.maschinen.maehdrescher - 1].erntenMs) + ')</button>';
     }
-    if (pe.nachwuchsMs && !f.nachwuchs) html += '<p class="fussnote">Tomaten wachsen nach der Ernte noch einmal nach (2. Ernte mit halbem Ertrag).</p>';
+    if (pe.nachwuchsMs && !f.nachwuchs) html += '<p class="fussnote">' + pe.name + ' wachsen nach der Ernte noch einmal nach (2. Ernte mit halbem Ertrag).</p>';
   }
 
   // Bewässerung (für jedes eigene Feld, solange nicht vorhanden)
@@ -630,17 +688,28 @@ function preisKlasse(faktor) {
 function trendSymbol(t) { return t > 0 ? '▲' : (t < 0 ? '▼' : '•'); }
 
 function marktRendern() {
+  var jetzt = Date.now();
+  var wochenPflanze = L.pflanzeDerWoche(jetzt);
+  var mt = L.markttagInfo(jetzt);
+  var info = '⭐ <strong>Pflanze der Woche: ' + L.PFLANZEN[wochenPflanze].name + '</strong> – +30 % Preis auf diese Ware.';
+  if (mt.aktiv) info += '<br>🏪 <strong>Markttag läuft!</strong> Alle Preise +25 % – noch ' + sekundenText(mt.restMs) + '.';
+  else info += '<br>🏪 Nächster Markttag in ' + L.formatDauer(mt.bisStartMs) + ' (30 Min. lang alle Preise +25 %).';
+  document.getElementById('marktInfo').innerHTML = info;
   var html = '';
   L.PFLANZEN_IDS.forEach(function (pid) {
     var p = L.PFLANZEN[pid];
     var bestand = zustand.lager[pid] || 0;
-    var preis = L.marktPreisCent(zustand, pid);
+    var preis = L.marktPreisCent(zustand, pid, jetzt);
     var faktor = zustand.markt.faktoren[pid];
+    var effFaktor = faktor * (pid === wochenPflanze ? L.WOCHEN_BONUS_FAKTOR : 1) * (mt.aktiv ? L.MARKTTAG_BONUS_FAKTOR : 1);
+    var boni = '';
+    if (pid === wochenPflanze) boni += ' · ⭐ Woche +30 %';
+    if (mt.aktiv) boni += ' · 🏪 Markttag +25 %';
     html += '<div class="karte"><div class="waren-zeile">' +
       '<span class="waren-emoji">' + p.emoji + '</span>' +
-      '<span class="waren-info"><span class="waren-name">' + p.name + '</span><br>' +
-      '<span class="waren-details">Im Silo: <span data-bestand="' + pid + '">' + bestand + '</span> Stück · Basispreis ' + L.formatGeld(p.basisCent) + '</span></span>' +
-      '<span class="' + preisKlasse(faktor) + '"><span data-preis="' + pid + '">' + L.formatGeld(preis) + '</span> <span class="trend">' + trendSymbol(zustand.markt.trends[pid]) + '</span></span></div>' +
+      '<span class="waren-info"><span class="waren-name">' + p.name + (pid === wochenPflanze ? ' ⭐' : '') + '</span><br>' +
+      '<span class="waren-details">Im Silo: <span data-bestand="' + pid + '">' + bestand + '</span> Stück · Basispreis ' + L.formatGeld(p.basisCent) + boni + '</span></span>' +
+      '<span class="' + preisKlasse(effFaktor) + '"><span data-preis="' + pid + '">' + L.formatGeld(preis) + '</span> <span class="trend">' + trendSymbol(zustand.markt.trends[pid]) + '</span></span></div>' +
       '<div class="verkauf-reihe">' +
       '<input class="menge-eingabe" type="number" min="1" inputmode="numeric" placeholder="Menge" id="menge-' + pid + '">' +
       '<button class="knopf" data-verkauf="' + pid + '"' + (bestand <= 0 ? ' disabled' : '') + '>Verkaufen</button>' +
@@ -652,9 +721,10 @@ function marktRendern() {
 }
 
 function marktPreiseAktualisieren() {
+  var jetzt = Date.now();
   L.PFLANZEN_IDS.forEach(function (pid) {
     var preisEl = document.querySelector('[data-preis="' + pid + '"]');
-    if (preisEl) preisEl.textContent = L.formatGeld(L.marktPreisCent(zustand, pid));
+    if (preisEl) preisEl.textContent = L.formatGeld(L.marktPreisCent(zustand, pid, jetzt));
     var bestandEl = document.querySelector('[data-bestand="' + pid + '"]');
     if (bestandEl) bestandEl.textContent = zustand.lager[pid] || 0;
   });
@@ -810,9 +880,10 @@ function verdrahten() {
     if (typ === 'pfluegen') r = L.pfluegenStarten(zustand, offenesFeld, jetzt);
     if (typ === 'ernten') r = L.erntenStarten(zustand, offenesFeld, jetzt);
     if (typ === 'duengen') r = L.duengen(zustand, offenesFeld);
+    if (typ === 'behandeln') r = L.schaedlingBehandeln(zustand, offenesFeld);
     if (typ === 'bewaesserung') r = L.bewaesserungKaufen(zustand, offenesFeld);
     if (r && ergebnisAnzeigen(r)) {
-      toast({ pfluegen: 'Pflügen gestartet', ernten: 'Ernte gestartet', duengen: 'Feld gedüngt (+50 % Ertrag)', bewaesserung: 'Bewässerung gebaut' }[typ] || 'Erledigt');
+      toast({ pfluegen: 'Pflügen gestartet', ernten: 'Ernte gestartet', duengen: 'Feld gedüngt (+50 % Ertrag)', behandeln: 'Blattläuse behandelt – wieder voller Ertrag', bewaesserung: 'Bewässerung gebaut' }[typ] || 'Erledigt');
     }
     nachAktion();
   });
@@ -939,6 +1010,8 @@ function start() {
       if (offenesFeld) blattRendern();
       var ernte = ereignisse.filter(function (e) { return e.typ === 'geerntet'; })[0];
       if (ernte) toast('🌾 ' + L.PFLANZEN[ernte.pflanze].name + ' geerntet: +' + ernte.menge + ' Stück ins Silo');
+      var befall = ereignisse.filter(function (e) { return e.typ === 'befall'; })[0];
+      if (befall) toast('🐛 Blattläuse auf Feld ' + befall.feldId + '! Tippe das Feld an und behandle es für 10 €.', true);
     } else {
       felderFortschrittAktualisieren();
       traktorSchleifePruefen();
