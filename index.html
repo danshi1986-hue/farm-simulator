@@ -36,21 +36,30 @@
 </header>
 
 <div class="hinweis markttag versteckt" id="markttagBanner"></div>
+<div class="hinweis fest versteckt" id="erntefestBanner"></div>
+<div class="hinweis geschenk versteckt" id="geschenkBanner"></div>
 <div class="hinweis versteckt" id="offlineHinweis"></div>
 <div class="toast versteckt" id="toast"></div>
 
 <main>
   <!-- FELDER -->
   <section class="ansicht aktiv" id="ansicht-felder">
+    <div class="felder-kopf">
+      <div class="naechste-zeile versteckt" id="naechsteZeile"></div>
+      <button class="knopf sekundaer" id="alleErntenKnopf" disabled>🧺 Alle ernten</button>
+    </div>
     <div class="feld-raster" id="feldRaster"></div>
-    <p class="fussnote">Tippe auf ein Feld, um es zu bearbeiten. Neue Felder kaufst du direkt im Raster.</p>
+    <p class="fussnote">Tippe auf ein Feld, um es zu bearbeiten. Neue Felder kaufst du direkt im Raster. Mit „Alle ernten“ erntest du alle erntereifen Felder auf einmal (was wegen vollem Silo nicht geht, bleibt stehen).</p>
   </section>
 
   <!-- AUFTRÄGE -->
   <section class="ansicht" id="ansicht-auftraege">
     <h2>Aufträge vom Dorf</h2>
-    <p class="fussnote">Das Dorf bestellt Ware bei dir: Liefere die gewünschte Menge aus deinem Silo, bevor die Zeit abläuft. Als Belohnung gibt es den aktuellen Warenwert <strong>+ 50 % Bonus</strong> und XP. Abgelaufene Aufträge verfallen ohne Strafe und werden ersetzt – ablehnen geht auch jederzeit.</p>
+    <p class="fussnote">Das Dorf bestellt Ware bei dir: Liefere die gewünschte Menge aus deinem Silo, bevor die Zeit abläuft. Als Belohnung gibt es den aktuellen Warenwert <strong>+ 50 % Bonus</strong> und XP. In der 🎉 <strong>Erntefest-Woche</strong> (einmal im Monat) gibt es sogar <strong>+ 100 % Bonus</strong>. Abgelaufene Aufträge verfallen ohne Strafe und werden ersetzt – ablehnen geht auch jederzeit.</p>
     <div id="auftragListe"></div>
+    <h2>Wochen-Ziele</h2>
+    <p class="fussnote">Jeden Montag gibt es <strong>3 neue Wochen-Ziele</strong>. Erfüllte Ziele zahlen ihre Belohnung automatisch aus; nicht erfüllte verfallen am Montag ohne Strafe.</p>
+    <div id="zielListe"></div>
   </section>
 
   <!-- MARKT -->
@@ -59,15 +68,28 @@
       <h2>Markt &amp; Silo</h2>
       <button class="knopf sekundaer" id="allesVerkaufenKnopf">Alles verkaufen</button>
     </div>
-    <p class="fussnote">Die Preise schwanken alle 2 Minuten zwischen 60 % und 160 % des Basispreises. ▲ = Preis steigt, ▼ = Preis fällt. Bei schlechten Preisen lohnt es sich, die Ernte im Silo zu lagern. Dazu kommen Boni für Pflanzen: Die ⭐ Pflanze der Woche bringt +30 %, am 🏪 Markttag (alle 3 Stunden, 30 Minuten lang) gibt es +25 % auf alle Pflanzen. Für Honig, Eier, Mehl, Öl und Äpfel gelten nur die normalen Marktpreise (keine Boni).</p>
+    <p class="fussnote">Die Preise schwanken alle 2 Minuten zwischen 60 % und 160 % des Basispreises. ▲ = Preis steigt, ▼ = Preis fällt. Bei schlechten Preisen lohnt es sich, die Ernte im Silo zu lagern. Dazu kommen Boni für Pflanzen: Die ⭐ Pflanze der Woche bringt +30 %, am 🏪 Markttag (alle 3 Stunden, 30 Minuten lang) gibt es +25 % auf alle Pflanzen. Für Honig, Eier, Mehl, Öl, Äpfel, Brot, Marmelade und Trauben gelten nur die normalen Marktpreise (keine Boni). Ein ⭐ bei einer Ware heißt: Top-Preis (mindestens 140 %) – jetzt verkaufen lohnt sich besonders.</p>
+    <div class="markt-steuerung">
+      <label class="waren-details" for="marktSortierung">Sortierung:</label>
+      <select class="auswahl" id="marktSortierung">
+        <option value="standard">Standard</option>
+        <option value="trend">Preis-Trend (beste Preise zuerst)</option>
+        <option value="bestand">Bestand (meiste zuerst)</option>
+        <option value="wert">Warenwert (höchster zuerst)</option>
+      </select>
+      <label class="pruef-etikett"><input type="checkbox" id="marktNurBestand"> Nur Waren mit Bestand</label>
+    </div>
     <div class="hinweis" id="marktInfo"></div>
     <div id="marktListe"></div>
   </section>
 
   <!-- VERARBEITUNG -->
   <section class="ansicht" id="ansicht-verarbeitung">
-    <h2>Verarbeitung</h2>
-    <p class="fussnote">In der Mühle und der Ölpresse veredelst du deine Ernte zu wertvolleren Waren: Aus Weizen wird Mehl, aus Sonnenblumen wird Öl. Jede Verarbeitung läuft als Timer (auch wenn die App zu ist, bis 8 Stunden) – danach holst du die fertige Ware hier ins Silo ab. Pro Gebäude läuft immer nur eine Verarbeitung. Für Mehl, Öl und Äpfel gelten die normalen Marktpreise (keine Wochen-/Markttag-Boni).</p>
+    <div class="markt-kopf">
+      <h2>Verarbeitung</h2>
+      <button class="knopf sekundaer" id="verarbeitungAllesKnopf">📦 Alles abholen</button>
+    </div>
+    <p class="fussnote">In Mühle, Ölpresse, Bäckerei und Marmeladen-Kocher veredelst du deine Ernte zu wertvolleren Waren: Aus Weizen wird Mehl, aus Mehl wird Brot, aus Sonnenblumen wird Öl, aus Erdbeeren wird Marmelade. Jede Verarbeitung läuft als Timer (auch wenn die App zu ist, bis 8 Stunden) – danach holst du die fertige Ware hier ins Silo ab. Pro Gebäude läuft immer nur eine Verarbeitung. Für Mehl, Öl, Äpfel, Brot, Marmelade und Trauben gelten die normalen Marktpreise (keine Wochen-/Markttag-Boni).</p>
     <div id="verarbeitungListe"></div>
   </section>
 
@@ -82,6 +104,11 @@
   <section class="ansicht" id="ansicht-upgrades">
     <h2>Upgrades</h2>
     <div id="upgradeListe"></div>
+    <button class="knopf sekundaer gross" id="tiereSammelnKnopf">🍯🥚 Honig &amp; Eier einsammeln</button>
+    <div class="karte">
+      <div class="karte-titel">🍇 Weinreben <span class="abzeichen">pro Feld · dauerhaft</span></div>
+      <p>Für <strong>4.500 €</strong> wird ein freies (braches) Feld <strong>dauerhaft</strong> zum Weinberg – wie beim Apfelbaum gibt es kein Zurück. Die Reben wachsen <strong>45 Min.</strong>, danach reifen <strong>alle 20 Min. 5 Trauben</strong> (14 € pro Stück im Markt). Maximal <strong>2 Weinberge</strong> pro Hof (zusätzlich zu den 2 Apfelbäumen möglich). Kaufbar im Feld-Menü eines brachen Felds.</p>
+    </div>
     <div class="karte">
       <div class="karte-titel">🧪 Dünger <span class="abzeichen">pro Feld</span></div>
       <p>Düngen kostet <strong>15 € pro Feld</strong> und gibt <strong>+50 % Ertrag</strong>. Du düngst direkt im Feld-Menü, solange die Pflanze wächst (einmal pro Wachstumsrunde).</p>
@@ -104,10 +131,17 @@
   <section class="ansicht" id="ansicht-statistik">
     <h2>Statistik</h2>
     <div class="karte" id="statistikKarte"></div>
+    <h2>Sammel-Album</h2>
+    <p class="fussnote">Jede Ware, die du mindestens einmal erntest oder herstellst, wird hier farbig. Für jede erstmals gesammelte Ware gibt es <strong>+50 €</strong>, für das komplette Album einmalig <strong>+500 €</strong>.</p>
+    <div id="albumListe"></div>
     <h2>Erfolge</h2>
     <div id="erfolgeListe"></div>
     <h2>Einstellungen</h2>
     <div class="karte">
+      <div class="knopf-reihe">
+        <button class="knopf sekundaer" id="tonSchalter">🔊 Töne: An</button>
+        <button class="knopf sekundaer" id="vibrationSchalter">📳 Vibration: An</button>
+      </div>
       <div class="knopf-reihe">
         <button class="knopf sekundaer" id="exportKnopf">Spielstand exportieren</button>
         <button class="knopf sekundaer" id="importKnopf">Spielstand importieren</button>
@@ -139,9 +173,20 @@
         <li><strong>🌳 Apfelbaum (3.000 €):</strong> Im Feld-Menü eines brachen Felds pflanzt du einen Apfelbaum – <strong>dauerhaft</strong>, das Feld ist dann kein Acker mehr (max. 2 Bäume). Er wächst 30 Min. und trägt danach alle 15 Min. 6 Äpfel, die am Baum warten, bis du sie per Antippen erntest.</li>
         <li><strong>🏠 Gewächshaus (5.000 € pro Feld):</strong> Im Feld-Menü baust du ein Gewächshaus: Dort wächst alles dauerhaft <strong>30 % schneller</strong>, und Wetter (Regen/Dürre) hat auf diesem Feld <strong>keinen Effekt</strong> mehr – das Klima im Haus ist konstant. In der 2D-Ansicht erkennst du es am Glasdach.</li>
         <li><strong>🎁 Zufalls-Funde:</strong> Bei jeder Feld-Ernte hast du eine kleine Chance (5 %) auf einen Fund: eine <strong>alte Münze (+50 €)</strong>, eine <strong>Vogelscheuche</strong> (dein nächstes Säen ist gratis) oder ein <strong>Glücksklee</strong> (dein nächster Verkauf bringt +10 %). Gefundene Schätze zählt die Statistik mit.</li>
+        <li><strong>🎁 Tagesgeschenk:</strong> An jedem neuen Tag wartet oben ein Geschenk auf dich (25 € bis 150 €, an Tag 7 plus eine Gratis-Düngung). Die 7-Tage-Reihe wiederholt sich – und wenn du einen Tag auslässt, geht <strong>nichts verloren</strong>, die Reihe pausiert einfach.</li>
+        <li><strong>🧺 Sammel-Aktionen:</strong> Mit „Alle ernten“ über dem Feld-Raster erntest du alle reifen Felder auf einmal; in der Verarbeitung gibt es „Alles abholen“, bei den Upgrades „Honig &amp; Eier einsammeln“. Was wegen vollem Silo nicht geht, bleibt stehen und wird gemeldet. Die roten Zähler an den Menü-Knöpfen zeigen dir, wo etwas fertig ist.</li>
+        <li><strong>🧑‍🌾 Erntehelfer Karl (150 € für 30 Min.):</strong> Karl erntet erntereife Felder, holt fertige Verarbeitung ab und sammelt Honig &amp; Eier ein – auch wenn die App zu ist (bis 2 Stunden am Stück). Pflügen und Säen macht er nicht, und Funde gibt es nur bei deiner eigenen Ernte. Anheuern in den Upgrades.</li>
+        <li><strong>🥖 Bäckerei (ab Level 7, 8.000 €):</strong> In der Verarbeitung bäckst du <strong>5 Mehl zu 3 Brot</strong> (Dauer 4 Min., Brot = 30 € pro Stück).</li>
+        <li><strong>🫙 Marmeladen-Kocher (ab Level 6, 5.000 €):</strong> Kocht <strong>6 Erdbeeren zu 3 Marmelade</strong> (Dauer 6 Min., Marmelade = 55 € pro Stück).</li>
+        <li><strong>♻️ Kompost-Tonne (ab Level 3, 1.200 €):</strong> Aus <strong>8 Stück</strong> beliebiger Feld-, Baum- oder Rebenfrucht wird in 8 Min. <strong>1 Kompost</strong> (max. 5 im Lager). Damit düngst du im Feld-Menü gratis (+50 % Ertrag).</li>
+        <li><strong>🍇 Weinreben (4.500 € pro Feld):</strong> Wie der Apfelbaum <strong>dauerhaft</strong> (max. 2 Weinberge, zusätzlich zu den Bäumen). Sie wachsen 45 Min. und tragen danach alle 20 Min. 5 Trauben (14 € pro Stück).</li>
+        <li><strong>🎯 Wochen-Ziele:</strong> Jeden Montag gibt es in der Aufträge-Ansicht 3 neue Ziele (z. B. Stückzahlen ernten oder Aufträge erfüllen) mit 200–400 € Belohnung plus XP – Auszahlung automatisch, Verfall ohne Strafe.</li>
+        <li><strong>🎉 Erntefest-Woche:</strong> Einmal im Monat (die erste volle Woche) geben Dorf-Aufträge <strong>+100 % Bonus</strong> statt +50 % – ein Banner oben zeigt die Festwoche an.</li>
+        <li><strong>📖 Sammel-Album:</strong> In der Statistik sammelst du alle 18 Waren: Jede erstmals geerntete oder hergestellte Ware bringt +50 €, das komplette Album einmalig +500 €.</li>
+        <li><strong>🔊 Töne &amp; Vibration:</strong> Kleine Töne bei Ernte, Verkauf und Funden sowie eine kurze Vibration, wenn etwas fertig wird, kannst du in den Einstellungen (Statistik) an- und ausschalten.</li>
       </ol>
     </div>
-    <p class="fussnote">Chantis Farm · Version 6 · Alle Daten bleiben lokal auf diesem Gerät.</p>
+    <p class="fussnote">Chantis Farm · Version 7 · Alle Daten bleiben lokal auf diesem Gerät.</p>
   </section>
 </main>
 

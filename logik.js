@@ -100,9 +100,12 @@
     eier:   { id: 'eier',   name: 'Eier',   emoji: '🥚', basisCent: 800 },
     mehl:   { id: 'mehl',   name: 'Mehl',   emoji: '🥣', basisCent: 1200 },
     oel:    { id: 'oel',    name: 'Öl',     emoji: '🛢️', basisCent: 5500 },
-    aepfel: { id: 'aepfel', name: 'Äpfel',  emoji: '🍎', basisCent: 900 }
+    aepfel: { id: 'aepfel', name: 'Äpfel',  emoji: '🍎', basisCent: 900 },
+    brot:   { id: 'brot',   name: 'Brot',   emoji: '🍞', basisCent: 3000 },
+    marmelade: { id: 'marmelade', name: 'Marmelade', emoji: '🫙', basisCent: 5500 },
+    trauben: { id: 'trauben', name: 'Trauben', emoji: '🍇', basisCent: 1400 }
   };
-  var WAREN_IDS = ['honig', 'eier', 'mehl', 'oel', 'aepfel'];
+  var WAREN_IDS = ['honig', 'eier', 'mehl', 'oel', 'aepfel', 'brot', 'marmelade', 'trauben'];
   var ALLE_WAREN_IDS = PFLANZEN_IDS.concat(WAREN_IDS);
 
   /* ---------- Welle 3: Mühle, Ölpresse, Obstbaum, Gewächshaus, Zufalls-Funde ---------- */
@@ -110,7 +113,11 @@
     muehle: { id: 'muehle', name: 'Mühle',    emoji: '🏭', preisCent: 400000, level: 5,
               von: 'weizen',       vonMenge: 10, zu: 'mehl', zuMenge: 5, dauerMs: 3 * 60 * 1000 },
     presse: { id: 'presse', name: 'Ölpresse', emoji: '🛢️', preisCent: 600000, level: 6,
-              von: 'sonnenblumen', vonMenge: 10, zu: 'oel',  zuMenge: 4, dauerMs: 5 * 60 * 1000 }
+              von: 'sonnenblumen', vonMenge: 10, zu: 'oel',  zuMenge: 4, dauerMs: 5 * 60 * 1000 },
+    baeckerei: { id: 'baeckerei', name: 'Bäckerei', emoji: '🥖', preisCent: 800000, level: 7,
+              von: 'mehl',       vonMenge: 5, zu: 'brot', zuMenge: 3, dauerMs: 4 * 60 * 1000 },
+    kocher: { id: 'kocher', name: 'Marmeladen-Kocher', emoji: '🫙', preisCent: 500000, level: 6,
+              von: 'erdbeeren', vonMenge: 6, zu: 'marmelade', zuMenge: 3, dauerMs: 6 * 60 * 1000 }
   };
   var BAUM_PREIS_CENT = 300000; // Apfelbaum: 3.000 € (Datei nennt kein Level → keine Level-Sperre)
   var BAUM_WACHSEN_MS = 30 * 60 * 1000; // Baum wächst einmalig 30 Min.
@@ -126,6 +133,46 @@
     { id: 'muenze',       name: 'Alte Münze',  text: '+50 € sofort' },
     { id: 'vogelscheuche', name: 'Vogelscheuche', text: 'Dein nächstes Säen ist gratis' },
     { id: 'gluecksklee',  name: 'Glücksklee',  text: 'Dein nächster Verkauf bringt +10 %' }
+  ];
+
+  /* ---------- Verbesserungen Runde 2 (Pakete 1–12) ---------- */
+  // Tagesgeschenk: 7-Tage-Reihe, danach wiederholt sie sich. KEIN Streak-Verlust:
+  // ein ausgelassener Tag pausiert die Reihe einfach (Zähler läuft erst beim
+  // nächsten Abholen weiter).
+  var GESCHENK_REIHE = [
+    { geldCent: 2500,  duengung: false }, // Tag 1: 25 €
+    { geldCent: 3500,  duengung: false }, // Tag 2: 35 €
+    { geldCent: 5000,  duengung: false }, // Tag 3: 50 €
+    { geldCent: 6500,  duengung: false }, // Tag 4: 65 €
+    { geldCent: 8000,  duengung: false }, // Tag 5: 80 €
+    { geldCent: 10000, duengung: false }, // Tag 6: 100 €
+    { geldCent: 15000, duengung: true }   // Tag 7: 150 € + 1× Gratis-Düngung
+  ];
+  var HELFER_PREIS_CENT = 15000; // Erntehelfer: 150 € pro 30 Min.
+  var HELFER_DAUER_MS = 30 * 60 * 1000;
+  var HELFER_MAX_MS = 2 * 60 * 60 * 1000; // höchstens 2 Std. am Stück buchbar
+  var KOMPOST_PREIS_CENT = 120000, KOMPOST_LEVEL = 3; // Kompost-Tonne: 1.200 €, ab Level 3
+  var KOMPOST_EINGABE = 8; // 8 Stück Frucht → 1 Kompost
+  var KOMPOST_DAUER_MS = 8 * 60 * 1000; // Produktion dauert 8 Min. (Wert aus der Datei)
+  var KOMPOST_MAX = 5; // Kompost-Lager: max. 5 Stück
+  // Nur Feld-/Baum-/Rebenfrüchte zählen – keine verarbeiteten Waren, kein Honig, keine Eier.
+  var KOMPOST_WAREN = PFLANZEN_IDS.concat(['aepfel', 'trauben']);
+  var REBEN_PREIS_CENT = 450000; // Weinreben: 4.500 € pro Feld (dauerhaft wie der Apfelbaum)
+  var REBEN_WACHSEN_MS = 45 * 60 * 1000; // Reben wachsen einmalig 45 Min.
+  var REBEN_REIFEN_MS = 20 * 60 * 1000; // danach reifen alle 20 Min. neue Trauben
+  var REBEN_ERTRAG = 5; // 5 Trauben je Satz – mehr hängt nie gleichzeitig
+  var REBEN_MAX = 2; // maximal 2 Reben-Felder (getrennt vom Baum-Limit gezählt)
+  var ALBUM_BONUS_CENT = 5000; // Sammel-Album: +50 € je erstmals gesammelter Ware
+  var ALBUM_KOMPLETT_CENT = 50000; // +500 €, wenn das Album komplett ist
+  var ERNTEFEST_BONUS_FAKTOR = 2.0; // Erntefest-Woche: Aufträge +100 % statt +50 %
+  // Wochen-Ziele (jeden Montag neu, Belohnung 200–400 € + XP wie beim Verkaufen)
+  var ZIEL_POOL = [
+    { typ: 'ernten-stueck', ziel: 100, belohnungCent: 30000 },
+    { typ: 'ernten-felder', ziel: 10,  belohnungCent: 25000 },
+    { typ: 'ernten-ware',   ziel: 40,  belohnungCent: 40000 },
+    { typ: 'verdiene',      ziel: 200000, belohnungCent: 35000 },
+    { typ: 'auftraege',     ziel: 3,   belohnungCent: 30000 },
+    { typ: 'verkaufe-stueck', ziel: 100, belohnungCent: 25000 }
   ];
 
   var ERFOLGE = [
@@ -185,6 +232,58 @@
     return { wetter: wetterFuerSlot(slot + 1), abMs: abMs, wechselInMs: abMs - jetzt };
   }
 
+  /* ---------- Kalender in Europe/Berlin (Tagesgeschenk, Wochen-Ziele, Erntefest) ---------- */
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  // Kalenderdatum (Jahr/Monat/Tag), wie es in Europe/Berlin gerade gilt.
+  function berlinTeile(jetzt) {
+    try {
+      var fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' });
+      var teile = {};
+      fmt.formatToParts(new Date(jetzt)).forEach(function (p) { teile[p.type] = p.value; });
+      return { jahr: parseInt(teile.year, 10), monat: parseInt(teile.month, 10), tag: parseInt(teile.day, 10) };
+    } catch (e) {
+      var d = new Date(jetzt);
+      return { jahr: d.getFullYear(), monat: d.getMonth() + 1, tag: d.getDate() };
+    }
+  }
+  function berlinDatum(jetzt) {
+    var t = berlinTeile(jetzt);
+    return t.jahr + '-' + pad2(t.monat) + '-' + pad2(t.tag);
+  }
+  // Der Montag der aktuellen Berliner Kalenderwoche (als UTC-Datum des Berliner Tages).
+  function berlinMontagDatum(jetzt) {
+    var t = berlinTeile(jetzt);
+    var d = new Date(Date.UTC(t.jahr, t.monat - 1, t.tag));
+    var seitMontag = (d.getUTCDay() + 6) % 7; // Montag = 0 … Sonntag = 6
+    d.setUTCDate(d.getUTCDate() - seitMontag);
+    return d;
+  }
+  function wochenSchluessel(jetzt) {
+    var m = berlinMontagDatum(jetzt);
+    return m.getUTCFullYear() + '-' + pad2(m.getUTCMonth() + 1) + '-' + pad2(m.getUTCDate());
+  }
+  // Erntefest-Woche: die erste Woche jedes Monats, deren Montag im Monat liegt
+  // (Montag hat den 1.–7. als Tag) – genau eine Festwoche pro Monat.
+  function erntefestAktiv(jetzt) {
+    return berlinMontagDatum(jetzt).getUTCDate() <= 7;
+  }
+  // Deterministischer Zufall aus einem Text-Samen (für die Wochen-Ziele:
+  // dieselbe Woche erzeugt überall dieselben Ziele, ohne Neu-Würfeln).
+  function samenRng(samen) {
+    var h = 2166136261;
+    var text = String(samen);
+    for (var i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+    var a = h >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   /* ---------- Neues Spiel ---------- */
 
   function neuesFeld(id) {
@@ -193,6 +292,7 @@
       fortschrittMs: 0, gesamtMs: 0,
       geduengt: false, bewaessert: false, nachwuchs: false, befall: false,
       baum: null, // Welle 3: { gepflanztAm, naechsteAm, reif } – dauerhaftes Apfelbaum-Feld
+      reben: null, // Runde 2: { gepflanztAm, naechsteAm, reif } – dauerhaftes Weinreben-Feld
       gewaechshaus: false, // Welle 3: Gewächshaus-Upgrade (dauerhaft)
       aktion: null // { typ: 'pfluegen'|'saeen'|'ernten', start, ende, pflanze }
     };
@@ -224,12 +324,21 @@
       naechsteAuftragId: 1,
       bienen: { gekauft: false, menge: 0, fortschrittMs: 0 },
       huehner: { gekauft: false, menge: 0, fortschrittMs: 0 },
-      verarbeitung: { // Welle 3: Mühle & Ölpresse (laeuftBis = Zeitstempel, 0 = frei)
+      verarbeitung: { // Welle 3: Mühle & Ölpresse, Runde 2: + Bäckerei & Marmeladen-Kocher
         muehle: { gekauft: false, laeuftBis: 0 },
-        presse: { gekauft: false, laeuftBis: 0 }
+        presse: { gekauft: false, laeuftBis: 0 },
+        baeckerei: { gekauft: false, laeuftBis: 0 },
+        kocher: { gekauft: false, laeuftBis: 0 }
       },
       funde: { naechstesSaenGratis: false, naechsterVerkaufBonus: false }, // Welle 3: aktive Fund-Boni
-      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0, schaetze: 0, honigVerkauft: 0 },
+      kompost: { gekauft: false, lager: 0, laeuftBis: 0, ware: null }, // Runde 2: Kompost-Tonne
+      helfer: { aktivBis: 0 }, // Runde 2: Erntehelfer Karl (Zeitstempel, bis wann er arbeitet)
+      geschenk: { tagIndex: 0, letztesAbholDatum: null, gratisDuengungen: 0 }, // Runde 2: Tagesgeschenk
+      ziele: { woche: null, liste: [] }, // Runde 2: Wochen-Ziele (werden zeitgesteuert erzeugt)
+      album: { gesammelt: {}, komplettBonus: false }, // Runde 2: Sammel-Album
+      einstellungen: { ton: true, vibration: true }, // Runde 2: Sound & Vibration (Standard an)
+      marktAnsicht: { sortierung: 'standard', nurBestand: false }, // Runde 2: Markt-Komfort
+      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0, schaetze: 0, honigVerkauft: 0, erntenStueck: 0, verkauftStueck: 0, geerntetProWare: {} },
       erstelltAm: jetzt,
       zuletztAktualisiert: jetzt,
       zuletztGespeichert: jetzt
@@ -268,6 +377,66 @@
     if (f.befall) basis *= SCHAEDLING_FAKTOR; // Dünger-Bonus und Schädlings-Malus verrechnen sich multiplikativ
     basis *= (1 - drescherDaten(s).verlust);
     return Math.max(1, Math.round(basis));
+  }
+
+  // Ernte-Vorschau (Paket 4): zerlegt den erwarteten Ertrag in seine Teile,
+  // damit das Feld-Menü Basis, Boni/Mali und das Endergebnis zeigen kann.
+  function ertragVorschau(s, f) {
+    if (!f.pflanze) return null;
+    var p = PFLANZEN[f.pflanze];
+    return {
+      basisStueck: p.ertrag * (f.nachwuchs ? (p.nachwuchsFaktor || 1) : 1),
+      geduengt: !!f.geduengt,
+      befall: !!f.befall,
+      verlustProzent: Math.round(drescherDaten(s).verlust * 100),
+      endMenge: erwarteterErtrag(s, f)
+    };
+  }
+
+  function wareInfo(wareId) { return PFLANZEN[wareId] || WAREN[wareId] || null; }
+  function wareName(wareId) { var w = wareInfo(wareId); return w ? w.name : wareId; }
+
+  /* ---------- Sammel-Album (Paket 12b) ---------- */
+
+  function albumSicher(s) {
+    if (!s.album || typeof s.album !== 'object') s.album = { gesammelt: {}, komplettBonus: false };
+    if (!s.album.gesammelt || typeof s.album.gesammelt !== 'object') s.album.gesammelt = {};
+    if (typeof s.album.komplettBonus !== 'boolean') s.album.komplettBonus = false;
+    return s.album;
+  }
+
+  // Eine Ware wird erstmals gesammelt (geerntet/produziert): +50 € Bonus;
+  // ist das Album komplett, gibt es einmalig +500 € obendrauf.
+  // `ereignisse` darf null sein – dann meldet der Aufrufer den Bonus selbst.
+  function albumSammeln(s, wareId, ereignisse) {
+    var album = albumSicher(s);
+    if (album.gesammelt[wareId]) return { neu: false, bonusCent: 0, komplett: false };
+    album.gesammelt[wareId] = true;
+    var bonus = ALBUM_BONUS_CENT;
+    s.geldCent += bonus;
+    var komplett = false;
+    var anzahl = ALLE_WAREN_IDS.filter(function (id) { return album.gesammelt[id]; }).length;
+    if (anzahl >= ALLE_WAREN_IDS.length && !album.komplettBonus) {
+      album.komplettBonus = true;
+      bonus += ALBUM_KOMPLETT_CENT;
+      s.geldCent += ALBUM_KOMPLETT_CENT;
+      komplett = true;
+    }
+    if (ereignisse) ereignisse.push({ typ: 'album-neu', ware: wareId, bonusCent: ALBUM_BONUS_CENT, komplett: komplett });
+    return { neu: true, bonusCent: bonus, komplett: komplett };
+  }
+
+  function albumFortschritt(s) {
+    var album = albumSicher(s);
+    var anzahl = ALLE_WAREN_IDS.filter(function (id) { return album.gesammelt[id]; }).length;
+    return { anzahl: anzahl, gesamt: ALLE_WAREN_IDS.length, komplett: anzahl >= ALLE_WAREN_IDS.length };
+  }
+
+  // Zählt eine geerntete Menge in die Pro-Ware-Statistik (Wochen-Ziele & Album-Basis).
+  function ernteZaehlen(s, wareId, menge) {
+    s.statistik.erntenStueck = (s.statistik.erntenStueck || 0) + menge;
+    if (!s.statistik.geerntetProWare || typeof s.statistik.geerntetProWare !== 'object') s.statistik.geerntetProWare = {};
+    s.statistik.geerntetProWare[wareId] = (s.statistik.geerntetProWare[wareId] || 0) + menge;
   }
 
   /* ---------- Pflanze der Woche & Markttag (deterministisch, Zeitstempel-basiert) ---------- */
@@ -326,6 +495,58 @@
 
   /* ---------- Aktionen abschließen + Wachstum (Zeitstempel-basiert) ---------- */
 
+  // Führt eine Ernte auf einem erntereifen Feld direkt aus: Ertrag ins Silo,
+  // XP, Statistik, Album, ggf. Zufalls-Fund, Tomaten-/Erdbeeren-Nachwuchs und
+  // Auto-Nachsaat. Genutzt von der Ernte-Aktion (Mähdrescher), der Sammel-Ernte
+  // (Paket 2) und dem Erntehelfer (Paket 7). Funde gibt es nur bei eigener
+  // Ernte (mitFund) – der Helfer löst keine Funde aus.
+  function ernteAusfuehren(s, f, ereignisse, optionen) {
+    optionen = optionen || {};
+    var rng = optionen.rng || Math.random;
+    var zeitpunkt = typeof optionen.zeitpunkt === 'number' ? optionen.zeitpunkt : s.zuletztAktualisiert;
+    var pflanzeId = f.pflanze;
+    var menge = erwarteterErtrag(s, f);
+    var warNachwuchs = f.nachwuchs;
+    f.befall = false; // Mit der Ernte ist der Befall vorbei (kein neuer Wurf für den Nachwuchs)
+    s.lager[pflanzeId] = (s.lager[pflanzeId] || 0) + menge;
+    s.xp += menge; // XP je Ernte = Ertrag des Felds
+    s.statistik.ernten += 1;
+    ernteZaehlen(s, pflanzeId, menge);
+    ereignisse.push({ typ: 'geerntet', feldId: f.id, pflanze: pflanzeId, menge: menge, helfer: !!optionen.helfer });
+    albumSammeln(s, pflanzeId, ereignisse);
+    // Zufalls-Fund (Welle 3, Paket 14): 5 % Chance bei eigener Feld-Ernte –
+    // auch bei der Nachwuchs-Ernte. Bei Äpfeln/Trauben gibt es keine Funde.
+    if (optionen.mitFund && rng() < FUND_CHANCE) {
+      var fund = FUNDE[Math.min(FUNDE.length - 1, Math.floor(rng() * FUNDE.length))];
+      fundAnwenden(s, fund);
+      s.statistik.schaetze = (s.statistik.schaetze || 0) + 1;
+      ereignisse.push({ typ: 'fund', feldId: f.id, fundId: fund.id, name: fund.name, text: fund.text });
+    }
+    // Tomaten-Nachwuchs: nach der 1. Ernte wächst eine 2. Ernte (halber Ertrag) nach
+    var p = PFLANZEN[pflanzeId];
+    if (p && p.nachwuchsMs && !warNachwuchs) {
+      f.zustand = 'wachsend';
+      f.fortschrittMs = 0;
+      f.gesamtMs = p.nachwuchsMs;
+      f.geduengt = false;
+      f.nachwuchs = true;
+      return;
+    }
+    f.zustand = 'brach';
+    f.pflanze = null;
+    f.fortschrittMs = 0;
+    f.gesamtMs = 0;
+    f.geduengt = false;
+    f.nachwuchs = false;
+    // Auto-Nachsaat (Sämaschine Stufe 3): gleiche Pflanze erneut säen, wenn bezahlbar
+    if (saeDaten(s).autoNachsaat && pflanzeId && s.geldCent >= PFLANZEN[pflanzeId].saatCent) {
+      s.geldCent -= PFLANZEN[pflanzeId].saatCent;
+      f.zustand = 'gepfluegt';
+      f.aktion = { typ: 'saeen', start: zeitpunkt, ende: zeitpunkt + saeDaten(s).saeenMs, pflanze: pflanzeId };
+      ereignisse.push({ typ: 'auto-nachsaat', feldId: f.id, pflanze: pflanzeId });
+    }
+  }
+
   function aktionAbschliessen(s, f, ereignisse, rng) {
     rng = rng || Math.random;
     var aktion = f.aktion;
@@ -347,46 +568,7 @@
       ereignisse.push({ typ: 'gesaet', feldId: f.id, pflanze: aktion.pflanze });
       if (f.befall) ereignisse.push({ typ: 'befall', feldId: f.id, pflanze: aktion.pflanze });
     } else if (aktion.typ === 'ernten') {
-      var pflanzeId = f.pflanze;
-      var menge = erwarteterErtrag(s, f);
-      var warNachwuchs = f.nachwuchs;
-      f.befall = false; // Mit der Ernte ist der Befall vorbei (kein neuer Wurf für den Nachwuchs)
-      s.lager[pflanzeId] = (s.lager[pflanzeId] || 0) + menge;
-      s.xp += menge; // XP je Ernte = Ertrag des Felds
-      s.statistik.ernten += 1;
-      ereignisse.push({ typ: 'geerntet', feldId: f.id, pflanze: pflanzeId, menge: menge });
-      // Zufalls-Fund (Paket 14): 5 % Chance bei JEDER Feld-Ernte – auch bei der
-      // Nachwuchs-Ernte und bei Äpfeln gibt es KEINE Funde (Äpfel laufen nicht
-      // über diese Ernte-Aktion). Fund wirkt sofort und wird gezählt.
-      if (rng() < FUND_CHANCE) {
-        var fund = FUNDE[Math.min(FUNDE.length - 1, Math.floor(rng() * FUNDE.length))];
-        fundAnwenden(s, fund);
-        s.statistik.schaetze = (s.statistik.schaetze || 0) + 1;
-        ereignisse.push({ typ: 'fund', feldId: f.id, fundId: fund.id, name: fund.name, text: fund.text });
-      }
-      // Tomaten-Nachwuchs: nach der 1. Ernte wächst eine 2. Ernte (halber Ertrag) nach
-      var p = PFLANZEN[pflanzeId];
-      if (p && p.nachwuchsMs && !warNachwuchs) {
-        f.zustand = 'wachsend';
-        f.fortschrittMs = 0;
-        f.gesamtMs = p.nachwuchsMs;
-        f.geduengt = false;
-        f.nachwuchs = true;
-        return;
-      }
-      f.zustand = 'brach';
-      f.pflanze = null;
-      f.fortschrittMs = 0;
-      f.gesamtMs = 0;
-      f.geduengt = false;
-      f.nachwuchs = false;
-      // Auto-Nachsaat (Sämaschine Stufe 3): gleiche Pflanze erneut säen, wenn bezahlbar
-      if (saeDaten(s).autoNachsaat && pflanzeId && s.geldCent >= PFLANZEN[pflanzeId].saatCent) {
-        s.geldCent -= PFLANZEN[pflanzeId].saatCent;
-        f.zustand = 'gepfluegt';
-        f.aktion = { typ: 'saeen', start: ende, ende: ende + saeDaten(s).saeenMs, pflanze: pflanzeId };
-        ereignisse.push({ typ: 'auto-nachsaat', feldId: f.id, pflanze: pflanzeId });
-      }
+      ernteAusfuehren(s, f, ereignisse, { mitFund: true, rng: rng, zeitpunkt: ende });
     }
   }
 
@@ -395,6 +577,7 @@
   function aktualisiere(s, jetzt, rng) {
     var ereignisse = [];
     if (jetzt < s.zuletztAktualisiert) jetzt = s.zuletztAktualisiert;
+    var startAktualisiert = s.zuletztAktualisiert;
     var dt = jetzt - s.zuletztAktualisiert;
     s.statistik.spielzeitSek += Math.floor(dt / 1000);
 
@@ -440,11 +623,35 @@
       }
     });
 
+    // Weinreben (Runde 2, Paket 11): gleiche Zeit-Logik wie die Apfelbäume –
+    // nach 45 Min. Wachsen reifen alle 20 Min. 5 Trauben (immer nur ein Satz).
+    s.felder.forEach(function (f) {
+      if (!f.reben) return;
+      var reben = f.reben;
+      if (reben.reif <= 0 && jetzt >= reben.naechsteAm) {
+        reben.reif = REBEN_ERTRAG;
+        while (reben.naechsteAm <= jetzt) reben.naechsteAm += REBEN_REIFEN_MS;
+        ereignisse.push({ typ: 'trauben-reif', feldId: f.id });
+      }
+    });
+
     // Produktion von Bienenstock & Hühnerstall (passiv, über die verstrichene Zeit)
     produktionAktualisieren(s, dt);
 
+    // Kompost-Tonne: fertige Produktion wandert automatisch ins Kompost-Lager
+    kompostFertigstellen(s, jetzt, ereignisse);
+
+    // Erntehelfer (Paket 7): War er in diesem Zeitfenster aktiv (aktivBis liegt
+    // nach dem letzten Aktualisieren), erntet er jetzt alles Reife ein – auch
+    // offline, bis seine Arbeitszeit abläuft. Funde löst er nicht aus.
+    if (helferSicher(s).aktivBis > startAktualisiert) helferArbeiten(s, jetzt, ereignisse);
+
     // Aufträge pflegen: abgelaufene ersetzen, auf 2 aktive auffüllen (zeitgesteuert)
     auftraegePflegen(s, jetzt, rng);
+
+    // Wochen-Ziele (Paket 12a): Wochenwechsel erkennen + erfüllte Ziele auszahlen
+    var zielEreignisse = zieleAktualisieren(s, jetzt);
+    for (var zi = 0; zi < zielEreignisse.length; zi++) ereignisse.push(zielEreignisse[zi]);
 
     aktualisiereMarkt(s, jetzt);
     s.zuletztAktualisiert = jetzt;
@@ -502,11 +709,14 @@
   }
 
   // Belohnung eines Auftrags zum Zeitpunkt `jetzt`: aktueller Warenwert (Marktpreis
-  // inkl. Schwankung/Boni) + 50 % Bonus; XP wie beim Verkaufen (Belohnung ÷ 10 in €).
+  // inkl. Schwankung/Boni) + 50 % Bonus; in der Erntefest-Woche (Paket 12c) gibt
+  // es +100 % Bonus. XP wie beim Verkaufen (Belohnung ÷ 10 in €).
   function auftragBelohnung(s, a, jetzt) {
+    var fest = erntefestAktiv(jetzt);
+    var faktor = fest ? ERNTEFEST_BONUS_FAKTOR : AUFTRAG_BONUS_FAKTOR;
     var warenwert = a.menge * marktPreisCent(s, a.pflanze, jetzt);
-    var belohnung = Math.round(warenwert * AUFTRAG_BONUS_FAKTOR);
-    return { warenwertCent: warenwert, belohnungCent: belohnung, bonusCent: belohnung - warenwert, xp: Math.floor(belohnung / 1000) };
+    var belohnung = Math.round(warenwert * faktor);
+    return { warenwertCent: warenwert, belohnungCent: belohnung, bonusCent: belohnung - warenwert, bonusProzent: Math.round((faktor - 1) * 100), festAktiv: fest, xp: Math.floor(belohnung / 1000) };
   }
 
   // Liefern nur komplett aus dem Silo-Bestand (keine Teillieferung).
@@ -591,7 +801,8 @@
     var menge = s.bienen.menge;
     s.lager.honig = (s.lager.honig || 0) + menge;
     s.bienen.menge = 0;
-    return { ok: true, menge: menge };
+    var albumH = albumSammeln(s, 'honig', null);
+    return { ok: true, menge: menge, albumNeu: albumH.neu, albumBonusCent: albumH.bonusCent };
   }
 
   // Eier einsammeln: wie Honig – alle Eier aus dem Stall ins Silo.
@@ -602,7 +813,8 @@
     var menge = s.huehner.menge;
     s.lager.eier = (s.lager.eier || 0) + menge;
     s.huehner.menge = 0;
-    return { ok: true, menge: menge };
+    var albumE = albumSammeln(s, 'eier', null);
+    return { ok: true, menge: menge, albumNeu: albumE.neu, albumBonusCent: albumE.bonusCent };
   }
 
   /* ---------- Welle 3: Zufalls-Funde ---------- */
@@ -613,6 +825,24 @@
     if (typeof s.funde.naechstesSaenGratis !== 'boolean') s.funde.naechstesSaenGratis = false;
     if (typeof s.funde.naechsterVerkaufBonus !== 'boolean') s.funde.naechsterVerkaufBonus = false;
     return s.funde;
+  }
+
+  // Sound-/Vibrations-Einstellungen (Paket 5) – Standard: beides an.
+  function einstellungenSicher(s) {
+    if (!s.einstellungen || typeof s.einstellungen !== 'object')
+      s.einstellungen = { ton: true, vibration: true };
+    if (typeof s.einstellungen.ton !== 'boolean') s.einstellungen.ton = true;
+    if (typeof s.einstellungen.vibration !== 'boolean') s.einstellungen.vibration = true;
+    return s.einstellungen;
+  }
+
+  // Markt-Ansicht-Vorlieben (Paket 6): Sortierung + Filter, werden gespeichert.
+  function marktAnsichtSicher(s) {
+    if (!s.marktAnsicht || typeof s.marktAnsicht !== 'object')
+      s.marktAnsicht = { sortierung: 'standard', nurBestand: false };
+    if (['standard', 'trend', 'bestand', 'wert'].indexOf(s.marktAnsicht.sortierung) < 0) s.marktAnsicht.sortierung = 'standard';
+    if (typeof s.marktAnsicht.nurBestand !== 'boolean') s.marktAnsicht.nurBestand = false;
+    return s.marktAnsicht;
   }
 
   // Fund sofort anwenden: Münze = Geld, Vogelscheuche/Glücksklee = aktiver Bonus,
@@ -628,7 +858,7 @@
 
   function verarbeitungSicher(s) {
     if (!s.verarbeitung || typeof s.verarbeitung !== 'object') s.verarbeitung = {};
-    ['muehle', 'presse'].forEach(function (gid) {
+    Object.keys(VERARBEITUNG).forEach(function (gid) {
       var v = s.verarbeitung[gid];
       if (!v || typeof v !== 'object') s.verarbeitung[gid] = { gekauft: false, laeuftBis: 0 };
       else {
@@ -674,7 +904,7 @@
     if (v.laeuftBis && jetzt < v.laeuftBis) return { ok: false, fehler: 'Die ' + g.name + ' arbeitet noch.' };
     if (v.laeuftBis) return { ok: false, fehler: 'Die Ware in der ' + g.name + ' ist fertig – hol sie erst ab.' };
     if ((s.lager[g.von] || 0) < g.vonMenge)
-      return { ok: false, fehler: 'Nicht genug ' + PFLANZEN[g.von].name + ' im Silo (du hast ' + (s.lager[g.von] || 0) + ' von ' + g.vonMenge + ').' };
+      return { ok: false, fehler: 'Nicht genug ' + wareName(g.von) + ' im Silo (du hast ' + (s.lager[g.von] || 0) + ' von ' + g.vonMenge + ').' };
     if (siloFrei(s) + g.vonMenge < g.zuMenge)
       return { ok: false, fehler: 'Das Silo ist zu voll – das Ergebnis hätte keinen Platz. Erst verkaufen oder Silo ausbauen.' };
     s.lager[g.von] -= g.vonMenge;
@@ -693,7 +923,8 @@
     if (siloFrei(s) < g.zuMenge) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
     s.lager[g.zu] = (s.lager[g.zu] || 0) + g.zuMenge;
     v.laeuftBis = 0;
-    return { ok: true, menge: g.zuMenge, ware: g.zu };
+    var albumV = albumSammeln(s, g.zu, null);
+    return { ok: true, menge: g.zuMenge, ware: g.zu, albumNeu: albumV.neu, albumBonusCent: albumV.bonusCent };
   }
 
   /* ---------- Welle 3: Obstbaum ---------- */
@@ -737,7 +968,9 @@
     var menge = f.baum.reif;
     s.lager.aepfel = (s.lager.aepfel || 0) + menge;
     f.baum.reif = 0;
-    return { ok: true, menge: menge };
+    ernteZaehlen(s, 'aepfel', menge);
+    var albumA = albumSammeln(s, 'aepfel', null);
+    return { ok: true, menge: menge, albumNeu: albumA.neu, albumBonusCent: albumA.bonusCent };
   }
 
   /* ---------- Welle 3: Gewächshaus-Feld ---------- */
@@ -753,6 +986,441 @@
     s.geldCent -= GEWAECHSHAUS_PREIS_CENT;
     f.gewaechshaus = true;
     return { ok: true, preisCent: GEWAECHSHAUS_PREIS_CENT };
+  }
+
+  /* ---------- Runde 2, Paket 11: Weinreben (Dauerpflanze wie der Apfelbaum) ---------- */
+
+  function rebenAnzahl(s) {
+    return s.felder.filter(function (f) { return !!f.reben; }).length;
+  }
+  function rebenGewachsen(f, jetzt) {
+    return !!f.reben && jetzt - f.reben.gepflanztAm >= REBEN_WACHSEN_MS;
+  }
+
+  // Ein eigenes, freies (braches) Feld wird DAUERHAFT zum Weinberg: kein
+  // Pflügen/Säen mehr, keine Rückwandlung, max. 2 Reben-Felder (das Limit zählt
+  // getrennt vom Apfelbaum-Limit – bis zu 2 Bäume + 2 Reben sind möglich).
+  function rebenPflanzen(s, feldId, jetzt) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (f.reben) return { ok: false, fehler: 'Hier wachsen schon Weinreben.' };
+    if (f.baum) return { ok: false, fehler: 'Hier steht schon ein Apfelbaum.' };
+    if (rebenAnzahl(s) >= REBEN_MAX) return { ok: false, fehler: 'Du hast schon ' + REBEN_MAX + ' Weinberge (Maximum).' };
+    if (f.aktion) return { ok: false, fehler: 'Hier läuft schon eine Aktion.' };
+    if (f.zustand !== 'brach') return { ok: false, fehler: 'Die Reben können nur auf einem freien (brachen) Feld gepflanzt werden.' };
+    if (s.geldCent < REBEN_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für die Weinreben (4.500 €).' };
+    s.geldCent -= REBEN_PREIS_CENT;
+    f.zustand = 'reben';
+    f.pflanze = null;
+    f.fortschrittMs = 0;
+    f.gesamtMs = 0;
+    f.geduengt = false;
+    f.nachwuchs = false;
+    f.befall = false;
+    f.reben = { gepflanztAm: jetzt, naechsteAm: jetzt + REBEN_WACHSEN_MS + REBEN_REIFEN_MS, reif: 0 };
+    return { ok: true, preisCent: REBEN_PREIS_CENT };
+  }
+
+  // Reife Trauben vom Weinberg ins Silo ernten (Kapazitätsprüfung wie überall).
+  function traubenErnten(s, feldId) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (!f.reben) return { ok: false, fehler: 'Hier wachsen keine Weinreben.' };
+    if (f.reben.reif <= 0) return { ok: false, fehler: 'Noch keine reifen Trauben an den Reben.' };
+    if (siloFrei(s) < f.reben.reif) return { ok: false, fehler: 'Silo zu voll – erst verkaufen oder Silo ausbauen.' };
+    var menge = f.reben.reif;
+    s.lager.trauben = (s.lager.trauben || 0) + menge;
+    f.reben.reif = 0;
+    ernteZaehlen(s, 'trauben', menge);
+    var albumT = albumSammeln(s, 'trauben', null);
+    return { ok: true, menge: menge, albumNeu: albumT.neu, albumBonusCent: albumT.bonusCent };
+  }
+
+  /* ---------- Runde 2, Paket 10: Kompost-Tonne ---------- */
+
+  function kompostSicher(s) {
+    if (!s.kompost || typeof s.kompost !== 'object')
+      s.kompost = { gekauft: false, lager: 0, laeuftBis: 0, ware: null };
+    if (typeof s.kompost.gekauft !== 'boolean') s.kompost.gekauft = false;
+    if (typeof s.kompost.lager !== 'number') s.kompost.lager = 0;
+    if (typeof s.kompost.laeuftBis !== 'number') s.kompost.laeuftBis = 0;
+    if (typeof s.kompost.ware === 'undefined') s.kompost.ware = null;
+    return s.kompost;
+  }
+
+  function kompostKaufen(s) {
+    var k = kompostSicher(s);
+    if (k.gekauft) return { ok: false, fehler: 'Du hast schon eine Kompost-Tonne.' };
+    if (levelFuerXp(s.xp).level < KOMPOST_LEVEL) return { ok: false, fehler: 'Die Kompost-Tonne gibt es erst ab Level ' + KOMPOST_LEVEL + '.' };
+    if (s.geldCent < KOMPOST_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für die Kompost-Tonne (1.200 €).' };
+    s.geldCent -= KOMPOST_PREIS_CENT;
+    k.gekauft = true;
+    return { ok: true, preisCent: KOMPOST_PREIS_CENT };
+  }
+
+  // Fertige Produktion ins Kompost-Lager übernehmen (läuft in aktualisiere()).
+  function kompostFertigstellen(s, jetzt, ereignisse) {
+    var k = kompostSicher(s);
+    if (k.gekauft && k.laeuftBis && jetzt >= k.laeuftBis) {
+      k.lager = Math.min(KOMPOST_MAX, k.lager + 1);
+      k.laeuftBis = 0;
+      k.ware = null;
+      if (ereignisse) ereignisse.push({ typ: 'kompost-fertig' });
+      return true;
+    }
+    return false;
+  }
+
+  // Status: 'nicht-gekauft' | 'frei' | 'laeuft' (mit Restzeit und Eingangsware)
+  function kompostStatus(s, jetzt) {
+    var k = kompostSicher(s);
+    if (!k.gekauft) return { zustand: 'nicht-gekauft' };
+    if (k.laeuftBis && jetzt < k.laeuftBis) return { zustand: 'laeuft', restMs: k.laeuftBis - jetzt, endeAm: k.laeuftBis, ware: k.ware };
+    return { zustand: 'frei' };
+  }
+
+  // Produktion starten: 8 Stück einer Feld-/Baum-/Rebenfrucht aus dem Silo
+  // werden in 8 Minuten zu 1 Kompost. Nur eine Produktion gleichzeitig.
+  function kompostStarten(s, wareId, jetzt) {
+    var k = kompostSicher(s);
+    if (!k.gekauft) return { ok: false, fehler: 'Du hast noch keine Kompost-Tonne.' };
+    kompostFertigstellen(s, jetzt, null);
+    if (k.laeuftBis) return { ok: false, fehler: 'Die Kompost-Tonne arbeitet noch.' };
+    if (k.lager >= KOMPOST_MAX) return { ok: false, fehler: 'Das Kompost-Lager ist voll (max. ' + KOMPOST_MAX + ' Stück).' };
+    if (KOMPOST_WAREN.indexOf(wareId) < 0)
+      return { ok: false, fehler: 'In die Kompost-Tonne kommen nur Feld-, Baum- und Rebenfrüchte – keine verarbeiteten Waren, kein Honig, keine Eier.' };
+    if ((s.lager[wareId] || 0) < KOMPOST_EINGABE)
+      return { ok: false, fehler: 'Nicht genug ' + wareName(wareId) + ' im Silo (du hast ' + (s.lager[wareId] || 0) + ' von ' + KOMPOST_EINGABE + ').' };
+    s.lager[wareId] -= KOMPOST_EINGABE;
+    k.laeuftBis = jetzt + KOMPOST_DAUER_MS;
+    k.ware = wareId;
+    return { ok: true, endeAm: k.laeuftBis };
+  }
+
+  // Mit Kompost düngen: wirkt exakt wie die 15-€-Düngung (+50 % Ertrag), kostet
+  // aber 1 Kompost statt Geld.
+  function duengenMitKompost(s, feldId) {
+    var f = feld(s, feldId);
+    if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
+    if (f.zustand !== 'wachsend' || f.aktion) return { ok: false, fehler: 'Düngen geht nur, während die Pflanze wächst.' };
+    if (f.geduengt) return { ok: false, fehler: 'Dieses Feld ist schon gedüngt.' };
+    var k = kompostSicher(s);
+    if (k.lager <= 0) return { ok: false, fehler: 'Du hast keinen Kompost da.' };
+    k.lager -= 1;
+    f.geduengt = true;
+    return { ok: true };
+  }
+
+  /* ---------- Runde 2, Paket 3: Tagesgeschenk ---------- */
+
+  function geschenkSicher(s) {
+    if (!s.geschenk || typeof s.geschenk !== 'object')
+      s.geschenk = { tagIndex: 0, letztesAbholDatum: null, gratisDuengungen: 0 };
+    if (typeof s.geschenk.tagIndex !== 'number') s.geschenk.tagIndex = 0;
+    if (typeof s.geschenk.letztesAbholDatum === 'undefined') s.geschenk.letztesAbholDatum = null;
+    if (typeof s.geschenk.gratisDuengungen !== 'number') s.geschenk.gratisDuengungen = 0;
+    return s.geschenk;
+  }
+
+  // Verfügbarkeit rein über das Berliner Kalenderdatum: ein Geschenk pro Tag.
+  // Ausgelassene Tage setzen NICHTS zurück – die Reihe pausiert einfach.
+  function geschenkInfo(s, jetzt) {
+    var g = geschenkSicher(s);
+    var eintrag = GESCHENK_REIHE[g.tagIndex % GESCHENK_REIHE.length];
+    return {
+      verfuegbar: g.letztesAbholDatum !== berlinDatum(jetzt),
+      tag: (g.tagIndex % GESCHENK_REIHE.length) + 1,
+      geldCent: eintrag.geldCent,
+      duengung: eintrag.duengung,
+      gratisDuengungen: g.gratisDuengungen
+    };
+  }
+
+  function geschenkAbholen(s, jetzt) {
+    var info = geschenkInfo(s, jetzt);
+    if (!info.verfuegbar) return { ok: false, fehler: 'Dein heutiges Geschenk hast du schon abgeholt – morgen gibt es das nächste!' };
+    var g = geschenkSicher(s);
+    s.geldCent += info.geldCent;
+    if (info.duengung) g.gratisDuengungen += 1;
+    g.tagIndex += 1;
+    g.letztesAbholDatum = berlinDatum(jetzt);
+    return { ok: true, geldCent: info.geldCent, duengung: info.duengung, tag: info.tag };
+  }
+
+  /* ---------- Runde 2, Paket 7: Erntehelfer ---------- */
+
+  function helferSicher(s) {
+    if (!s.helfer || typeof s.helfer !== 'object' || typeof s.helfer.aktivBis !== 'number')
+      s.helfer = { aktivBis: 0 };
+    return s.helfer;
+  }
+  function helferAktiv(s, jetzt) { return helferSicher(s).aktivBis > jetzt; }
+
+  // Karl anheuern oder verlängern: 150 € je 30 Min. Die Gesamt-Restzeit darf
+  // 2 Stunden nicht überschreiten (max. 2 Std. am Stück buchbar).
+  function helferAnheuern(s, jetzt) {
+    var h = helferSicher(s);
+    var neuBis = Math.max(jetzt, h.aktivBis) + HELFER_DAUER_MS;
+    if (neuBis - jetzt > HELFER_MAX_MS) return { ok: false, fehler: 'Karl kann höchstens 2 Stunden am Stück arbeiten – mehr geht nicht auf einmal.' };
+    if (s.geldCent < HELFER_PREIS_CENT) return { ok: false, fehler: 'Nicht genug Geld für den Erntehelfer (150 €).' };
+    s.geldCent -= HELFER_PREIS_CENT;
+    h.aktivBis = neuBis;
+    return { ok: true, preisCent: HELFER_PREIS_CENT, aktivBis: neuBis };
+  }
+
+  // Ein Helfer-Durchlauf: erntet erntereife Felder, holt reife Äpfel/Trauben,
+  // fertige Verarbeitung und Honig/Eier ins Silo – alles nur mit Silo-Platz.
+  // Er pflügt/sät/düngt NICHT und löst KEINE Zufalls-Funde aus.
+  function helferArbeiten(s, jetzt, ereignisse) {
+    var gearbeitet = 0;
+    s.felder.forEach(function (f) {
+      if (f.id > s.felderBesitz) return;
+      if (f.baum && f.baum.reif > 0) {
+        var ra = aepfelErnten(s, f.id);
+        if (ra.ok) { gearbeitet++; ereignisse.push({ typ: 'helfer-abgeholt', feldId: f.id, ware: 'aepfel', menge: ra.menge }); }
+      } else if (f.reben && f.reben.reif > 0) {
+        var rt = traubenErnten(s, f.id);
+        if (rt.ok) { gearbeitet++; ereignisse.push({ typ: 'helfer-abgeholt', feldId: f.id, ware: 'trauben', menge: rt.menge }); }
+      } else if (!f.aktion && f.zustand === 'erntereif') {
+        if (siloFrei(s) >= erwarteterErtrag(s, f)) {
+          ernteAusfuehren(s, f, ereignisse, { mitFund: false, zeitpunkt: jetzt, helfer: true });
+          gearbeitet++;
+        }
+      }
+    });
+    Object.keys(VERARBEITUNG).forEach(function (gid) {
+      if (verarbeitungStatus(s, gid, jetzt).zustand === 'fertig') {
+        var rv = verarbeitungAbholen(s, gid, jetzt);
+        if (rv.ok) { gearbeitet++; ereignisse.push({ typ: 'helfer-abgeholt', gebaeude: gid, ware: rv.ware, menge: rv.menge }); }
+      }
+    });
+    if (s.bienen && s.bienen.gekauft && s.bienen.menge > 0) {
+      var rh = honigErnten(s);
+      if (rh.ok) { gearbeitet++; ereignisse.push({ typ: 'helfer-abgeholt', ware: 'honig', menge: rh.menge }); }
+    }
+    if (s.huehner && s.huehner.gekauft && s.huehner.menge > 0) {
+      var re = eierSammeln(s);
+      if (re.ok) { gearbeitet++; ereignisse.push({ typ: 'helfer-abgeholt', ware: 'eier', menge: re.menge }); }
+    }
+    return gearbeitet;
+  }
+
+  /* ---------- Runde 2, Paket 12a: Wochen-Ziele ---------- */
+
+  function zieleSicher(s) {
+    if (!s.ziele || typeof s.ziele !== 'object') s.ziele = { woche: null, liste: [] };
+    if (!Array.isArray(s.ziele.liste)) s.ziele.liste = [];
+    return s.ziele;
+  }
+
+  function zielBasisWert(s, typ, ware) {
+    switch (typ) {
+      case 'ernten-stueck': return s.statistik.erntenStueck || 0;
+      case 'ernten-felder': return s.statistik.ernten || 0;
+      case 'ernten-ware': return (s.statistik.geerntetProWare && s.statistik.geerntetProWare[ware]) || 0;
+      case 'verdiene': return s.statistik.verdientGesamtCent || 0;
+      case 'auftraege': return s.statistik.auftraegeErfuellt || 0;
+      case 'verkaufe-stueck': return s.statistik.verkauftStueck || 0;
+    }
+    return 0;
+  }
+
+  function zielFortschritt(s, z) {
+    return Math.max(0, zielBasisWert(s, z.typ, z.ware) - (z.basis || 0));
+  }
+
+  function zielText(z) {
+    switch (z.typ) {
+      case 'ernten-stueck': return 'Ernte insgesamt ' + z.ziel + ' Stück Ware';
+      case 'ernten-felder': return 'Ernte ' + z.ziel + ' Felder ab';
+      case 'ernten-ware': return 'Ernte ' + z.ziel + ' Stück ' + wareName(z.ware);
+      case 'verdiene': return 'Verdiene ' + formatGeld(z.ziel) + ' durch Verkäufe';
+      case 'auftraege': return 'Erfülle ' + z.ziel + ' Aufträge vom Dorf';
+      case 'verkaufe-stueck': return 'Verkaufe ' + z.ziel + ' Stück Ware';
+    }
+    return z.typ;
+  }
+
+  // 3 neue Ziele jeden Montag (Berlin). Deterministisch aus dem Wochen-Schlüssel
+  // erzeugt – dieselbe Woche liefert immer dieselben Ziele (kein Neu-Würfeln
+  // beim Laden, auch nach Offline-Zeit korrekt). Ziele zählen nur Fortschritt
+  // ab Wochenstart (Basis-Werte werden bei der Erzeugung festgehalten) und nur
+  // Inhalte, die der Spieler auf seinem Level erreichen kann.
+  function zieleGenerieren(s, jetzt) {
+    var schluessel = wochenSchluessel(jetzt);
+    var rng = samenRng('ziele-' + schluessel);
+    var lvl = levelFuerXp(s.xp).level;
+    var pool = ZIEL_POOL.slice();
+    for (var i = pool.length - 1; i > 0; i--) {
+      var j = Math.floor(rng() * (i + 1));
+      var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+    }
+    var liste = [];
+    for (var k = 0; k < pool.length && liste.length < 3; k++) {
+      var vorlage = pool[k];
+      var ziel = {
+        typ: vorlage.typ, ziel: vorlage.ziel, belohnungCent: vorlage.belohnungCent,
+        xp: Math.floor(vorlage.belohnungCent / 1000), // XP wie beim Verkaufen: Belohnung ÷ 10 in €
+        ware: null, basis: 0, fortschritt: 0, erledigt: false,
+        einheit: vorlage.typ === 'verdiene' ? 'cent' : 'stueck', text: ''
+      };
+      if (vorlage.typ === 'ernten-ware') {
+        var poolPflanzen = PFLANZEN_IDS.filter(function (id) { return PFLANZEN[id].level <= lvl; });
+        ziel.ware = poolPflanzen[Math.floor(rng() * poolPflanzen.length)];
+      }
+      ziel.basis = zielBasisWert(s, ziel.typ, ziel.ware);
+      ziel.text = zielText(ziel);
+      liste.push(ziel);
+    }
+    s.ziele = { woche: schluessel, liste: liste };
+    return s.ziele;
+  }
+
+  // Wochenwechsel erkennen, Fortschritte nachziehen und frisch erfüllte Ziele
+  // automatisch auszahlen (Geld + XP). Nicht erfüllte Ziele verfallen am
+  // Montag ohne Strafe – sie werden einfach durch die neuen ersetzt.
+  function zieleAktualisieren(s, jetzt) {
+    var ziele = zieleSicher(s);
+    if (ziele.woche !== wochenSchluessel(jetzt)) zieleGenerieren(s, jetzt);
+    var ereignisse = [];
+    zieleSicher(s).liste.forEach(function (z) {
+      if (z.erledigt) return;
+      z.fortschritt = Math.min(z.ziel, zielFortschritt(s, z));
+      if (z.fortschritt >= z.ziel) {
+        z.erledigt = true;
+        s.geldCent += z.belohnungCent;
+        s.xp += z.xp;
+        ereignisse.push({ typ: 'ziel-erfuellt', text: z.text, belohnungCent: z.belohnungCent, xp: z.xp });
+      }
+    });
+    return ereignisse;
+  }
+
+  /* ---------- Runde 2, Paket 1: Bereit-Badges ---------- */
+
+  // Zählt, wo gerade etwas zu tun ist: erntereife Felder (inkl. reifer Äpfel/
+  // Trauben), lieferbare Aufträge, fertige Verarbeitungen, abholbarer Honig/
+  // Eier (ab 1 Stück – „abholbar“ zählt, nicht erst bei vollem Lager).
+  function badgesZaehlen(s, jetzt) {
+    var felderBadge = 0;
+    s.felder.forEach(function (f) {
+      if (f.id > s.felderBesitz) return;
+      if (f.zustand === 'erntereif') felderBadge++;
+      else if (f.baum && f.baum.reif > 0) felderBadge++;
+      else if (f.reben && f.reben.reif > 0) felderBadge++;
+    });
+    var auftraegeBadge = 0;
+    (s.auftraege || []).forEach(function (a) {
+      if (a.ablaufAm > jetzt && (s.lager[a.pflanze] || 0) >= a.menge) auftraegeBadge++;
+    });
+    var verarbeitungBadge = 0;
+    Object.keys(VERARBEITUNG).forEach(function (gid) {
+      if (verarbeitungStatus(s, gid, jetzt).zustand === 'fertig') verarbeitungBadge++;
+    });
+    var upgradesBadge = 0;
+    if (s.bienen && s.bienen.gekauft && s.bienen.menge >= 1) upgradesBadge++;
+    if (s.huehner && s.huehner.gekauft && s.huehner.menge >= 1) upgradesBadge++;
+    return { felder: felderBadge, auftraege: auftraegeBadge, verarbeitung: verarbeitungBadge, upgrades: upgradesBadge };
+  }
+
+  /* ---------- Runde 2, Paket 4: „Als Nächstes fertig“-Übersicht ---------- */
+
+  // Das jeweils nächste fertige Ereignis auf dem Hof (Wachstum, Aktionen,
+  // Verarbeitung, Honig/Eier, Äpfel/Trauben, Kompost) mit Restzeit-Schätzung.
+  // Wachstums-Restzeiten sind Schätzwerte (aktuelles Wetter-Tempo eingerechnet).
+  function naechsteFertigeSache(s, jetzt) {
+    var kandidaten = [];
+    function dazu(text, inMs) { if (typeof inMs === 'number' && inMs >= 0) kandidaten.push({ text: text, inMs: inMs }); }
+    var wetterFaktor = wetterJetzt(jetzt).faktor;
+    s.felder.forEach(function (f) {
+      if (f.id > s.felderBesitz) return;
+      if (f.aktion) {
+        var namen = { pfluegen: 'Pflügen', saeen: 'Säen', ernten: 'Ernten' };
+        dazu(namen[f.aktion.typ] + ' auf Feld ' + f.id + ' fertig', f.aktion.ende - jetzt);
+      } else if (f.zustand === 'wachsend' && f.pflanze) {
+        var tempo = (f.gewaechshaus ? GEWAECHSHAUS_FAKTOR : wetterFaktor) * (f.bewaessert ? BEWAESSERUNG_FAKTOR : 1);
+        dazu(PFLANZEN[f.pflanze].name + ' auf Feld ' + f.id + ' erntereif', (f.gesamtMs - f.fortschrittMs) / tempo);
+      }
+      if (f.baum) {
+        if (!baumGewachsen(f, jetzt)) dazu('Apfelbaum auf Feld ' + f.id + ' ausgewachsen', f.baum.gepflanztAm + BAUM_WACHSEN_MS - jetzt);
+        else if (f.baum.reif <= 0) dazu('Äpfel auf Feld ' + f.id + ' reif', f.baum.naechsteAm - jetzt);
+      }
+      if (f.reben) {
+        if (!rebenGewachsen(f, jetzt)) dazu('Weinreben auf Feld ' + f.id + ' ausgewachsen', f.reben.gepflanztAm + REBEN_WACHSEN_MS - jetzt);
+        else if (f.reben.reif <= 0) dazu('Trauben auf Feld ' + f.id + ' reif', f.reben.naechsteAm - jetzt);
+      }
+    });
+    Object.keys(VERARBEITUNG).forEach(function (gid) {
+      var st = verarbeitungStatus(s, gid, jetzt);
+      if (st.zustand === 'laeuft') dazu(VERARBEITUNG[gid].name + ' fertig', st.restMs);
+    });
+    if (s.bienen && s.bienen.gekauft && s.bienen.menge < BIENEN_MAX)
+      dazu('Nächstes Glas Honig fertig', BIENEN_INTERVALL_MS - (s.bienen.fortschrittMs || 0));
+    if (s.huehner && s.huehner.gekauft && s.huehner.menge < HUEHNER_MAX)
+      dazu('Nächstes Ei gelegt', HUEHNER_INTERVALL_MS - (s.huehner.fortschrittMs || 0));
+    var k = kompostSicher(s);
+    if (k.gekauft && k.laeuftBis) dazu('Kompost fertig', k.laeuftBis - jetzt);
+    if (!kandidaten.length) return null;
+    kandidaten.sort(function (a, b) { return a.inMs - b.inMs; });
+    return kandidaten[0];
+  }
+
+  /* ---------- Runde 2, Paket 2: Sammel-Aktionen ---------- */
+
+  // „Alle ernten“: arbeitet alle erntereifen Felder direkt ab (der Ernteverlust
+  // der Mähdrescher-Stufe gilt weiter über erwarteterErtrag) und holt reife
+  // Äpfel/Trauben ein. Die Silo-Kapazität wird respektiert: Was nicht mehr
+  // hineinpasst, bleibt stehen und wird im Ergebnis gemeldet. Funde fallen
+  // wie bei der Einzel-Ernte an (eigene Ernte).
+  function alleErnten(s, jetzt, rng) {
+    var ereignisse = [];
+    var geerntet = 0, uebersprungen = 0;
+    s.felder.forEach(function (f) {
+      if (f.id > s.felderBesitz) return;
+      if (f.baum && f.baum.reif > 0) {
+        var ra = aepfelErnten(s, f.id);
+        if (ra.ok) geerntet++; else uebersprungen++;
+        return;
+      }
+      if (f.reben && f.reben.reif > 0) {
+        var rt = traubenErnten(s, f.id);
+        if (rt.ok) geerntet++; else uebersprungen++;
+        return;
+      }
+      if (f.aktion || f.zustand !== 'erntereif') return;
+      if (siloFrei(s) < erwarteterErtrag(s, f)) { uebersprungen++; return; }
+      ernteAusfuehren(s, f, ereignisse, { mitFund: true, rng: rng, zeitpunkt: jetzt });
+      geerntet++;
+    });
+    var fundeAnzahl = ereignisse.filter(function (e) { return e.typ === 'fund'; }).length;
+    return { ok: true, geerntet: geerntet, uebersprungenSilo: uebersprungen, funde: fundeAnzahl, ereignisse: ereignisse };
+  }
+
+  // „Alles abholen“ für die Verarbeitungs-Ansicht: alle fertigen Gebäude leeren.
+  function verarbeitungAllesAbholen(s, jetzt) {
+    var geholt = [];
+    Object.keys(VERARBEITUNG).forEach(function (gid) {
+      if (verarbeitungStatus(s, gid, jetzt).zustand === 'fertig') {
+        var r = verarbeitungAbholen(s, gid, jetzt);
+        if (r.ok) geholt.push({ gebaeude: gid, ware: r.ware, menge: r.menge });
+      }
+    });
+    return { ok: true, geholt: geholt };
+  }
+
+  // „Honig & Eier einsammeln“ für die Upgrades-Ansicht: beide Tier-Produkte
+  // mit einem Tipp ins Silo (jeweils mit Kapazitätsprüfung).
+  function tiereAllesSammeln(s) {
+    var geholt = [];
+    if (s.bienen && s.bienen.gekauft && s.bienen.menge > 0) {
+      var rh = honigErnten(s);
+      if (rh.ok) geholt.push({ ware: 'honig', menge: rh.menge });
+    }
+    if (s.huehner && s.huehner.gekauft && s.huehner.menge > 0) {
+      var re = eierSammeln(s);
+      if (re.ok) geholt.push({ ware: 'eier', menge: re.menge });
+    }
+    return { ok: true, geholt: geholt };
   }
 
   /* ---------- Spieler-Aktionen (geben {ok} oder {ok:false, fehler} zurück) ---------- */
@@ -793,6 +1461,13 @@
     if (!f || feldId > s.felderBesitz) return { ok: false, fehler: 'Feld gehört dir nicht.' };
     if (f.zustand !== 'wachsend' || f.aktion) return { ok: false, fehler: 'Düngen geht nur, während die Pflanze wächst.' };
     if (f.geduengt) return { ok: false, fehler: 'Dieses Feld ist schon gedüngt.' };
+    // Gratis-Düngung aus dem Tagesgeschenk (Tag 7) wird vor dem Geld genutzt.
+    var g = geschenkSicher(s);
+    if (g.gratisDuengungen > 0) {
+      g.gratisDuengungen -= 1;
+      f.geduengt = true;
+      return { ok: true, gratis: true };
+    }
     if (s.geldCent < DUENGER_KOSTEN_CENT) return { ok: false, fehler: 'Nicht genug Geld für Dünger (15 €).' };
     s.geldCent -= DUENGER_KOSTEN_CENT;
     f.geduengt = true;
@@ -901,6 +1576,7 @@
     s.xp += Math.floor(umsatz / 1000); // XP je Verkauf = Umsatz ÷ 10 (in €)
     s.statistik.verdientGesamtCent += umsatz;
     s.statistik.verkaeufe += 1;
+    s.statistik.verkauftStueck = (s.statistik.verkauftStueck || 0) + menge;
     if (wareId === 'honig') s.statistik.honigVerkauft = (s.statistik.honigVerkauft || 0) + menge;
     if (umsatz > s.statistik.groessterVerkaufCent) s.statistik.groessterVerkaufCent = umsatz;
     return { ok: true, umsatzCent: umsatz, preisCent: preis, menge: menge, fundBonusCent: fundBonusCent };
@@ -969,6 +1645,29 @@
       });
       if (typeof s.statistik.schaetze !== 'number') s.statistik.schaetze = 0;
       if (typeof s.statistik.honigVerkauft !== 'number') s.statistik.honigVerkauft = 0;
+      // Verbesserungen Runde 2: Weinreben-Felder, Kompost, Helfer, Tagesgeschenk,
+      // Wochen-Ziele, Album, Einstellungen, Markt-Ansicht, neue Zähler.
+      // (Lager/Markt für Brot, Marmelade & Trauben füllt die ALLE_WAREN_IDS-Schleife
+      // oben schon auf; Bäckerei & Marmeladen-Kocher ergänzt verarbeitungSicher.)
+      s.felder.forEach(function (f) {
+        if (typeof f.reben === 'undefined') f.reben = null;
+        if (f.reben && (typeof f.reben.gepflanztAm !== 'number' || typeof f.reben.naechsteAm !== 'number' || typeof f.reben.reif !== 'number')) f.reben = null;
+        if (f.reben && f.zustand !== 'reben') f.zustand = 'reben';
+      });
+      kompostSicher(s);
+      helferSicher(s);
+      geschenkSicher(s);
+      zieleSicher(s);
+      albumSicher(s);
+      einstellungenSicher(s);
+      marktAnsichtSicher(s);
+      if (typeof s.statistik.erntenStueck !== 'number') s.statistik.erntenStueck = 0;
+      if (typeof s.statistik.verkauftStueck !== 'number') s.statistik.verkauftStueck = 0;
+      if (!s.statistik.geerntetProWare || typeof s.statistik.geerntetProWare !== 'object') s.statistik.geerntetProWare = {};
+      // Album rückwirkend aus dem aktuellen Silo-Bestand säen (ohne Bonus-Auszahlung):
+      // Was schon im Silo liegt, wurde nachweislich schon einmal gesammelt.
+      ALLE_WAREN_IDS.forEach(function (id) { if ((s.lager[id] || 0) > 0) s.album.gesammelt[id] = true; });
+      if ((s.statistik.honigVerkauft || 0) > 0) s.album.gesammelt.honig = true;
       // Zeitstempel auffrischen, damit importierte Aktions-Enden nicht rückwärts laufen
       var jetzt = Date.now();
       s.zuletztAktualisiert = jetzt;
@@ -1034,6 +1733,28 @@
     baumAnzahl: baumAnzahl, baumGewachsen: baumGewachsen,
     baumPflanzen: baumPflanzen, aepfelErnten: aepfelErnten,
     gewaechshausKaufen: gewaechshausKaufen,
+    GESCHENK_REIHE: GESCHENK_REIHE,
+    HELFER_PREIS_CENT: HELFER_PREIS_CENT, HELFER_DAUER_MS: HELFER_DAUER_MS, HELFER_MAX_MS: HELFER_MAX_MS,
+    KOMPOST_PREIS_CENT: KOMPOST_PREIS_CENT, KOMPOST_LEVEL: KOMPOST_LEVEL,
+    KOMPOST_EINGABE: KOMPOST_EINGABE, KOMPOST_DAUER_MS: KOMPOST_DAUER_MS, KOMPOST_MAX: KOMPOST_MAX,
+    KOMPOST_WAREN: KOMPOST_WAREN,
+    REBEN_PREIS_CENT: REBEN_PREIS_CENT, REBEN_WACHSEN_MS: REBEN_WACHSEN_MS,
+    REBEN_REIFEN_MS: REBEN_REIFEN_MS, REBEN_ERTRAG: REBEN_ERTRAG, REBEN_MAX: REBEN_MAX,
+    ALBUM_BONUS_CENT: ALBUM_BONUS_CENT, ALBUM_KOMPLETT_CENT: ALBUM_KOMPLETT_CENT,
+    ERNTEFEST_BONUS_FAKTOR: ERNTEFEST_BONUS_FAKTOR, ZIEL_POOL: ZIEL_POOL,
+    berlinDatum: berlinDatum, wochenSchluessel: wochenSchluessel, erntefestAktiv: erntefestAktiv,
+    geschenkInfo: geschenkInfo, geschenkAbholen: geschenkAbholen,
+    helferAktiv: helferAktiv, helferAnheuern: helferAnheuern,
+    kompostKaufen: kompostKaufen, kompostStatus: kompostStatus, kompostStarten: kompostStarten,
+    duengenMitKompost: duengenMitKompost,
+    rebenAnzahl: rebenAnzahl, rebenGewachsen: rebenGewachsen,
+    rebenPflanzen: rebenPflanzen, traubenErnten: traubenErnten,
+    zieleAktualisieren: zieleAktualisieren, zielFortschritt: zielFortschritt,
+    albumFortschritt: albumFortschritt, albumSammeln: albumSammeln,
+    badgesZaehlen: badgesZaehlen, naechsteFertigeSache: naechsteFertigeSache,
+    ertragVorschau: ertragVorschau, wareInfo: wareInfo, wareName: wareName,
+    alleErnten: alleErnten, verarbeitungAllesAbholen: verarbeitungAllesAbholen,
+    tiereAllesSammeln: tiereAllesSammeln,
     neuesSpiel: neuesSpiel, levelFuerXp: levelFuerXp, xpSchritt: xpSchritt, xpSchwelle: xpSchwelle,
     wetterFuerSlot: wetterFuerSlot, wetterJetzt: wetterJetzt,
     siloKapazitaet: siloKapazitaet, siloBestand: siloBestand, siloFrei: siloFrei,

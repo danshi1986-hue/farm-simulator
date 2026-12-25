@@ -98,6 +98,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--akzent); ou
   box-shadow: 0 0 22px rgba(126, 217, 87, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   font-weight: 700; text-align: center;
 }
+.hinweis.fest {
+  background: linear-gradient(180deg, rgba(242, 184, 75, 0.30), rgba(217, 154, 38, 0.18));
+  border-color: rgba(242, 184, 75, 0.65);
+  box-shadow: 0 0 22px rgba(242, 184, 75, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  font-weight: 700; text-align: center;
+}
+.hinweis.geschenk {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: linear-gradient(180deg, rgba(126, 217, 87, 0.22), rgba(76, 154, 47, 0.14));
+  border-color: rgba(126, 217, 87, 0.5);
+}
+.hinweis.geschenk .knopf { margin-left: auto; min-height: 44px; padding: 9px 18px; }
 #marktInfo { margin: 10px 0 0; }
 .toast {
   position: fixed; left: 50%; bottom: 122px; transform: translateX(-50%);
@@ -117,6 +129,15 @@ main { padding: 4px 12px 12px; }
 @keyframes ansichtEin { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
 /* Feld-Raster */
+.felder-kopf { display: flex; gap: 8px; align-items: stretch; margin-top: 12px; }
+.naechste-zeile {
+  flex: 1; min-width: 0; display: flex; align-items: center;
+  background: linear-gradient(180deg, var(--flaeche-2), var(--flaeche));
+  border: 1px solid var(--rand-hell); border-radius: var(--radius-klein);
+  padding: 8px 12px; font-size: 0.85rem; color: var(--gedaempft);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.felder-kopf .knopf { white-space: nowrap; }
 .feld-raster { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
 .feld {
   border: 1px solid var(--rand); border-radius: var(--radius);
@@ -145,6 +166,7 @@ main { padding: 4px 12px 12px; }
   animation: goldGlanz 2.2s ease-in-out infinite;
 }
 .feld-baum { background: linear-gradient(165deg, #24381b, #182612); border-color: #4e7d32; }
+.feld-reben { background: linear-gradient(165deg, #2e2140, #1e1730); border-color: #7b5aa0; }
 .feld-aktion { background: linear-gradient(165deg, var(--flaeche-3), var(--flaeche-2)); border-color: var(--rand); }
 .feld-kaufbar { background: rgba(255, 255, 255, 0.02); border-style: dashed; border-color: var(--rand); box-shadow: none; }
 .feld-kaufbar .feld-name { color: var(--akzent); }
@@ -202,6 +224,17 @@ main { padding: 4px 12px 12px; }
   transition: border-color var(--uebergang), box-shadow var(--uebergang);
 }
 .menge-eingabe:focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 3px rgba(126, 217, 87, 0.22); }
+.markt-steuerung { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.auswahl {
+  flex: 1; min-width: 170px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--rand);
+  background: rgba(0, 0, 0, 0.28); color: var(--text); font: inherit;
+  transition: border-color var(--uebergang), box-shadow var(--uebergang);
+}
+.auswahl:focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 3px rgba(126, 217, 87, 0.22); }
+.auswahl option { background: var(--flaeche-2); color: var(--text); }
+.pruef-etikett { display: inline-flex; align-items: center; gap: 7px; font-size: 0.9rem; color: var(--gedaempft); cursor: pointer; min-height: 44px; }
+.pruef-etikett input { width: 20px; height: 20px; accent-color: var(--akzent-dunkel); }
+.top-preis { color: var(--gold); }
 
 /* Knöpfe */
 .knopf {
@@ -280,6 +313,16 @@ main { padding: 4px 12px 12px; }
   border: 1px solid var(--rand-hell);
 }
 .erfolg.offen { opacity: 0.55; }
+.album-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-top: 10px; }
+.album-chip {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 9px 4px; border-radius: 12px; text-align: center;
+  background: linear-gradient(180deg, var(--flaeche-3), var(--flaeche-2));
+  border: 1px solid rgba(126, 217, 87, 0.35);
+  font-size: 0.78rem; font-weight: 600;
+}
+.album-chip.offen { border-color: var(--rand-hell); opacity: 0.45; filter: grayscale(1); font-weight: 500; }
+.album-emoji { font-size: 1.45rem; line-height: 1.15; }
 .anleitung { padding-left: 20px; color: var(--gedaempft); font-size: 0.92rem; }
 .anleitung li { margin: 6px 0; }
 .anleitung strong { color: var(--text); }
@@ -301,11 +344,21 @@ main { padding: 4px 12px 12px; }
   display: flex; padding: 6px; gap: 2px;
 }
 .navi-knopf {
+  position: relative;
   flex: 1; background: none; border: none; color: var(--gedaempft);
   padding: 7px 1px 8px; font-size: 0.68rem; font-weight: 600;
   display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 58px;
   white-space: nowrap; overflow: hidden; border-radius: 18px;
   transition: color var(--uebergang), background var(--uebergang);
+}
+.navi-badge {
+  position: absolute; top: 3px; right: 5px;
+  background: linear-gradient(180deg, #f2665e, #d23c2a); color: #fff;
+  font-size: 0.64rem; font-weight: 800; line-height: 1;
+  min-width: 19px; height: 19px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0 5px; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.35);
 }
 .navi-symbol { font-size: 1.35rem; line-height: 1.2; transition: transform var(--uebergang); }
 .navi-knopf.aktiv {
