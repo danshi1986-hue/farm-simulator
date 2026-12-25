@@ -188,7 +188,7 @@ main { padding: 4px 12px 12px; }
 }
 
 /* Feld-Raster */
-.felder-kopf { display: flex; gap: 8px; align-items: stretch; margin-top: 12px; }
+.felder-kopf { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin-top: 12px; }
 .naechste-zeile {
   flex: 1; min-width: 0; display: flex; align-items: center;
   background: linear-gradient(180deg, var(--flaeche-2), var(--flaeche));

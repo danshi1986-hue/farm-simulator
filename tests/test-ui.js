@@ -116,6 +116,12 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
   const feldBadge = document.querySelector('.navi-knopf[data-ansicht="felder"] .navi-badge');
   ok(!!feldBadge && feldBadge.textContent === '1', 'Nav-Badge an „Felder“ zeigt 1 erntereifes Feld');
   ok(!!document.getElementById('alleErntenKnopf'), '„Alle ernten“-Knopf ist vorhanden');
+  ok(!!document.getElementById('allePfluegenKnopf'), '„Alles pflügen“-Knopf ist vorhanden (v11)');
+  ok(!!document.getElementById('alleSaeenKnopf'), '„Alles säen“-Knopf ist vorhanden (v11)');
+  ok(document.getElementById('allePfluegenKnopf').disabled,
+    '„Alles pflügen“ deaktiviert: Feld 1 pflügt schon, kein freies braches Feld da');
+  ok(!document.getElementById('alleSaeenKnopf').disabled,
+    '„Alles säen“ aktiv: Feld 2 ist gepflügt und frei');
   ok(!!document.getElementById('naechsteZeile'), '„Als Nächstes fertig“-Zeile ist vorhanden');
   const gBanner = document.getElementById('geschenkBanner');
   ok(gBanner && !gBanner.classList.contains('versteckt'), 'Tagesgeschenk-Banner ist am ersten Tag sichtbar');
@@ -408,6 +414,60 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
   ok(document5.getElementById('ansicht-statistik').textContent.includes('Version 10'),
     'Rekord-Tafel vermerkt ehrlich: zählt erst ab Version 10');
   window5.close();
+
+  /* --- v11: Sechster Spielstand – „Alles pflügen“ & „Alles säen“ mit Warteschlangen --- */
+  const spiel6 = L.neuesSpiel(jetzt0);
+  spiel6.geldCent = 10000000;
+  L.feldKaufen(spiel6); // Feld 4 brach
+  // Feld 1 pflügt schon (Traktor Stufe 1 belegt) → Feld 4 muss warten
+  spiel6.felder[0].aktion = { typ: 'pfluegen', start: jetzt0 - 5000, ende: jetzt0 + 25000 };
+  const dom6 = new JSDOM(html, { url: 'https://farm.local/', runScripts: 'dangerously', pretendToBeVisual: true });
+  const window6 = dom6.window;
+  const document6 = window6.document;
+  window6.HTMLCanvasElement.prototype.getContext = function () { return ersatzKontext(this); };
+  window6.localStorage.setItem('chantis-farm-v1', L.exportieren(spiel6));
+  window6.eval(logikCode);
+  window6.eval(appCode);
+  await warten(80);
+  const karte6 = id => document6.querySelector('[data-feld="' + id + '"]');
+  ok(!document6.getElementById('allePfluegenKnopf').disabled, 'v11: „Alles pflügen“ aktiv (Feld 4 ist brach)');
+  ok(!document6.getElementById('alleSaeenKnopf').disabled, 'v11: „Alles säen“ aktiv (Feld 2 ist gepflügt)');
+  document6.getElementById('allePfluegenKnopf').click();
+  await warten(60);
+  ok(karte6(4).textContent.includes('Wartet aufs Pflügen'),
+    'v11: Feld 4 zeigt „⏳ Wartet aufs Pflügen“ (Traktor ist belegt)');
+  // Feld-Menü des wartenden Felds: Warteschlangen-Hinweis + Entfernen-Knopf
+  karte6(4).click();
+  await warten(60);
+  ok(document6.getElementById('blattInhalt').textContent.includes('Warteschlange'),
+    'v11: Feld-Menü erklärt die Warteschlange');
+  const entfernenKnopf = document6.querySelector('#blattInhalt [data-aktion="warteschlange-entfernen"]');
+  ok(!!entfernenKnopf, 'v11: Feld-Menü hat den Knopf „Aus Warteschlange nehmen“');
+  entfernenKnopf.click();
+  await warten(60);
+  ok(!karte6(4).textContent.includes('Wartet aufs Pflügen'),
+    'v11: Nach dem Entfernen ist die ⏳-Zeile weg');
+  // „Alles säen“: Pflanzen-Auswahl → Bestätigung mit Zahlen → Start
+  document6.getElementById('alleSaeenKnopf').click();
+  await warten(60);
+  ok(document6.querySelectorAll('#blattInhalt [data-alles-saat]').length === 10,
+    'v11: „Alles säen“ öffnet die Pflanzen-Auswahl mit allen 10 Pflanzen');
+  document6.querySelector('#blattInhalt [data-alles-saat="weizen"]').click();
+  await warten(60);
+  const bestaetigung = document6.getElementById('blattInhalt').textContent;
+  ok(bestaetigung.includes('Felder, die besät werden') && bestaetigung.includes('1 von 1'),
+    'v11: Bestätigung zeigt die Felder-Anzahl (1 von 1)');
+  ok(bestaetigung.includes('Gesamtkosten') && bestaetigung.includes('10,00'),
+    'v11: Bestätigung zeigt Gesamtkosten (10,00 € für 1 Feld Weizen)');
+  const startKnopf = document6.querySelector('#blattInhalt [data-alles-saat-start]');
+  ok(!!startKnopf, 'v11: Bestätigung hat den „Säen starten“-Knopf');
+  startKnopf.click();
+  await warten(80);
+  ok(document6.getElementById('blattRuecken').classList.contains('versteckt'),
+    'v11: Nach dem Start schließt sich das Blatt');
+  ok(karte6(2).textContent.includes('Säen'),
+    'v11: Feld 2 zeigt nach dem Start die laufende Sä-Aktion');
+  window6.close();
 
   console.log('---');
   console.log(checks + ' Checks, ' + fehler + ' Fehler');

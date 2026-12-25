@@ -2093,6 +2093,200 @@ const MIN = 60 * 1000;
   gleich(s4.bello.gekauft, true, 'Roundtrip: Bello bleibt');
 }
 
+/* ---------- v11: Sammel-Aktionen „Alles pflügen“ & „Alles säen“ (Warteschlangen) ---------- */
+{
+  // Alles pflügen: Traktor Stufe 1 schafft 1 Feld, der Rest wartet der Reihe nach.
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 10000000;
+  L.feldKaufen(s); L.feldKaufen(s); L.feldKaufen(s); // 6 Felder: 1 brach, 2 gepflügt, 3 wachsend, 4–6 brach
+  gleich(s.felderBesitz, 6, 'Warteschlange: 6 Felder im Besitz');
+  const r = L.allesPfluegen(s, T0);
+  gleich(r.gestartet, 1, 'Alles pflügen: Traktor Stufe 1 startet 1 Feld');
+  gleich(r.wartend, 3, 'Alles pflügen: 3 von 4 brachen Feldern warten');
+  gleich(s.warteschlangen.pfluegen.length, 3, 'Pflug-Warteschlange hat 3 Einträge');
+  gleich(L.feldInWarteschlange(s, 4).typ, 'pfluegen', 'Feld 4 steht in der Pflug-Warteschlange');
+  gleich(L.feldInWarteschlange(s, 2), null, 'Gepflügtes Feld 2 steht in keiner Warteschlange');
+  const r2 = L.allesPfluegen(s, T0);
+  gleich(r2.gestartet, 0, 'Erneutes Tippen startet nichts doppelt');
+  gleich(r2.wartend, 3, 'Erneutes Tippen zählt die Wartenden nur mit');
+  gleich(s.warteschlangen.pfluegen.length, 3, 'Erneutes Tippen erzeugt keine Duplikate');
+  // Nach Abschluss des ersten Pflügens startet das nächste Feld von allein.
+  let t = warteAktionFertig(s, T0, 1, 60000);
+  ok(s.felder[3].aktion && s.felder[3].aktion.typ === 'pfluegen', 'Warteschlange: Feld 4 startet automatisch nach');
+  gleich(s.warteschlangen.pfluegen.length, 2, 'Warteschlange schrumpft auf 2 Einträge');
+  // Entfernen aus der Warteschlange über die Logik (Feld-Menü-Knopf).
+  gleich(L.warteschlangeEntfernen(s, 5).ok, true, 'Feld 5 aus der Warteschlange genommen');
+  gleich(L.feldInWarteschlange(s, 5), null, 'Feld 5 nicht mehr in der Warteschlange');
+  gleich(L.warteschlangeEntfernen(s, 5).ok, false, 'Feld 5 zweimal entfernen schlägt fehl');
+  // Rest der Kette arbeitet sich ab; Feld 5 bleibt brach (entfernt).
+  t = warteAktionFertig(s, t, 4, 60000);
+  t = warteAktionFertig(s, t, 6, 60000);
+  gleich(s.felder[5].zustand, 'gepfluegt', 'Feld 6 wurde am Ende der Kette gepflügt');
+  gleich(s.felder[4].zustand, 'brach', 'Feld 5 bleibt brach (war entfernt)');
+  gleich(s.warteschlangen.pfluegen.length, 0, 'Pflug-Warteschlange am Ende leer');
+}
+{
+  // Traktor Stufe 3 (3 parallel): 3 starten sofort, 1 wartet.
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 10000000;
+  s.maschinen.traktor = 3;
+  L.feldKaufen(s); L.feldKaufen(s); L.feldKaufen(s);
+  const r = L.allesPfluegen(s, T0);
+  gleich(r.gestartet, 3, 'Traktor Stufe 3: 3 Felder starten parallel');
+  gleich(r.wartend, 1, 'Traktor Stufe 3: 1 Feld wartet');
+}
+{
+  // Lange Zeitspanne (Offline-Nachholen): Die ganze Kette wird in einem
+  // aktualisiere()-Lauf der Reihe nach abgearbeitet (Start = Ende des Vorgängers).
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 10000000;
+  L.feldKaufen(s); L.feldKaufen(s); // Felder 4+5 brach → brach: 1, 4, 5
+  L.allesPfluegen(s, T0);
+  L.aktualisiere(s, T0 + 10 * MIN); // 3 × 30 Sek. Pflügen passen locker hinein
+  gleich(s.warteschlangen.pfluegen.length, 0, 'Offline-Kette: Warteschlange komplett abgearbeitet');
+  ok(s.felder[0].zustand === 'gepfluegt' && s.felder[3].zustand === 'gepfluegt' && s.felder[4].zustand === 'gepfluegt',
+    'Offline-Kette: alle 3 Felder gepflügt');
+  // Export/Import erhält die Warteschlange.
+  const s2 = L.neuesSpiel(T0);
+  s2.geldCent = 10000000;
+  L.feldKaufen(s2); L.feldKaufen(s2);
+  L.allesPfluegen(s2, T0);
+  const s3 = L.importieren(L.exportieren(s2));
+  gleich(s3.warteschlangen.pfluegen.length, 2, 'Warteschlange übersteht Export/Import');
+  // Migration: Ein Stand ganz ohne Warteschlangen-Feld lädt fehlerfrei.
+  const roh = JSON.parse(L.exportieren(s2));
+  delete roh.warteschlangen;
+  const s4 = L.importieren(JSON.stringify(roh));
+  ok(s4 && Array.isArray(s4.warteschlangen.pfluegen) && Array.isArray(s4.warteschlangen.saeen) && s4.warteschlangen.saeen.length === 0,
+    'Migration: fehlende Warteschlangen werden leer ergänzt');
+}
+{
+  // Alles säen: Bestätigungs-Zahlen, Abbuchung erst beim Start, Geld-Regel.
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 10000000;
+  L.feldKaufen(s); // Feld 4 brach
+  let t = T0;
+  L.pfluegenStarten(s, 1, t); t = warteAktionFertig(s, t, 1, 60000);
+  L.pfluegenStarten(s, 4, t); t = warteAktionFertig(s, t, 4, 60000);
+  // Gepflügt sind jetzt die Felder 1, 2 und 4. Geld reicht für genau 2× Weizen.
+  s.geldCent = 2000;
+  const info = L.allesSaeenInfo(s, 'weizen');
+  gleich(info.felderAnzahl, 3, 'Alles säen: 3 gepflügte Felder gefunden');
+  gleich(info.bezahlbar, 2, 'Alles säen: Geld reicht ehrlich nur für 2 von 3 Feldern');
+  gleich(info.gesamtKostenCent, 2000, 'Alles säen: Gesamtkosten 20 € für die 2 Felder');
+  gleich(info.kostenProFeldCent, 1000, 'Alles säen: 10 € Saat pro Feld');
+  const r = L.allesSaeen(s, 'weizen', t);
+  gleich(r.eingereiht, 2, 'Alles säen: 2 Felder eingereiht');
+  gleich(r.nichtEingereiht, 1, 'Alles säen: 1 Feld wegen Geld gar nicht eingereiht');
+  gleich(r.gestartet, 1, 'Alles säen: 1 Feld startet sofort (Sämaschine arbeitet seriell)');
+  gleich(r.wartend, 1, 'Alles säen: 1 Feld wartet in der Sä-Warteschlange');
+  gleich(s.geldCent, 1000, 'Abbuchung erst beim Start: nur das gestartete Feld ist bezahlt');
+  gleich(L.feldInWarteschlange(s, 2).pflanze, 'weizen', 'Wartendes Feld 2 merkt sich die Pflanze');
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(s.geldCent, 0, 'Zweites Feld bucht seine Saat beim Warteschlangen-Start ab');
+  ok(s.felder[1].aktion && s.felder[1].aktion.typ === 'saeen', 'Feld 2 startet nach der Warteschlange von allein');
+  t = warteAktionFertig(s, t, 2, 60000);
+  gleich(s.felder[0].zustand, 'wachsend', 'Feld 1 wächst nach der Sammel-Aktion');
+  gleich(s.felder[1].zustand, 'wachsend', 'Feld 2 wächst nach der Sammel-Aktion');
+  gleich(s.felder[3].zustand, 'gepfluegt', 'Feld 4 bleibt gepflügt (war nicht eingereiht)');
+  gleich(s.warteschlangen.saeen.length, 0, 'Sä-Warteschlange am Ende leer');
+}
+{
+  // Geld-aus-Fall: Beim Start eines wartenden Feldes reicht das Geld nicht
+  // mehr → Feld fliegt mit Ereignis aus der Warteschlange.
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 5000;
+  let t = T0;
+  L.pfluegenStarten(s, 1, t); t = warteAktionFertig(s, t, 1, 60000);
+  const r = L.allesSaeen(s, 'weizen', t); // Felder 1+2 eingereiht, Geld reicht noch
+  gleich(r.eingereiht, 2, 'Geld-aus-Test: 2 Felder eingereiht');
+  s.geldCent = 0; // Geld wird anderweitig ausgegeben, bevor Feld 2 startet
+  let alleEv = [], t2 = t;
+  while (t2 < t + 60000) {
+    t2 += 5000;
+    alleEv = alleEv.concat(L.aktualisiere(s, t2));
+    if (!s.felder[0].aktion && s.warteschlangen.saeen.length === 0) break;
+  }
+  ok(alleEv.some(function (e) { return e.typ === 'saeen-geld-fehlt' && e.feldId === 2; }),
+    'Geld-aus: Ereignis „saeen-geld-fehlt“ für Feld 2 wird gemeldet');
+  gleich(s.warteschlangen.saeen.length, 0, 'Geld-aus: Feld 2 aus der Warteschlange entfernt');
+  gleich(s.felder[1].zustand, 'gepfluegt', 'Geld-aus: Feld 2 bleibt einfach gepflügt stehen');
+}
+{
+  // Vogelscheuche: Das erste tatsächlich gestartete Feld der Sammel-Aktion
+  // ist gratis und verbraucht den Fund genau einmal.
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 0;
+  s.funde.naechstesSaenGratis = true;
+  const info = L.allesSaeenInfo(s, 'weizen');
+  gleich(info.bezahlbar, 1, 'Vogelscheuche: auch ohne Geld ist 1 Feld besäbar');
+  gleich(info.gesamtKostenCent, 0, 'Vogelscheuche: Gesamtkosten 0 €');
+  const r = L.allesSaeen(s, 'weizen', T0);
+  gleich(r.gestartet, 1, 'Vogelscheuche: erstes Feld startet gratis');
+  gleich(s.funde.naechstesSaenGratis, false, 'Vogelscheuche wird genau einmal verbraucht');
+  gleich(s.geldCent, 0, 'Vogelscheuche: kein Geld abgebucht');
+}
+{
+  // Präzisions-Saat (Sämaschine Stufe 5) fließt in Info und Gesamtkosten ein;
+  // Level-Sperre gilt auch für die Sammel-Aktion.
+  const s = L.neuesSpiel(T0);
+  s.maschinen.saemaschine = 5;
+  s.geldCent = 1500;
+  const info = L.allesSaeenInfo(s, 'weizen');
+  gleich(info.kostenProFeldCent, 750, 'Präzisions-Saat: Info zeigt 7,50 € pro Feld');
+  gleich(info.gesamtKostenCent, 750, 'Präzisions-Saat: Gesamtkosten mit Rabatt gerechnet');
+  gleich(L.allesSaeenInfo(s, 'kuerbis').ok, false, 'Alles säen: Info meldet die Level-Sperre (Kürbis ab Level 5)');
+  gleich(L.allesSaeen(s, 'kuerbis', T0).ok, false, 'Alles säen: Level-Sperre blockt die Aktion');
+}
+{
+  // Schädlings-Wurf läuft pro Feld beim Sä-Abschluss – auch aus der Warteschlange.
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 100000;
+  let t = T0;
+  L.pfluegenStarten(s, 1, t); t = warteAktionFertig(s, t, 1, 60000);
+  L.allesSaeen(s, 'weizen', t); // Felder 1+2: eins startet, eins wartet
+  let t2 = t;
+  while (t2 < t + 120000) {
+    t2 += 5000;
+    L.aktualisiere(s, t2, function () { return 0; }); // Wurf 0 < jede Schädlings-Chance (≥ 5 %)
+    if (s.felder[0].zustand === 'wachsend' && s.felder[1].zustand === 'wachsend') break;
+  }
+  gleich(s.felder[0].befall, true, 'Schädlinge: direkt gestartetes Feld wird beim Abschluss gewürfelt');
+  gleich(s.felder[1].befall, true, 'Schädlinge: auch das Warteschlangen-Feld wird beim Abschluss gewürfelt');
+}
+{
+  // Pflug- und Sä-Warteschlange sind getrennt; die Sä-Warteschlange merkt
+  // sich die gewählte Pflanze je Feld.
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 10000000;
+  let t = T0;
+  L.pfluegenStarten(s, 1, t); t = warteAktionFertig(s, t, 1, 60000);
+  L.feldKaufen(s); L.feldKaufen(s); // Felder 4+5 brach
+  const rs = L.allesSaeen(s, 'weizen', t); // Felder 1+2: eins startet, eins wartet
+  gleich(rs.wartend, 1, 'Getrennte Queues: 1 Sä-Feld wartet');
+  const rp = L.allesPfluegen(s, t); // Felder 4+5: eins startet, eins wartet
+  gleich(rp.gestartet, 1, 'Getrennte Queues: Pflügen startet unabhängig vom Säen');
+  gleich(rp.wartend, 1, 'Getrennte Queues: 1 Pflug-Feld wartet');
+  gleich(L.feldInWarteschlange(s, 2).typ, 'saeen', 'Feld 2 steht in der Sä-Warteschlange');
+  gleich(L.feldInWarteschlange(s, 2).pflanze, 'weizen', 'Sä-Warteschlange merkt sich die Pflanze');
+  gleich(L.feldInWarteschlange(s, 5).typ, 'pfluegen', 'Feld 5 steht in der Pflug-Warteschlange');
+  gleich(s.warteschlangen.saeen.length, 1, 'Sä-Warteschlange: genau 1 Eintrag');
+  gleich(s.warteschlangen.pfluegen.length, 1, 'Pflug-Warteschlange: genau 1 Eintrag');
+}
+{
+  // Hand-Start räumt einen Warteschlangen-Eintrag desselben Felds weg
+  // (kein veralteter Eintrag, der später doppelt startet).
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 100000;
+  s.warteschlangen.saeen.push({ feldId: 2, pflanze: 'weizen' });
+  gleich(L.saeenStarten(s, 2, 'mais', T0).ok, true, 'Hand-Säen auf wartendem Feld startet');
+  gleich(s.warteschlangen.saeen.length, 0, 'Hand-Säen entfernt den Warteschlangen-Eintrag');
+  const s2 = L.neuesSpiel(T0);
+  s2.warteschlangen.pfluegen.push(1);
+  gleich(L.pfluegenStarten(s2, 1, T0).ok, true, 'Hand-Pflügen auf wartendem Feld startet');
+  gleich(s2.warteschlangen.pfluegen.length, 0, 'Hand-Pflügen entfernt den Warteschlangen-Eintrag');
+}
+
 console.log('---');
 console.log(checks + ' Checks, ' + fehler + ' Fehler');
 process.exit(fehler ? 1 : 0);

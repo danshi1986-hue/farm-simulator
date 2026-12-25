@@ -6,6 +6,7 @@ var SCHLUESSEL = 'chantis-farm-v1';
 var zustand = null;
 var aktiveAnsicht = 'felder';
 var offenesFeld = null;
+var allesSaeenModus = null; // v11: „Alles säen“-Blatt { schritt: 'wahl' } | { schritt: 'bestaetigung', pflanze }
 var letzteSignatur = '';
 
 /* ---------- 3D-Feldansicht (Three.js) ----------
@@ -225,6 +226,25 @@ function naechsteZeileAktualisieren() {
     var knopfText = '🧺 Alle ernten' + (bereit > 0 ? ' (' + bereit + ')' : '');
     if (knopf.textContent !== knopfText) knopf.textContent = knopfText;
   }
+  // v11: „Alles pflügen“ / „Alles säen“ – aktiv, solange es passende freie Felder gibt
+  var pfluegenKnopf = document.getElementById('allePfluegenKnopf');
+  if (pfluegenKnopf) {
+    var pfluegbar = zustand.felder.filter(function (f) {
+      return f.id <= zustand.felderBesitz && !f.baum && !f.reben && !f.aktion && f.zustand === 'brach';
+    }).length;
+    pfluegenKnopf.disabled = pfluegbar <= 0;
+    var pText = '🚜 Alles pflügen' + (pfluegbar > 0 ? ' (' + pfluegbar + ')' : '');
+    if (pfluegenKnopf.textContent !== pText) pfluegenKnopf.textContent = pText;
+  }
+  var saeenKnopf = document.getElementById('alleSaeenKnopf');
+  if (saeenKnopf) {
+    var saebar = zustand.felder.filter(function (f) {
+      return f.id <= zustand.felderBesitz && !f.baum && !f.reben && !f.aktion && f.zustand === 'gepfluegt';
+    }).length;
+    saeenKnopf.disabled = saebar <= 0;
+    var sText = '🌱 Alles säen' + (saebar > 0 ? ' (' + saebar + ')' : '');
+    if (saeenKnopf.textContent !== sText) saeenKnopf.textContent = sText;
+  }
 }
 
 /* ---------- Felder-Ansicht ---------- */
@@ -238,7 +258,13 @@ function feldSignatur() {
     return [f.zustand, f.pflanze || '', f.aktion ? f.aktion.typ : '', f.geduengt ? 1 : 0, f.bewaessert ? 1 : 0, f.nachwuchs ? 1 : 0, f.befall ? 1 : 0, f.gewaechshaus ? 1 : 0, f.riesig ? 1 : 0, baumTeil].join(',');
   }).join('|') + '#' + zustand.felderBesitz +
   // Wetter-Slot in die Signatur: bei Wetterwechsel Karten neu zeichnen (Regen-Boost-Hinweis)
-  '@' + Math.floor(Date.now() / L.WETTER_SLOT_MS);
+  '@' + Math.floor(Date.now() / L.WETTER_SLOT_MS) +
+  // v11: Warteschlangen in die Signatur – startet/fällt ein Feld heraus,
+  // werden die Karten (⏳-Zeile) und Meldungen sofort neu gezeichnet.
+  '§' + (zustand.warteschlangen
+    ? (zustand.warteschlangen.pfluegen || []).join(',') + '/' +
+      (zustand.warteschlangen.saeen || []).map(function (e) { return e.feldId + ':' + e.pflanze; }).join(',')
+    : '');
 }
 
 function feldKarteHtml(f) {
@@ -294,6 +320,7 @@ function feldKarteHtml(f) {
       '<div class="feld-name">' + esc(name) + '</div>' +
       '<div class="feld-status">' + status + '</div>' + balken + '</button>';
   }
+  var wqKarte = L.feldInWarteschlange(zustand, f.id); // v11: ⏳-Zeile für wartende Felder
   if (f.aktion) {
     klasse += ' feld-aktion';
     var aktionName = { pfluegen: 'Pflügen', saeen: 'Säen', ernten: 'Ernten' }[f.aktion.typ];
@@ -304,8 +331,10 @@ function feldKarteHtml(f) {
     balken = '<div class="fortschritt"><div data-balken="' + f.id + '" style="width:' + anteil + '%"></div></div>';
   } else if (f.zustand === 'brach') {
     klasse += ' feld-brach'; status = 'Brach – pflügen';
+    if (wqKarte && wqKarte.typ === 'pfluegen') status += '<br>⏳ Wartet aufs Pflügen';
   } else if (f.zustand === 'gepfluegt') {
     klasse += ' feld-gepfluegt'; status = 'Gepflügt – säen';
+    if (wqKarte && wqKarte.typ === 'saeen') status += '<br>⏳ Wartet aufs Säen (' + L.PFLANZEN[wqKarte.pflanze].name + ')';
   } else if (f.zustand === 'wachsend') {
     klasse += ' feld-wachsend';
     var p = L.PFLANZEN[f.pflanze];
@@ -1159,11 +1188,13 @@ function szene3dRahmen(zeitstempel) {
 
 function blattOeffnen(feldId) {
   offenesFeld = feldId;
+  allesSaeenModus = null;
   blattRendern();
   document.getElementById('blattRuecken').classList.remove('versteckt');
 }
 function blattSchliessen() {
   offenesFeld = null;
+  allesSaeenModus = null;
   document.getElementById('blattRuecken').classList.add('versteckt');
 }
 
@@ -1331,6 +1362,16 @@ function blattRendern() {
     if (pe.nachwuchsMs && !f.nachwuchs) html += '<p class="fussnote">' + pe.name + ' wachsen nach der Ernte noch einmal nach (2. Ernte mit halbem Ertrag).</p>';
   }
 
+  // v11: Warteschlange – ein wartendes Feld kann hier wieder herausgenommen werden
+  var wqBlatt = L.feldInWarteschlange(zustand, f.id);
+  if (wqBlatt && !aktionLaeuft) {
+    html += '<p class="fussnote" style="margin-top:10px">⏳ <strong>Warteschlange:</strong> ' +
+      (wqBlatt.typ === 'pfluegen'
+        ? 'Dieses Feld wird automatisch gepflügt, sobald der Traktor einen Platz frei hat.'
+        : 'Dieses Feld wird automatisch mit ' + L.PFLANZEN[wqBlatt.pflanze].emoji + ' <strong>' + L.PFLANZEN[wqBlatt.pflanze].name + '</strong> besät, sobald die Sämaschine frei ist. Die Saat-Kosten werden erst beim Start abgebucht.') +
+      '</p>' +
+      '<button class="knopf sekundaer gross" data-aktion="warteschlange-entfernen">⏳ Aus Warteschlange nehmen</button>';
+  }
   // Bewässerung (für jedes eigene Feld, solange nicht vorhanden)
   if (!f.bewaessert) {
     html += '<button class="knopf sekundaer gross" data-aktion="bewaesserung">💧 Bewässerung kaufen – ' + L.formatGeld(L.BEWAESSERUNG_KOSTEN_CENT) + ' (+25 % Wachstumstempo, dauerhaft)</button>';
@@ -1355,6 +1396,70 @@ function blattRendern() {
       html += '<button class="knopf sekundaer gross" data-aktion="reben">🍇 Weinreben pflanzen – ' + L.formatGeld(L.REBEN_PREIS_CENT) + ' (dauerhaft: alle 20 Min. 5 Trauben à ' + L.formatGeld(L.WAREN.trauben.basisCent) + ')</button>';
     } else {
       html += '<p class="fussnote">🍇 Du hast schon ' + L.REBEN_MAX + ' Weinberge (Maximum erreicht).</p>';
+    }
+  }
+  document.getElementById('blattInhalt').innerHTML = html;
+}
+
+/* ---------- v11: „Alles säen“-Blatt (Pflanzen-Auswahl + Bestätigung) ----------
+   Nutzt dasselbe Blatt wie das Feld-Menü, aber mit eigenem Modus
+   (allesSaeenModus statt offenesFeld). Schritt 1: Pflanze wählen (gleiche
+   Liste wie beim Einzel-Säen, mit Level-Sperren und Rabatt-Preisen).
+   Schritt 2: Bestätigung mit Felder-Anzahl, Gesamtkosten und Warte-Zahl –
+   erst „Säen starten“ löst die Sammel-Aktion aus. */
+
+function allesSaeenOeffnen() {
+  offenesFeld = null;
+  allesSaeenModus = { schritt: 'wahl' };
+  document.getElementById('blattTitel').textContent = '🌱 Alles säen';
+  allesSaeenRendern();
+  document.getElementById('blattRuecken').classList.remove('versteckt');
+}
+
+function allesSaeenRendern() {
+  if (!allesSaeenModus) return;
+  var html = '';
+  if (allesSaeenModus.schritt === 'wahl') {
+    html += '<p>Wähle eine Pflanze – sie wird auf <strong>allen freien gepflügten Feldern</strong> gesät. Was die Sämaschine nicht sofort schafft, wartet in der Warteschlange und startet automatisch nach.</p>';
+    if (zustand.funde && zustand.funde.naechstesSaenGratis) {
+      html += '<p style="margin-top:8px">✨ <strong>Vogelscheuche aktiv:</strong> Das erste gestartete Feld ist <strong>gratis</strong> (Fund-Bonus)!</p>';
+    }
+    html += '<div class="pflanzen-liste" style="margin-top:10px">';
+    var wochenPflanze = L.pflanzeDerWoche(Date.now());
+    L.PFLANZEN_IDS.forEach(function (pid) {
+      var p = L.PFLANZEN[pid];
+      var info = L.allesSaeenInfo(zustand, pid);
+      var saatKosten = L.saatKostenCent(zustand, pid); // Sämaschine Stufe 5: −25 % Präzisions-Saat
+      var rabattAktiv = saatKosten < p.saatCent;
+      var sperre = '';
+      if (!info.ok) sperre = info.fehler;
+      else if (info.felderAnzahl === 0) sperre = 'Keine freien gepflügten Felder';
+      else if (info.bezahlbar === 0) sperre = 'Geld reicht für kein Feld';
+      html += '<button class="pflanze-knopf" data-alles-saat="' + pid + '"' + (sperre ? ' disabled' : '') + '>' +
+        '<span class="waren-emoji">' + p.emoji + '</span>' +
+        '<span class="waren-info"><span class="waren-name">' + p.name + (pid === wochenPflanze ? ' ⭐' : '') + '</span><br>' +
+        '<span class="waren-details">Saat ' + L.formatGeld(saatKosten) + (rabattAktiv ? ' (−25 % Präzisions-Saat)' : '') + ' · wächst ' + L.formatDauer(p.wachstumMs) + ' · Ertrag ' + p.ertrag + ' Stück' +
+        (p.nachwuchsMs ? ' · 2. Ernte möglich' : '') + (pid === wochenPflanze ? ' · ⭐ Pflanze der Woche (+30 % Preis)' : '') + '</span></span>' +
+        '<span class="waren-details">' + (sperre ? esc(sperre) : info.bezahlbar + ' von ' + info.felderAnzahl + ' Feldern · gesamt ' + L.formatGeld(info.gesamtKostenCent)) + '</span></button>';
+    });
+    html += '</div>';
+  } else {
+    var info2 = L.allesSaeenInfo(zustand, allesSaeenModus.pflanze);
+    if (!info2.ok) {
+      html += '<p>' + esc(info2.fehler) + '</p>';
+    } else {
+      var p2 = L.PFLANZEN[allesSaeenModus.pflanze];
+      html += '<p>' + p2.emoji + ' <strong>' + p2.name + '</strong> auf allen freien gepflügten Feldern säen:</p>' +
+        '<p style="margin-top:8px">· Felder, die besät werden: <strong>' + info2.bezahlbar + '</strong> von ' + info2.felderAnzahl + ' freien gepflügten Feldern<br>' +
+        '· Saat-Kosten pro Feld: <strong>' + L.formatGeld(info2.kostenProFeldCent) + '</strong>' + (info2.gratisAktiv ? ' – das erste gestartete Feld ist <strong>gratis</strong> (Vogelscheuche ✨)' : '') + '<br>' +
+        '· Gesamtkosten: <strong>' + L.formatGeld(info2.gesamtKostenCent) + '</strong><br>' +
+        '· Startet sofort: <strong>' + info2.startetSofort + '</strong> · Warteschlange: <strong>' + info2.wartend + '</strong></p>' +
+        (info2.bezahlbar < info2.felderAnzahl
+          ? '<p style="color:var(--rot);margin-top:8px">⚠️ Geld reicht nur für ' + info2.bezahlbar + ' von ' + info2.felderAnzahl + ' Feldern – der Rest wird gar nicht erst eingereiht.</p>'
+          : '') +
+        '<p class="fussnote" style="margin-top:8px">Abgebucht wird pro Feld erst, wenn das Säen dort wirklich startet. Reicht das Geld bei einem wartenden Feld später nicht mehr, fliegt es mit einer Meldung aus der Warteschlange.</p>' +
+        '<button class="knopf gross" data-alles-saat-start="' + allesSaeenModus.pflanze + '">🌱 Säen starten</button>' +
+        '<button class="knopf sekundaer gross" data-alles-saat-zurueck="1">← Andere Pflanze wählen</button>';
     }
   }
   document.getElementById('blattInhalt').innerHTML = html;
@@ -2180,6 +2285,51 @@ function verdrahten() {
     nachAktion();
   });
 
+  // Sammel-Aktionen „Alles pflügen“ & „Alles säen“ (v11, Warteschlangen)
+  document.getElementById('allePfluegenKnopf').addEventListener('click', function () {
+    var r = L.allesPfluegen(zustand, Date.now());
+    var text = '';
+    if (r.gestartet > 0) text = '🚜 ' + r.gestartet + ' Feld(er) werden gepflügt';
+    if (r.wartend > 0) text += (text ? ', ' : '🚜 ') + r.wartend + ' Feld(er) warten auf den Traktor';
+    if (!text) text = 'Gerade gibt es keine brach liegenden Felder.';
+    toast(text, !r.gestartet && !r.wartend);
+    if (r.gestartet > 0) { soundSpielen('klick'); vibrieren(); }
+    nachAktion();
+  });
+  document.getElementById('alleSaeenKnopf').addEventListener('click', function () {
+    soundSpielen('klick');
+    allesSaeenOeffnen();
+  });
+  // „Alles säen“-Blatt: Pflanzen-Wahl → Bestätigung → Start (eigener Modus,
+  // der Feld-Menü-Handler oben greift nur bei offenem Feld).
+  document.getElementById('blattInhalt').addEventListener('click', function (ev) {
+    if (!allesSaeenModus) return;
+    var wahl = ev.target.closest('[data-alles-saat]');
+    if (wahl) {
+      allesSaeenModus = { schritt: 'bestaetigung', pflanze: wahl.dataset.allesSaat };
+      allesSaeenRendern();
+      return;
+    }
+    if (ev.target.closest('[data-alles-saat-zurueck]')) {
+      allesSaeenModus = { schritt: 'wahl' };
+      allesSaeenRendern();
+      return;
+    }
+    var start = ev.target.closest('[data-alles-saat-start]');
+    if (start) {
+      var r = L.allesSaeen(zustand, start.dataset.allesSaatStart, Date.now());
+      if (ergebnisAnzeigen(r)) {
+        var text = '🌱 ' + r.gestartet + ' Feld(er) werden gesät';
+        if (r.wartend > 0) text += ', ' + r.wartend + ' warten in der Warteschlange';
+        if (r.nichtEingereiht > 0) text += ' · Geld reichte nur für ' + r.eingereiht + ' von ' + (r.eingereiht + r.nichtEingereiht) + ' Feldern';
+        toast(text);
+        soundSpielen('klick');
+        blattSchliessen();
+      }
+      nachAktion();
+    }
+  });
+
   // Markt-Steuerung (Paket 6): Sortierung & Filter werden im Spielstand gespeichert
   document.getElementById('marktSortierung').addEventListener('change', function (ev) {
     if (!zustand.marktAnsicht) zustand.marktAnsicht = { sortierung: 'standard', nurBestand: false };
@@ -2325,11 +2475,12 @@ function verdrahten() {
     if (typ === 'gewaechshaus') r = L.gewaechshausKaufen(zustand, offenesFeld);
     if (typ === 'aepfel-ernten') r = L.aepfelErnten(zustand, offenesFeld);
     if (typ === 'trauben-ernten') r = L.traubenErnten(zustand, offenesFeld);
+    if (typ === 'warteschlange-entfernen') r = L.warteschlangeEntfernen(zustand, offenesFeld);
     if (r && ergebnisAnzeigen(r)) {
       if (typ === 'aepfel-ernten') toast('🍎 ' + r.menge + ' Äpfel ins Silo geerntet' + (r.albumNeu ? ' · 📖 Neu im Album! +' + L.formatGeld(r.albumBonusCent) : ''));
       else if (typ === 'trauben-ernten') toast('🍇 ' + r.menge + ' Trauben ins Silo geerntet' + (r.albumNeu ? ' · 📖 Neu im Album! +' + L.formatGeld(r.albumBonusCent) : ''));
       else if (typ === 'duengen' && r.gratis) toast('🎁 Gratis-Düngung genutzt (+50 % Ertrag)');
-      else toast({ pfluegen: 'Pflügen gestartet', ernten: 'Ernte gestartet', duengen: 'Feld gedüngt (+50 % Ertrag)', 'kompost-duengen': '♻️ Mit Kompost gedüngt (+50 % Ertrag, gratis)', 'wunder-duengen': '✨ Mit Wunderdünger gedüngt (+50 % Ertrag, +10 % Gold-Chance)', behandeln: 'Blattläuse behandelt – wieder voller Ertrag', bewaesserung: 'Bewässerung gebaut', baum: '🌳 Apfelbaum gepflanzt – er wächst jetzt 30 Min.', reben: '🍇 Weinreben gepflanzt – sie wachsen jetzt 45 Min.', gewaechshaus: '🏠 Gewächshaus gebaut (+30 % Wachstum)' }[typ] || 'Erledigt');
+      else toast({ pfluegen: 'Pflügen gestartet', ernten: 'Ernte gestartet', duengen: 'Feld gedüngt (+50 % Ertrag)', 'kompost-duengen': '♻️ Mit Kompost gedüngt (+50 % Ertrag, gratis)', 'wunder-duengen': '✨ Mit Wunderdünger gedüngt (+50 % Ertrag, +10 % Gold-Chance)', behandeln: 'Blattläuse behandelt – wieder voller Ertrag', bewaesserung: 'Bewässerung gebaut', baum: '🌳 Apfelbaum gepflanzt – er wächst jetzt 30 Min.', reben: '🍇 Weinreben gepflanzt – sie wachsen jetzt 45 Min.', gewaechshaus: '🏠 Gewächshaus gebaut (+30 % Wachstum)', 'warteschlange-entfernen': '⏳ Feld aus der Warteschlange genommen' }[typ] || 'Erledigt');
       if (typ === 'ernten') soundSpielen('klick');
     }
     nachAktion();
@@ -2608,6 +2759,8 @@ function start() {
     if (belloOffline.length) teile.push('Bello hat dir etwas gebracht: ' + belloOffline.map(function (e) { return e.name + ' (' + e.text + ')'; }).join(', ') + ' 🐕');
     var riesenOffline = offline.ereignisse.filter(function (e) { return e.typ === 'riesen-ernte'; }).length;
     if (riesenOffline) teile.push('es gab ' + riesenOffline + ' Riesen-Ernte(n) 🌟');
+    var geldFehltOffline = offline.ereignisse.filter(function (e) { return e.typ === 'saeen-geld-fehlt'; }).length;
+    if (geldFehltOffline) teile.push('für ' + geldFehltOffline + ' Feld(er) aus der Sä-Warteschlange hat das Geld nicht gereicht');
     var honigNeu = (zustand.bienen ? zustand.bienen.menge : 0) - honigVorher;
     var eierNeu = (zustand.huehner ? zustand.huehner.menge : 0) - eierVorher;
     if (honigNeu > 0) teile.push('die Bienen haben ' + honigNeu + (honigNeu === 1 ? ' Glas' : ' Gläser') + ' Honig produziert');
@@ -2656,6 +2809,8 @@ function start() {
       if (belloEvent) { toast('🐕 Bello hat etwas gefunden: ' + belloEvent.name + ' – ' + belloEvent.text); soundSpielen('bellen'); }
       var karlBehandlung = ereignisse.filter(function (e) { return e.typ === 'karl-behandlung'; })[0];
       if (karlBehandlung) toast('🧑‍🌾 Karl hat die Blattläuse auf Feld ' + karlBehandlung.feldId + ' behandelt (−10 €).');
+      var geldFehlt = ereignisse.filter(function (e) { return e.typ === 'saeen-geld-fehlt'; })[0];
+      if (geldFehlt) toast('🌱 Für Feld ' + geldFehlt.feldId + ' hat das Geld zum Säen nicht gereicht – es wurde aus der Warteschlange genommen.', true);
       var rennenGeschafft = ereignisse.filter(function (e) { return e.typ === 'rennen-geschafft'; })[0];
       if (rennenGeschafft) { toast('🏁 Rennen geschafft! ' + rennenGeschafft.fortschritt + ' / ' + rennenGeschafft.ziel + ' Stück · +' + L.formatGeld(rennenGeschafft.belohnungCent) + ' + ' + rennenGeschafft.xp + ' XP'); soundSpielen('fanfare'); }
       var rennenVorbei = ereignisse.filter(function (e) { return e.typ === 'rennen-vorbei'; })[0];

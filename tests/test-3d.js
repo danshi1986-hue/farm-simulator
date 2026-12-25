@@ -390,6 +390,19 @@ ok(Farm3D.stimmungFuerStunde(23).nacht === true && Farm3D.stimmungFuerStunde(12)
   ok(!meshMitFarbe(traktorMitAktion(2, null), 0xc23b2e), 'Ohne Skin: kein Rot am Traktor');
 }
 
+/* ---------- v11: Warteschlange – nur das gestartete Feld hat ein Fahrzeug ---------- */
+{
+  const spielQ = L.neuesSpiel(jetzt0);
+  spielQ.geldCent = 10000000;
+  L.feldKaufen(spielQ); // Feld 4 brach
+  const rq = L.allesPfluegen(spielQ, jetzt0); // Traktor Stufe 1: Feld 1 startet, Feld 4 wartet
+  ok(rq.gestartet === 1 && rq.wartend === 1, 'v11: Alles pflügen startet 1 Feld, 1 wartet');
+  const bauQ = Farm3D.baueSzene(THREE, L);
+  bauQ.aktualisiere(spielQ, jetzt0);
+  ok(!!bauQ.felder[1].fahrzeug, 'v11: Gestartetes Feld 1 hat einen Traktor in der 3D-Szene');
+  ok(bauQ.felder[4].fahrzeug === null, 'v11: Wartendes Feld 4 hat (noch) kein Fahrzeug in der 3D-Szene');
+}
+
 /* ---------- Rückfall: starte() ohne WebGL/Canvas ---------- */
 ok(Farm3D.starte(null, L) === null, 'starte(null) → null (Rückfall auf 2D)');
 ok(Farm3D.starte({}, L) === null, 'starte(Attrappe ohne WebGL) → null (Rückfall auf 2D)');

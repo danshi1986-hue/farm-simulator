@@ -552,6 +552,7 @@
       },
       kalle: { datum: null, ware: null, verkauft: 0, kompostGekauft: 0, wunderGekauft: 0 }, // Runde 3: Händler-Kontingente je Besuchstag
       rennen: { datum: null, aktiv: null, fortschritt: 0 }, // Runde 3: Ernte-Rennen (datum = Tag des letzten Versuchs)
+      warteschlangen: { pfluegen: [], saeen: [] }, // v11: Sammel-Aktionen – pfluegen: [feldId], saeen: [{ feldId, pflanze }]
       hofpass: { monat: null, punkte: 0, stufen: {} }, // Runde 3: Monats-Leiter, stufen = { stufeNr: true } abgeholt
       ueberraschung: { regenbogenSlot: null, schnuppeNacht: null }, // Runde 3: abgeholte Live-Überraschungen
       rekorde: { // Runde 3: zählen erst ab v10 (ältere Daten haben keine Datums-Werte)
@@ -958,7 +959,15 @@
       s.felder.forEach(function (f) {
         if (f.aktion && f.aktion.ende <= jetzt && (!naechstes || f.aktion.ende < naechstes.aktion.ende)) naechstes = f;
       });
-      if (naechstes) { aktionAbschliessen(s, naechstes, ereignisse, rng); laeuft = true; }
+      if (naechstes) {
+        var endeZeit = naechstes.aktion.ende;
+        aktionAbschliessen(s, naechstes, ereignisse, rng);
+        // v11: Frei gewordene Maschinen-Plätze sofort aus den Warteschlangen
+        // der Sammel-Aktionen füllen – Startzeit = Ende des Vorgängers, damit
+        // sich die Kette auch offline zeitlich korrekt abarbeitet.
+        warteschlangenVerarbeiten(s, endeZeit, ereignisse);
+        laeuft = true;
+      }
     }
 
     // Wachstum
@@ -1044,6 +1053,11 @@
     // Wochen-Ziele (Paket 12a): Wochenwechsel erkennen + erfüllte Ziele auszahlen
     var zielEreignisse = zieleAktualisieren(s, jetzt);
     for (var zi = 0; zi < zielEreignisse.length; zi++) ereignisse.push(zielEreignisse[zi]);
+
+    // v11: Warteschlangen der Sammel-Aktionen auch ohne Aktions-Abschluss in
+    // diesem Tick bedienen (z. B. nach dem Laden eines Spielstands, in dem
+    // ein Platz frei ist, oder wenn ein Eintrag ungültig wurde).
+    warteschlangenVerarbeiten(s, jetzt, ereignisse);
 
     aktualisiereMarkt(s, jetzt);
     s.zuletztAktualisiert = jetzt;
@@ -1355,6 +1369,7 @@
     f.nachwuchs = false;
     f.befall = false;
     f.baum = { gepflanztAm: jetzt, naechsteAm: jetzt + BAUM_WACHSEN_MS + BAUM_REIFEN_MS, reif: 0 };
+    warteschlangeEntfernen(s, feldId); // v11: Baum-Feld steht in keiner Warteschlange mehr
     return { ok: true, preisCent: BAUM_PREIS_CENT };
   }
 
@@ -1426,6 +1441,7 @@
     f.nachwuchs = false;
     f.befall = false;
     f.reben = { gepflanztAm: jetzt, naechsteAm: jetzt + REBEN_WACHSEN_MS + REBEN_REIFEN_MS, reif: 0 };
+    warteschlangeEntfernen(s, feldId); // v11: Reben-Feld steht in keiner Warteschlange mehr
     return { ok: true, preisCent: REBEN_PREIS_CENT };
   }
 
@@ -1936,6 +1952,174 @@
     return { ok: true, geholt: geholt };
   }
 
+  /* ---------- v11: Sammel-Aktionen „Alles pflügen“ & „Alles säen“ (Warteschlangen) ----------
+     Beide Aktionen nutzen exakt die Einzel-Funktionen pfluegenStarten /
+     saeenStarten – inklusive Parallel-Limit, Kosten-Abbuchung beim Start,
+     Vogelscheuchen-Gratis und Schädlings-Wurf beim Abschluss. Was die
+     Maschine nicht sofort schafft, wartet in einer Warteschlange im
+     Spielstand (übersteht Neuladen/Offline) und startet automatisch,
+     sobald ein Platz frei wird (siehe warteschlangenVerarbeiten, das in
+     aktualisiere() nach jedem Aktions-Abschluss und am Tick-Ende läuft). */
+
+  function warteschlangenSicher(s) {
+    if (!s.warteschlangen || typeof s.warteschlangen !== 'object')
+      s.warteschlangen = { pfluegen: [], saeen: [] };
+    if (!Array.isArray(s.warteschlangen.pfluegen)) s.warteschlangen.pfluegen = [];
+    if (!Array.isArray(s.warteschlangen.saeen)) s.warteschlangen.saeen = [];
+    // Ungültige Einträge ehrlich aussortieren (defekte/alte Spielstände)
+    s.warteschlangen.pfluegen = s.warteschlangen.pfluegen.filter(function (id) { return typeof id === 'number'; });
+    s.warteschlangen.saeen = s.warteschlangen.saeen.filter(function (e) {
+      return e && typeof e.feldId === 'number' && !!PFLANZEN[e.pflanze];
+    });
+    return s.warteschlangen;
+  }
+
+  // In welcher Warteschlange steht ein Feld? → { typ: 'pfluegen' } |
+  // { typ: 'saeen', pflanze } | null. Genutzt für Karten-Zeile und Feld-Menü.
+  function feldInWarteschlange(s, feldId) {
+    var w = warteschlangenSicher(s);
+    if (w.pfluegen.indexOf(feldId) >= 0) return { typ: 'pfluegen' };
+    for (var i = 0; i < w.saeen.length; i++)
+      if (w.saeen[i].feldId === feldId) return { typ: 'saeen', pflanze: w.saeen[i].pflanze };
+    return null;
+  }
+
+  // Ein Feld aus seiner Warteschlange nehmen (Feld-Menü-Knopf). Startet der
+  // Spieler die Aktion stattdessen von Hand, räumen pfluegenStarten /
+  // saeenStarten den Eintrag ebenfalls weg (kein veralteter Eintrag).
+  function warteschlangeEntfernen(s, feldId) {
+    var w = warteschlangenSicher(s);
+    var i = w.pfluegen.indexOf(feldId);
+    if (i >= 0) { w.pfluegen.splice(i, 1); return { ok: true, typ: 'pfluegen' }; }
+    for (var j = 0; j < w.saeen.length; j++) {
+      if (w.saeen[j].feldId === feldId) { w.saeen.splice(j, 1); return { ok: true, typ: 'saeen' }; }
+    }
+    return { ok: false, fehler: 'Dieses Feld steht in keiner Warteschlange.' };
+  }
+
+  // Startet wartende Aktionen, solange Maschinen-Plätze frei sind. Die
+  // Startzeit ist der Zeitpunkt, zu dem der Platz frei wurde (Aktions-Ende
+  // des Vorgängers bzw. der aktuelle Tick) – so arbeitet sich die Kette
+  // auch beim Offline-Nachholen zeitlich korrekt der Reihe nach ab.
+  // Ungültig gewordene Einträge (Feld verkauft/besetzt/umgewandelt) fallen
+  // still heraus. Reicht beim Sä-Start das Geld nicht mehr, fliegt das Feld
+  // mit dem Ereignis 'saeen-geld-fehlt' heraus (die App meldet es).
+  function warteschlangenVerarbeiten(s, startZeit, ereignisse) {
+    var w = warteschlangenSicher(s);
+    var schutz = 0;
+    while (w.pfluegen.length && aktiveAktionen(s, 'pfluegen') < traktorDaten(s).parallel && schutz++ < 200) {
+      var fidP = w.pfluegen[0];
+      var fP = feld(s, fidP);
+      if (!fP || fidP > s.felderBesitz || fP.baum || fP.reben || fP.aktion || fP.zustand !== 'brach') { w.pfluegen.shift(); continue; }
+      var rP = pfluegenStarten(s, fidP, startZeit);
+      if (w.pfluegen[0] === fidP) w.pfluegen.shift(); // pfluegenStarten räumt den Eintrag ggf. selbst weg
+      if (rP.ok && ereignisse) ereignisse.push({ typ: 'warteschlange-gestartet', aktion: 'pfluegen', feldId: fidP });
+    }
+    schutz = 0;
+    while (w.saeen.length && aktiveAktionen(s, 'saeen') < 1 && schutz++ < 200) {
+      var eintrag = w.saeen[0];
+      var fS = feld(s, eintrag.feldId);
+      if (!fS || eintrag.feldId > s.felderBesitz || fS.baum || fS.reben || fS.aktion || fS.zustand !== 'gepfluegt') { w.saeen.shift(); continue; }
+      var rS = saeenStarten(s, eintrag.feldId, eintrag.pflanze, startZeit);
+      if (w.saeen[0] === eintrag) w.saeen.shift(); // saeenStarten räumt den Eintrag ggf. selbst weg
+      if (rS.ok) {
+        if (ereignisse) ereignisse.push({ typ: 'warteschlange-gestartet', aktion: 'saeen', feldId: eintrag.feldId, pflanze: eintrag.pflanze, gratis: !!rS.gratis });
+      } else if (rS.fehler && rS.fehler.indexOf('Nicht genug Geld') === 0) {
+        if (ereignisse) ereignisse.push({ typ: 'saeen-geld-fehlt', feldId: eintrag.feldId, pflanze: eintrag.pflanze });
+      }
+      // Andere Fehler (z. B. Level nachträglich zu niedrig): Eintrag still verwerfen.
+    }
+  }
+
+  // „Alles pflügen“: startet auf allen brachen, freien eigenen Feldern das
+  // Pflügen (so viele, wie der Traktor parallel schafft) und reiht den Rest
+  // in die Pflug-Warteschlange ein. Erneutes Tippen erzeugt keine Duplikate –
+  // schon wartende Felder werden nur mitgezählt.
+  function allesPfluegen(s, jetzt) {
+    var w = warteschlangenSicher(s);
+    var gestartet = 0, wartend = 0;
+    s.felder.forEach(function (f) {
+      if (f.id > s.felderBesitz || f.baum || f.reben || f.aktion || f.zustand !== 'brach') return;
+      if (w.pfluegen.indexOf(f.id) >= 0) { wartend++; return; } // wartet schon – kein Duplikat
+      if (aktiveAktionen(s, 'pfluegen') < traktorDaten(s).parallel) {
+        var r = pfluegenStarten(s, f.id, jetzt);
+        if (r.ok) { gestartet++; return; }
+      }
+      w.pfluegen.push(f.id);
+      wartend++;
+    });
+    return { ok: true, gestartet: gestartet, wartend: wartend };
+  }
+
+  // Freie, gepflügte Felder, die für „Alles säen“ in Frage kommen (ohne die,
+  // die schon in der Sä-Warteschlange stehen).
+  function saeenKandidaten(s) {
+    var w = warteschlangenSicher(s);
+    return s.felder.filter(function (f) {
+      if (f.id > s.felderBesitz || f.baum || f.reben || f.aktion || f.zustand !== 'gepfluegt') return false;
+      return !w.saeen.some(function (e) { return e.feldId === f.id; });
+    });
+  }
+
+  // Vorschau für die Bestätigungs-Ansicht von „Alles säen“: Wie viele Felder
+  // würden besät, was kostet es (mit Präzisions-Saat-Rabatt), für wie viele
+  // reicht das Geld ehrlich? Das erste gestartete Feld ist mit aktiver
+  // Vogelscheuche gratis – das zählt bei „bezahlbar“ mit.
+  function allesSaeenInfo(s, pflanzeId) {
+    var p = PFLANZEN[pflanzeId];
+    if (!p) return { ok: false, fehler: 'Unbekannte Pflanze.' };
+    if (levelFuerXp(s.xp).level < p.level) return { ok: false, fehler: p.name + ' gibt es erst ab Level ' + p.level + '.' };
+    var kandidaten = saeenKandidaten(s);
+    var kosten = saatKostenCent(s, pflanzeId);
+    var gratis = fundeSicher(s).naechstesSaenGratis;
+    var bezahlbar = kandidaten.length;
+    if (kosten > 0) {
+      bezahlbar = Math.floor(s.geldCent / kosten) + (gratis ? 1 : 0);
+      if (bezahlbar > kandidaten.length) bezahlbar = kandidaten.length;
+    }
+    var gesamtKosten = kosten * Math.max(0, bezahlbar - (gratis ? 1 : 0));
+    // Sofort starten kann nur, was einen freien Sämaschinen-Platz bekommt –
+    // schon wartende Felder (aus einer früheren Aktion) sind vorher dran.
+    var freiePlaetze = Math.max(0, 1 - aktiveAktionen(s, 'saeen'));
+    var vorherWartend = warteschlangenSicher(s).saeen.length;
+    var startetSofort = Math.max(0, Math.min(bezahlbar, freiePlaetze - vorherWartend));
+    return {
+      ok: true, pflanze: pflanzeId, felderAnzahl: kandidaten.length,
+      kostenProFeldCent: kosten, gratisAktiv: gratis, bezahlbar: bezahlbar,
+      gesamtKostenCent: gesamtKosten, startetSofort: startetSofort,
+      wartend: bezahlbar - startetSofort
+    };
+  }
+
+  // „Alles säen“: reiht so viele Kandidaten-Felder mit der gewählten Pflanze
+  // ein, wie das Geld ehrlich hergibt (siehe allesSaeenInfo), und startet
+  // sofort, was die Sämaschine schafft. Abgebucht wird pro Feld erst beim
+  // tatsächlichen Start (in saeenStarten) – nicht beim Einreihen.
+  function allesSaeen(s, pflanzeId, jetzt) {
+    var info = allesSaeenInfo(s, pflanzeId);
+    if (!info.ok) return info;
+    var w = warteschlangenSicher(s);
+    var kandidaten = saeenKandidaten(s);
+    var batch = [];
+    for (var i = 0; i < kandidaten.length && batch.length < info.bezahlbar; i++) {
+      w.saeen.push({ feldId: kandidaten[i].id, pflanze: pflanzeId });
+      batch.push(kandidaten[i].id);
+    }
+    warteschlangenVerarbeiten(s, jetzt, null);
+    var gestartet = 0, wartendBatch = 0;
+    batch.forEach(function (fid) {
+      var f = feld(s, fid);
+      if (f && f.aktion && f.aktion.typ === 'saeen') gestartet++;
+      else if (w.saeen.some(function (e) { return e.feldId === fid; })) wartendBatch++;
+    });
+    return {
+      ok: true, pflanze: pflanzeId, eingereiht: batch.length, gestartet: gestartet,
+      wartend: wartendBatch, nichtEingereiht: kandidaten.length - batch.length,
+      kostenProFeldCent: info.kostenProFeldCent, gesamtKostenCent: info.gesamtKostenCent,
+      gratisAktiv: info.gratisAktiv
+    };
+  }
+
   /* ---------- Spieler-Aktionen (geben {ok} oder {ok:false, fehler} zurück) ---------- */
 
   function pfluegenStarten(s, feldId, jetzt) {
@@ -1947,6 +2131,7 @@
       return { ok: false, fehler: 'Dein Traktor ist ausgelastet (max. ' + traktorDaten(s).parallel + ' Feld gleichzeitig).' };
     var dauer = traktorDaten(s).pfluegenMs;
     f.aktion = { typ: 'pfluegen', start: jetzt, ende: jetzt + dauer };
+    warteschlangeEntfernen(s, feldId); // v11: kein veralteter Warteschlangen-Eintrag
     return { ok: true };
   }
 
@@ -1968,6 +2153,7 @@
     if (gratis) s.funde.naechstesSaenGratis = false;
     else s.geldCent -= kosten;
     f.aktion = { typ: 'saeen', start: jetzt, ende: jetzt + saeDaten(s).saeenMs, pflanze: pflanzeId };
+    warteschlangeEntfernen(s, feldId); // v11: kein veralteter Warteschlangen-Eintrag
     return { ok: true, gratis: gratis, kostenCent: kosten };
   }
 
@@ -2599,6 +2785,8 @@
       // Spielstand-Teile mit Standardwerten auffüllen. Bestehende Lager-Bestände
       // bleiben komplett „Normal“ – Silber/Gold starten bei 0 (Verlust-frei).
       qualitaetSicher(s);
+      // v11: Warteschlangen der Sammel-Aktionen (ältere Stände haben keine).
+      warteschlangenSicher(s);
       belloSicher(s);
       dekoSicher(s);
       skinsSicher(s);
@@ -2709,6 +2897,10 @@
     ertragVorschau: ertragVorschau, wareInfo: wareInfo, wareName: wareName,
     alleErnten: alleErnten, verarbeitungAllesAbholen: verarbeitungAllesAbholen,
     tiereAllesSammeln: tiereAllesSammeln,
+    // v11: Sammel-Aktionen „Alles pflügen“ & „Alles säen“ mit Warteschlangen
+    allesPfluegen: allesPfluegen, allesSaeenInfo: allesSaeenInfo, allesSaeen: allesSaeen,
+    feldInWarteschlange: feldInWarteschlange, warteschlangeEntfernen: warteschlangeEntfernen,
+    warteschlangenVerarbeiten: warteschlangenVerarbeiten, warteschlangenSicher: warteschlangenSicher,
     neuesSpiel: neuesSpiel, levelFuerXp: levelFuerXp, xpSchritt: xpSchritt, xpSchwelle: xpSchwelle,
     wetterFuerSlot: wetterFuerSlot, wetterJetzt: wetterJetzt,
     siloKapazitaet: siloKapazitaet, siloBestand: siloBestand, siloFrei: siloFrei,

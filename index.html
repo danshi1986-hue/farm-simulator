@@ -52,10 +52,12 @@
     <div class="felder-kopf">
       <div class="naechste-zeile versteckt" id="naechsteZeile"></div>
       <button class="knopf sekundaer" id="alleErntenKnopf" disabled>🧺 Alle ernten</button>
+      <button class="knopf sekundaer" id="allePfluegenKnopf" disabled>🚜 Alles pflügen</button>
+      <button class="knopf sekundaer" id="alleSaeenKnopf" disabled>🌱 Alles säen</button>
     </div>
     <div id="hofExtras"></div>
     <div class="feld-raster" id="feldRaster"></div>
-    <p class="fussnote">Tippe auf ein Feld, um es zu bearbeiten. Neue Felder kaufst du direkt im Raster. Mit „Alle ernten“ erntest du alle erntereifen Felder auf einmal (was wegen vollem Silo nicht geht, bleibt stehen).</p>
+    <p class="fussnote">Tippe auf ein Feld, um es zu bearbeiten. Neue Felder kaufst du direkt im Raster. Mit „Alle ernten“, „Alles pflügen“ und „Alles säen“ erledigst du viele Felder auf einmal – was die Maschinen nicht sofort schaffen, wartet in der Warteschlange (⏳ auf der Feld-Karte) und startet automatisch nach, auch wenn die App zu ist.</p>
   </section>
 
   <!-- AUFTRÄGE -->
@@ -192,6 +194,7 @@
         <li><strong>🎁 Zufalls-Funde:</strong> Bei jeder Feld-Ernte hast du eine kleine Chance (5 %) auf einen Fund: eine <strong>alte Münze (+50 €)</strong>, eine <strong>Vogelscheuche</strong> (dein nächstes Säen ist gratis) oder ein <strong>Glücksklee</strong> (dein nächster Verkauf bringt +10 %). Gefundene Schätze zählt die Statistik mit.</li>
         <li><strong>🎁 Tagesgeschenk:</strong> An jedem neuen Tag wartet oben ein Geschenk auf dich (25 € bis 150 €, an Tag 7 plus eine Gratis-Düngung). Die 7-Tage-Reihe wiederholt sich – und wenn du einen Tag auslässt, geht <strong>nichts verloren</strong>, die Reihe pausiert einfach.</li>
         <li><strong>🧺 Sammel-Aktionen:</strong> Mit „Alle ernten“ über dem Feld-Raster erntest du alle reifen Felder auf einmal; in der Verarbeitung gibt es „Alles abholen“, bei den Upgrades „Honig &amp; Eier einsammeln“. Was wegen vollem Silo nicht geht, bleibt stehen und wird gemeldet. Die roten Zähler an den Menü-Knöpfen zeigen dir, wo etwas fertig ist.</li>
+        <li><strong>🚜🌱 Alles pflügen &amp; Alles säen (Warteschlangen):</strong> Über dem Feld-Raster pflügst du mit „Alles pflügen“ alle brachen Felder auf einmal und besäst mit „Alles säen“ alle gepflügten Felder mit einer gewählten Pflanze. Der Traktor pflügt so viele Felder gleichzeitig, wie seine Stufe erlaubt (Stufe 1 = 1, Stufe 5 = 5); die Sämaschine arbeitet wie beim Einzel-Säen ein Feld nach dem anderen. Der Rest <strong>wartet in der Warteschlange</strong> (Zeile „⏳ Wartet …“ auf der Feld-Karte) und startet <strong>automatisch</strong>, sobald ein Platz frei wird – die Warteschlange bleibt auch nach dem Schließen der App bestehen und arbeitet sich offline der Reihe nach ab. Im Feld-Menü kannst du ein wartendes Feld wieder <strong>aus der Warteschlange nehmen</strong>. Beim „Alles säen“ zeigt dir eine <strong>Bestätigung</strong> vorher die Felder-Anzahl und die Gesamtkosten (mit Präzisions-Saat-Rabatt der Sämaschine Stufe 5); abgebucht wird pro Feld <strong>erst, wenn das Säen dort wirklich startet</strong>. Reicht dein Geld nur für einen Teil der Felder, wird ehrlich nur dieser Teil eingereiht („Geld reicht für N von M Feldern“); reicht es bei einem wartenden Feld später nicht mehr, fliegt das Feld mit einer Meldung aus der Warteschlange. Die <strong>Vogelscheuche</strong> (Gratis-Säen) gilt für das erste gestartete Feld der Sammel-Aktion. Automatisch gedüngt wird nicht – Düngen bleibt Handarbeit im Feld-Menü.</li>
         <li><strong>🧑‍🌾 Erntehelfer Karl (150 € für 30 Min.):</strong> Karl erntet erntereife Felder, holt fertige Verarbeitung ab und sammelt Honig &amp; Eier ein – auch wenn die App zu ist (bis 2 Stunden am Stück). Pflügen und Säen macht er nicht, und Funde gibt es nur bei deiner eigenen Ernte. Anheuern in den Upgrades.</li>
         <li><strong>🥖 Bäckerei (ab Level 7, 8.000 €):</strong> In der Verarbeitung bäckst du <strong>5 Mehl zu 3 Brot</strong> (Dauer 4 Min., Brot = 30 € pro Stück).</li>
         <li><strong>🫙 Marmeladen-Kocher (ab Level 6, 5.000 €):</strong> Kocht <strong>6 Erdbeeren zu 3 Marmelade</strong> (Dauer 6 Min., Marmelade = 55 € pro Stück).</li>
@@ -214,7 +217,7 @@
         <li><strong>🎟️ Hof-Pass &amp; 🏅 Rekorde:</strong> In der Statistik füllt sich jeden Monat deine Hof-Pass-Leiter (10 Stufen, bis zur Gold-Lackierung) und deine Rekord-Tafel (größte Ernte, wertvollster Verkauf, schnellster Level-Aufstieg, meiste Aufträge in einer Woche, größte Riesen-Ernte – jeweils mit Datum, gezählt ab Version 10). Dein <strong>Hof-Titel</strong> oben neben dem Level (🌱 Kleinbauer → 🚜 Bauer → 🌾 Gutsbesitzer → 🏰 Gutsherr) wächst mit deinem Hof-Ausbau – reine Anzeige, keine Boni.</li>
       </ol>
     </div>
-    <p class="fussnote">Chantis Farm · Version 10 · Alle Daten bleiben lokal auf diesem Gerät.</p>
+    <p class="fussnote">Chantis Farm · Version 11 · Alle Daten bleiben lokal auf diesem Gerät.</p>
   </section>
 </main>
 
