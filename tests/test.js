@@ -2288,5 +2288,161 @@ const MIN = 60 * 1000;
 }
 
 console.log('---');
+
+/* ================================================================
+   v12 – Marktreife: Onboarding, Einstellungen-Erweiterung, Teilen
+   ================================================================ */
+
+/* ---------- Einstellungen: neue Felder + Migration ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(s.einstellungen.grafik, 'auto', 'v12: Grafik-Modus startet auf „auto“');
+  gleich(s.einstellungen.animationenReduziert, false, 'v12: Animationen starten voll an');
+  s.einstellungen.grafik = 'quatsch';
+  s.einstellungen.animationenReduziert = 'ja';
+  L.einstellungenSicher(s);
+  gleich(s.einstellungen.grafik, 'auto', 'v12: Ungültiger Grafik-Modus fällt auf „auto“ zurück');
+  gleich(s.einstellungen.animationenReduziert, false, 'v12: animationenReduziert wird auf Boolean gezwungen');
+  s.einstellungen.grafik = '2d';
+  L.einstellungenSicher(s);
+  gleich(s.einstellungen.grafik, '2d', 'v12: Grafik-Modus „2d“ bleibt erhalten');
+  // Alt-Spielstand ganz ohne einstellungen-Feld:
+  const alt = L.neuesSpiel(T0);
+  const roh = JSON.parse(L.exportieren(alt));
+  delete roh.einstellungen;
+  const mig = L.importieren(JSON.stringify(roh));
+  gleich(mig.einstellungen.grafik, 'auto', 'v12: Migration ohne Einstellungen → Grafik „auto“');
+  gleich(mig.einstellungen.ton, true, 'v12: Migration ohne Einstellungen → Ton an');
+}
+
+/* ---------- Onboarding: nur frisch, Schritte + Belohnungen ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  const info0 = L.einfuehrungInfo(s);
+  gleich(info0.aktiv, true, 'v12: Frischer Spielstand startet mit aktiver Einführung');
+  gleich(info0.schrittNr, 1, 'v12: Einführung beginnt bei Schritt 1');
+  ok(/Ernte/.test(info0.text), 'v12: Schritt 1 ist die Ernte des Startfeldes');
+  gleich(info0.willkommenGezeigt, false, 'v12: Willkommens-Karte steht am Anfang aus');
+  gleich(L.einfuehrungPruefen(s).length, 0, 'v12: Vor jeder Aktion ist kein Schritt erledigt');
+
+  // Schritt 1: Start-Weizen ernten (Feld 3 ist erntereif)
+  const t1 = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  L.erntenStarten(s, 3, t1);
+  let jetzt = s.felder[2].aktion.ende;
+  L.aktualisiere(s, jetzt);
+  const geldVor = s.geldCent;
+  const neu1 = L.einfuehrungPruefen(s);
+  ok(neu1.some(n => n.id === 'ernten' && n.belohnungCent === 2500), 'v12: Schritt 1 (Ernten) zahlt 25 €');
+  gleich(s.geldCent, geldVor + 2500, 'v12: Geld +25 € nach Schritt 1');
+  gleich(L.einfuehrungInfo(s).schrittNr, 2, 'v12: Jetzt Schritt 2 (Säen)');
+  gleich(L.einfuehrungPruefen(s).length, 0, 'v12: Kein Doppel-Abhaken desselben Schritts');
+
+  // Schritt 2: auf dem gepflügten Feld 2 säen
+  L.saeenStarten(s, 2, 'weizen', jetzt);
+  jetzt = s.felder[1].aktion.ende;
+  L.aktualisiere(s, jetzt);
+  const neu2 = L.einfuehrungPruefen(s);
+  ok(neu2.some(n => n.id === 'saeen' && n.belohnungCent === 2500), 'v12: Schritt 2 (Säen) zahlt 25 €');
+  gleich(L.einfuehrungInfo(s).schrittNr, 3, 'v12: Jetzt Schritt 3 (Verkaufen)');
+
+  // Schritt 3: erste Ware verkaufen (Weizen aus der Ernte ist im Silo)
+  ok(L.lagerGesamt(s, 'weizen') > 0, 'v12: Weizen für den ersten Verkauf vorhanden');
+  L.verkaufen(s, 'weizen', 1, jetzt);
+  const neu3 = L.einfuehrungPruefen(s);
+  ok(neu3.some(n => n.id === 'verkaufen' && n.belohnungCent === 2500), 'v12: Schritt 3 (Verkaufen) zahlt 25 €');
+  gleich(L.einfuehrungInfo(s).schrittNr, 4, 'v12: Jetzt Schritt 4 (Pflügen)');
+
+  // Schritt 4: das brache Feld 1 pflügen (+ Abschluss-Bonus 100 €)
+  L.pfluegenStarten(s, 1, jetzt);
+  L.aktualisiere(s, s.felder[0].aktion.ende);
+  const geldVor4 = s.geldCent;
+  const neu4 = L.einfuehrungPruefen(s);
+  ok(neu4.some(n => n.id === 'pfluegen' && n.abgeschlossen === true), 'v12: Schritt 4 schließt die Einführung ab');
+  gleich(s.geldCent, geldVor4 + 2500 + 10000, 'v12: Abschluss zahlt 25 € Schritt + 100 € Bonus');
+  gleich(L.einfuehrungInfo(s).aktiv, false, 'v12: Einführung ist nach Schritt 4 inaktiv');
+  gleich(L.einfuehrungInfo(s).abgeschlossen, true, 'v12: Einführung als abgeschlossen markiert');
+  gleich(L.einfuehrungPruefen(s).length, 0, 'v12: Nach Abschluss passiert nichts mehr');
+}
+
+/* ---------- Onboarding: Überspringen + Neustart ohne Belohnungen ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  // Schritt 1 erledigen, dann überspringen: erledigte Belohnung bleibt, Rest entfällt
+  const t1 = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  L.erntenStarten(s, 3, t1);
+  L.aktualisiere(s, s.felder[2].aktion.ende);
+  L.einfuehrungPruefen(s);
+  L.einfuehrungUeberspringen(s);
+  gleich(L.einfuehrungInfo(s).aktiv, false, 'v12: Überspringen beendet die Einführung');
+  gleich(L.einfuehrungPruefen(s).length, 0, 'v12: Nach dem Überspringen keine weiteren Schritte');
+  // Neustart über die Einstellungen: läuft wieder, aber ohne Geld
+  L.einfuehrungNeustarten(s);
+  const infoN = L.einfuehrungInfo(s);
+  gleich(infoN.aktiv, true, 'v12: Einführung lässt sich erneut starten');
+  gleich(infoN.ohneBelohnung, true, 'v12: Erneuter Durchlauf ist ohne Belohnungen markiert');
+  const geldN = s.geldCent;
+  const neuN = L.einfuehrungPruefen(s);
+  ok(neuN.some(n => n.id === 'ernten' && n.belohnungCent === 0), 'v12: Erneuter Durchlauf hakt die schon erledigte Ernte ohne Belohnung ab');
+  ok(neuN.every(n => n.belohnungCent === 0), 'v12: Erneuter Durchlauf zahlt nichts aus');
+  gleich(s.geldCent, geldN, 'v12: Geld bleibt im erneuten Durchlauf gleich');
+  gleich(L.einfuehrungInfo(s).schrittNr, 2, 'v12: Erneuter Durchlauf steht danach bei Schritt 2');
+}
+
+/* ---------- Onboarding: Alt-Spielstand bekommt KEINE Einführung ---------- */
+{
+  const alt = L.neuesSpiel(T0);
+  alt.geldCent = 424200;
+  const roh = JSON.parse(L.exportieren(alt));
+  delete roh.einfuehrung; // v11-Spielstand kennt das Feld nicht
+  const mig = L.importieren(JSON.stringify(roh));
+  gleich(L.einfuehrungInfo(mig).aktiv, false, 'v12: Alt-Spielstand (ohne einfuehrung) startet KEINE Einführung');
+  gleich(L.einfuehrungInfo(mig).abgeschlossen, true, 'v12: Alt-Spielstand gilt als eingeführt');
+  gleich(L.einfuehrungPruefen(mig).length, 0, 'v12: Alt-Spielstand: keine Schritte, keine Belohnungen');
+  // Und ein laufender Stand bleibt nach Export/Import unverändert aktiv:
+  const frisch = L.neuesSpiel(T0);
+  const runde = L.importieren(L.exportieren(frisch));
+  gleich(L.einfuehrungInfo(runde).aktiv, true, 'v12: Frischer Stand bleibt nach Export/Import in der Einführung');
+}
+
+/* ---------- Zähler für Säen/Pflügen (Onboarding-Grundlage) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(s.statistik.pfluegungen, 0, 'v12: Pflüg-Zähler startet bei 0');
+  gleich(s.statistik.saeungen, 0, 'v12: Sä-Zähler startet bei 0');
+  L.pfluegenStarten(s, 1, T0);
+  L.aktualisiere(s, s.felder[0].aktion.ende);
+  gleich(s.statistik.pfluegungen, 1, 'v12: Pflügen zählt hoch');
+  L.saeenStarten(s, 2, 'weizen', T0 + 10000);
+  L.aktualisiere(s, s.felder[1].aktion.ende);
+  gleich(s.statistik.saeungen, 1, 'v12: Säen zählt hoch');
+  // Migration: Alt-Stand ohne die Zähler bekommt 0, ohne Fehler
+  const roh = JSON.parse(L.exportieren(s));
+  delete roh.statistik.pfluegungen; delete roh.statistik.saeungen;
+  const mig = L.importieren(JSON.stringify(roh));
+  gleich(mig.statistik.pfluegungen, 0, 'v12: Migration füllt Pflüg-Zähler mit 0');
+  gleich(mig.statistik.saeungen, 0, 'v12: Migration füllt Sä-Zähler mit 0');
+}
+
+/* ---------- Teilen: Hof-Text (Block 7) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 123456;
+  s.statistik.verdientGesamtCent = 9876500;
+  const text = L.hofTeilenText(s, T0);
+  ok(text.indexOf('Chantis Farm') >= 0, 'v12: Teilen-Text nennt den Spielnamen');
+  ok(/Level \d+/.test(text), 'v12: Teilen-Text enthält das Level');
+  ok(text.indexOf('98.765') >= 0, 'v12: Teilen-Text enthält „Verdient gesamt“ (formatiert)');
+  ok(text.indexOf('Felder: 3 von 12') >= 0, 'v12: Teilen-Text enthält den Felder-Stand');
+  ok(text.indexOf('Sammel-Album') >= 0, 'v12: Teilen-Text enthält den Album-Fortschritt');
+  ok(text.indexOf('Erfolge') >= 0, 'v12: Teilen-Text enthält die Erfolge');
+  ok(text.indexOf('Dein Hof. Deine Regeln.') >= 0, 'v12: Teilen-Text endet mit dem Claim');
+  // Mit Rekorden erscheinen auch die Rekord-Zeilen (Struktur: { wert, datum }):
+  s.rekorde.groessteErnte = { wert: 42, datum: '2026-12-25' };
+  s.rekorde.wertvollsterVerkauf = { wert: 55500, datum: '2026-12-25' };
+  const text2 = L.hofTeilenText(s, T0);
+  ok(text2.indexOf('42 Stück') >= 0, 'v12: Teilen-Text nennt die größte Ernte');
+  ok(text2.indexOf('555') >= 0, 'v12: Teilen-Text nennt den wertvollsten Verkauf');
+}
+
 console.log(checks + ' Checks, ' + fehler + ' Fehler');
 process.exit(fehler ? 1 : 0);

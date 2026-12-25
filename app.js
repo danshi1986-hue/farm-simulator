@@ -1,7 +1,28 @@
 /* Chantis Farm – Oberfläche. Spiellogik liegt in logik.js (FarmLogik). */
 'use strict';
+
+/* ---------- v12: Globaler Fehler-Fang ----------
+   Bei unerwarteten Fehlern zeigt die App eine freundliche Meldung statt
+   einer weißen Seite und läuft weiter. Der Ladebildschirm wird in dem
+   Fall sicherheitshalber ausgeblendet. */
+var fehlerSchonGezeigt = false;
+function fehlerMelden() {
+  if (fehlerSchonGezeigt) return;
+  fehlerSchonGezeigt = true;
+  try {
+    var el = document.getElementById('fehlerHinweis');
+    if (el) el.classList.remove('versteckt');
+    var lb = document.getElementById('ladebildschirm');
+    if (lb) lb.classList.add('versteckt');
+  } catch (e) { /* selbst hier darf nichts mehr schiefgehen */ }
+}
+window.addEventListener('error', fehlerMelden);
+window.addEventListener('unhandledrejection', fehlerMelden);
+
 var L = window.FarmLogik;
 var SCHLUESSEL = 'chantis-farm-v1';
+var BACKUP_SCHLUESSEL = 'chantis-farm-backups-v1'; // v12: rotierende Spielstand-Sicherungen
+var INSTALL_FLAG = 'chantis-farm-install-weg'; // v12: Installations-Hinweis wurde weggeklickt
 
 var zustand = null;
 var aktiveAnsicht = 'felder';
@@ -16,22 +37,56 @@ var letzteSignatur = '';
 var modus3D = false;
 var szene3d = null;
 
-/* ---------- Laden / Speichern ---------- */
+/* ---------- Laden / Speichern / Sicherungen (v12) ---------- */
+
+function backupsLesen() {
+  try {
+    var liste = JSON.parse(localStorage.getItem(BACKUP_SCHLUESSEL) || '[]');
+    if (!Array.isArray(liste)) return [];
+    return liste.filter(function (b) { return b && typeof b.zeit === 'number' && typeof b.daten === 'string'; });
+  } catch (e) { return []; }
+}
+function backupsSchreiben(liste) {
+  try { localStorage.setItem(BACKUP_SCHLUESSEL, JSON.stringify(liste.slice(-3))); } catch (e) { /* Speicher voll o. ä. – Spiel läuft weiter */ }
+}
+// Legt eine Sicherung des aktuellen Stands an (die letzten 3 bleiben).
+// Ohne „erzwingen“ wird höchstens alle 5 Minuten eine neue Sicherung
+// geschrieben, damit die Rotation nicht bei jedem Autosave durchrauscht.
+var letztesBackupAm = 0;
+function backupErstellen(erzwingen) {
+  if (!zustand) return;
+  var jetzt = Date.now();
+  if (!erzwingen && jetzt - letztesBackupAm < 5 * 60 * 1000 && backupsLesen().length > 0) return;
+  letztesBackupAm = jetzt;
+  var liste = backupsLesen();
+  liste.push({ zeit: jetzt, daten: JSON.stringify(zustand) });
+  backupsSchreiben(liste);
+}
 
 function laden() {
-  try {
-    var roh = localStorage.getItem(SCHLUESSEL);
-    if (roh) {
-      var s = L.importieren(roh);
-      if (s) return s;
+  var roh = null;
+  try { roh = localStorage.getItem(SCHLUESSEL); } catch (e) { /* kein Zugriff */ }
+  if (roh) {
+    var s = null;
+    try { s = L.importieren(roh); } catch (e) { s = null; }
+    if (s) return { zustand: s, wiederhergestelltAm: 0 };
+    // Haupt-Spielstand ist beschädigt: jüngste intakte Sicherung nehmen,
+    // statt bei null anzufangen.
+    var liste = backupsLesen();
+    for (var i = liste.length - 1; i >= 0; i--) {
+      var b = null;
+      try { b = L.importieren(liste[i].daten); } catch (e) { b = null; }
+      if (b) return { zustand: b, wiederhergestelltAm: liste[i].zeit };
     }
-  } catch (e) { /* defekter Stand → neues Spiel */ }
-  return L.neuesSpiel(Date.now());
+    return { zustand: L.neuesSpiel(Date.now()), wiederhergestelltAm: 0, kaputt: true };
+  }
+  return { zustand: L.neuesSpiel(Date.now()), wiederhergestelltAm: 0 };
 }
 
 function speichern() {
   zustand.zuletztGespeichert = Date.now();
   try { localStorage.setItem(SCHLUESSEL, JSON.stringify(zustand)); } catch (e) { /* ignorieren */ }
+  backupErstellen(false);
 }
 
 /* ---------- Format ---------- */
@@ -116,11 +171,213 @@ function vibrieren() {
   try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { /* optional */ }
 }
 
+/* ---------- v12: Spielgefühl (Juice) ----------
+   Kurze Effekte im Moment des Ereignisses – keine Dauer-Animationen.
+   Alle Effekte respektieren „Animationen reduzieren“ in den Einstellungen
+   und die System-Einstellung prefers-reduced-motion. */
+
+function animationenAktiv() {
+  if (zustand && zustand.einstellungen && zustand.einstellungen.animationenReduziert) return false;
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  } catch (e) { /* ohne matchMedia einfach weiter */ }
+  return true;
+}
+function animationsEinstellungAnwenden() {
+  var reduziert = !!(zustand && zustand.einstellungen && zustand.einstellungen.animationenReduziert);
+  document.body.classList.toggle('anim-reduziert', reduziert);
+}
+
+var feierTimer = null;
+function feierKarteZeigen(symbol, titel, text) {
+  var karte = document.getElementById('feierKarte');
+  if (!karte) return;
+  document.getElementById('feierSymbol').textContent = symbol;
+  document.getElementById('feierTitel').textContent = titel;
+  document.getElementById('feierText').textContent = text;
+  karte.classList.remove('versteckt');
+  clearTimeout(feierTimer);
+  feierTimer = setTimeout(function () { karte.classList.add('versteckt'); }, 5200);
+}
+function feierKarteSchliessen() {
+  var karte = document.getElementById('feierKarte');
+  if (karte) karte.classList.add('versteckt');
+  clearTimeout(feierTimer);
+}
+
+function konfetti() {
+  if (!animationenAktiv()) return;
+  var ebene = document.getElementById('konfettiEbene');
+  if (!ebene) return;
+  var farben = ['#7ed957', '#f2b84b', '#9be15d', '#e8c51a', '#8ec9e8', '#f0665e'];
+  for (var i = 0; i < 36; i++) {
+    var stueck = document.createElement('div');
+    stueck.className = 'konfetti-stueck';
+    stueck.style.left = (Math.random() * 100) + 'vw';
+    stueck.style.background = farben[i % farben.length];
+    stueck.style.animationDuration = (1.6 + Math.random() * 1.1) + 's';
+    stueck.style.animationDelay = (Math.random() * 0.25) + 's';
+    stueck.style.transform = 'rotate(' + Math.floor(Math.random() * 360) + 'deg)';
+    ebene.appendChild(stueck);
+  }
+  setTimeout(function () { ebene.innerHTML = ''; }, 3200);
+}
+
+// „+12 🌾“-Einblendung über einer Feld-Karte (2D-Ansicht; in 3D übernimmt
+// die Partikel-Wolke in der Szene).
+function schwebeTextZeigen(feldId, text) {
+  if (!animationenAktiv()) return;
+  var karte = document.querySelector('[data-feld="' + feldId + '"]');
+  if (!karte) return;
+  var el = document.createElement('span');
+  el.className = 'schwebe-text';
+  el.textContent = text;
+  karte.appendChild(el);
+  setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 1400);
+}
+
+/* Geld-Anzeige: Bei Einnahmen zählt der Betrag kurz hoch und die
+   Geld-Kachel leuchtet golden auf. Ausgaben werden sofort gesetzt. */
+var geldAnzeigeWert = null; // zuletzt angezeigter Stand (Cent)
+var geldAnimation = null; // { von, nach, start } während einer Zähl-Animation
+function geldAnzeigeSetzen() {
+  var anzeige = document.getElementById('geldAnzeige');
+  var ziel = zustand.geldCent;
+  if (geldAnzeigeWert === null) {
+    geldAnzeigeWert = ziel;
+    anzeige.textContent = L.formatGeld(ziel);
+    return;
+  }
+  if (ziel === geldAnzeigeWert) { geldAnimation = null; anzeige.textContent = L.formatGeld(ziel); return; }
+  if (ziel < geldAnzeigeWert || !animationenAktiv()) {
+    geldAnimation = null;
+    geldAnzeigeWert = ziel;
+    anzeige.textContent = L.formatGeld(ziel);
+    return;
+  }
+  // Einnahme: hochzählen + Glühen
+  var wertEl = document.getElementById('geldWert');
+  if (wertEl) {
+    wertEl.classList.add('geld-plus');
+    setTimeout(function () { wertEl.classList.remove('geld-plus'); }, 750);
+  }
+  geldAnimation = { von: geldAnzeigeWert, nach: ziel, start: Date.now() };
+  var schritt = function () {
+    if (!geldAnimation) return;
+    var anteil = Math.min(1, (Date.now() - geldAnimation.start) / 450);
+    var wert = Math.round(geldAnimation.von + (geldAnimation.nach - geldAnimation.von) * anteil);
+    geldAnzeigeWert = wert;
+    anzeige.textContent = L.formatGeld(wert);
+    if (anteil < 1) requestAnimationFrame(schritt);
+    else { geldAnzeigeWert = geldAnimation.nach; geldAnimation = null; }
+  };
+  requestAnimationFrame(schritt);
+}
+
+/* Level-Aufstieg feiern (wird aus kopfAktualisieren erkannt) */
+var letztesBekanntesLevel = null;
+function levelFeierPruefen() {
+  if (letztesBekanntesLevel === null) return;
+  var lvl = L.levelFuerXp(zustand.xp).level;
+  if (lvl > letztesBekanntesLevel) {
+    letztesBekanntesLevel = lvl;
+    feierKarteZeigen('🎉', 'Level ' + lvl + ' erreicht!', 'Starke Arbeit! Neue Pflanzen, Maschinen-Stufen oder Gebäude könnten jetzt freigeschaltet sein – schau dich im Markt und bei den Upgrades um.');
+    konfetti();
+    soundSpielen('fanfare');
+    vibrieren();
+  }
+}
+
+/* Erfolge: neu freigeschaltete Erfolge mit der Feier-Karte melden.
+   Die bekannte Menge wird beim Start still übernommen (kein Karten-Regen
+   für alte Spielstände), danach zählt nur, was live dazukommt. */
+var bekannteErfolge = null;
+function erfolgeFeierInit() {
+  bekannteErfolge = {};
+  L.erfolgePruefen(zustand).forEach(function (e) { if (e.erreicht) bekannteErfolge[e.id] = true; });
+}
+function erfolgeFeierPruefen() {
+  if (!bekannteErfolge) return;
+  L.erfolgePruefen(zustand).forEach(function (e) {
+    if (e.erreicht && !bekannteErfolge[e.id]) {
+      bekannteErfolge[e.id] = true;
+      feierKarteZeigen('🏆', 'Erfolg freigeschaltet: ' + e.name, e.beschreibung);
+      soundSpielen('fanfare');
+    }
+  });
+}
+
+/* ---------- v12: Onboarding-UI ---------- */
+
+function einfuehrungRendern() {
+  var banner = document.getElementById('einfuehrungBanner');
+  if (!banner || !zustand) return;
+  var info = L.einfuehrungInfo(zustand);
+  if (!info.aktiv || aktiveAnsicht !== 'felder') {
+    banner.classList.add('versteckt');
+    banner.dataset.sig = '';
+    return;
+  }
+  var sig = info.schrittNr + '|' + info.erledigt + '|' + info.ohneBelohnung;
+  if (banner.dataset.sig === sig && !banner.classList.contains('versteckt')) return;
+  banner.dataset.sig = sig;
+  var punkte = '';
+  for (var i = 0; i < info.gesamt; i++) punkte += i < info.erledigt ? '●' : '○';
+  banner.innerHTML =
+    '<span class="einfuehrung-text">🧭 <strong>Einführung · Schritt ' + info.schrittNr + ' von ' + info.gesamt + ':</strong> ' +
+    esc(info.text || '') +
+    (info.ohneBelohnung ? '' : ' <span class="waren-details">(+25 € Belohnung)</span>') +
+    '</span><span class="einfuehrung-punkte" aria-hidden="true">' + punkte + '</span>' +
+    '<button class="knopf sekundaer" id="einfuehrungSkipKnopf">Überspringen</button>';
+  banner.classList.remove('versteckt');
+}
+
+// Prüft die Einführung und meldet abgeschlossene Schritte (Toast bzw.
+// Feier-Karte beim Abschluss). Läuft im Tick und nach jeder Aktion.
+function einfuehrungPruefenUndMelden() {
+  if (!zustand) return;
+  var neu = L.einfuehrungPruefen(zustand);
+  if (!neu.length) { einfuehrungRendern(); return; }
+  neu.forEach(function (n) {
+    if (n.abgeschlossen) {
+      feierKarteZeigen('🎓', 'Einführung geschafft!', n.belohnungCent > 0
+        ? 'Du kennst jetzt alle Grundlagen. Abschluss-Bonus: +' + L.formatGeld(n.belohnungCent) + ' – viel Spaß auf deiner Farm!'
+        : 'Du kennst jetzt alle Grundlagen – viel Spaß auf deiner Farm!');
+      konfetti();
+      soundSpielen('fanfare');
+    } else if (n.belohnungCent > 0) {
+      toast('🧭 Einführung: Schritt geschafft! +' + L.formatGeld(n.belohnungCent));
+      soundSpielen('muenze');
+    } else {
+      toast('🧭 Einführung: Schritt geschafft!');
+    }
+  });
+  speichern();
+  kopfAktualisieren();
+  einfuehrungRendern();
+}
+
+function willkommenPruefen() {
+  var info = L.einfuehrungInfo(zustand);
+  var ruecken = document.getElementById('willkommenRuecken');
+  if (!ruecken) return;
+  if (info.aktiv && !info.willkommenGezeigt) ruecken.classList.remove('versteckt');
+  else ruecken.classList.add('versteckt');
+}
+function willkommenFertig(ueberspringen) {
+  if (ueberspringen) L.einfuehrungUeberspringen(zustand);
+  else if (zustand.einfuehrung) zustand.einfuehrung.willkommenGezeigt = true;
+  document.getElementById('willkommenRuecken').classList.add('versteckt');
+  speichern();
+  einfuehrungRendern();
+}
+
 /* ---------- Kopfzeile ---------- */
 
 function kopfAktualisieren() {
   var jetzt = Date.now();
-  document.getElementById('geldAnzeige').textContent = L.formatGeld(zustand.geldCent);
+  geldAnzeigeSetzen(); // v12: zählt bei Einnahmen kurz hoch + Glühen
+  levelFeierPruefen(); // v12: Level-Aufstieg feiern
   var lvl = L.levelFuerXp(zustand.xp);
   document.getElementById('levelAnzeige').textContent = lvl.level;
   // Hof-Titel (Runde 3, Paket 12): reine Anzeige-Wertung neben dem Level
@@ -371,6 +628,7 @@ function felderRendern() {
   zustand.felder.forEach(function (f) { html += feldKarteHtml(f); });
   document.getElementById('feldRaster').innerHTML = html;
   letzteSignatur = feldSignatur();
+  einfuehrungRendern(); // v12: Onboarding-Banner über dem Raster
   hofExtrasRendern();
   alleFelderZeichnen();
   traktorSchleifePruefen();
@@ -1122,11 +1380,22 @@ function traktorRahmen(zeitstempel) {
 
 /* ---------- 3D-Ansicht: Start, Abgleich, Animationsschleife ---------- */
 
+function grafikModus() {
+  var e = zustand && zustand.einstellungen;
+  return (e && e.grafik) || 'auto';
+}
+
 function szene3dStarten() {
+  if (grafikModus() === '2d') return; // v12: Spieler hat 2D gewählt
   if (typeof window.Farm3D === 'undefined' || typeof window.THREE === 'undefined') return;
   var wrap = document.getElementById('szene3dWrap');
   var leinwand = document.getElementById('szene3dLeinwand');
   if (!wrap || !leinwand) return;
+  if (szene3d) { // Szene existiert schon (Modus wurde umgeschaltet): wieder zeigen
+    wrap.classList.remove('versteckt');
+    modus3D = true;
+    return;
+  }
   wrap.classList.remove('versteckt'); // erst sichtbar machen, damit die Größe stimmt
   try { szene3d = window.Farm3D.starte(leinwand, L); } catch (e) { szene3d = null; }
   if (!szene3d) { // kein WebGL → Rückfall auf die 2D-Ansicht
@@ -1135,6 +1404,21 @@ function szene3dStarten() {
     return;
   }
   modus3D = true;
+}
+
+// v12: Grafik-Modus aus den Einstellungen anwenden (live umschaltbar)
+function grafikAnwenden() {
+  var wrap = document.getElementById('szene3dWrap');
+  if (grafikModus() === '2d') {
+    modus3D = false;
+    if (wrap) wrap.classList.add('versteckt');
+  } else {
+    szene3dStarten();
+    if (!modus3D && grafikModus() === '3d') {
+      toast('3D ist auf diesem Gerät nicht verfügbar – die 2D-Ansicht bleibt aktiv.', true);
+    }
+  }
+  if (aktiveAnsicht === 'felder') felderRendern();
 }
 
 // Szene mit dem Spielstand abgleichen; rendert nur, wenn sich etwas geändert hat
@@ -1152,6 +1436,7 @@ var szene3dLetzterRahmen = 0;
 // Sternschnuppe oder das Windrad halten die Animationsschleife am Laufen.
 function szeneLebenAktiv() {
   if (!zustand) return false;
+  if (szene3d && szene3d.partikelAktiv && szene3d.partikelAktiv()) return true; // v12: Ernte-Partikel
   if (zustand.felder.some(function (f) { return !!f.aktion; })) return true;
   if (zustand.bello && zustand.bello.gekauft) return true;
   if (zustand.deko && zustand.deko.windrad) return true;
@@ -2187,6 +2472,52 @@ function statistikRendern() {
   if (tonEl) tonEl.textContent = '🔊 Töne: ' + (ein.ton ? 'An' : 'Aus');
   var vibEl = document.getElementById('vibrationSchalter');
   if (vibEl) vibEl.textContent = '📳 Vibration: ' + (ein.vibration ? 'An' : 'Aus');
+  // v12: Animationen-Schalter + Grafik-Modus + Sicherungen-Liste
+  var animEl = document.getElementById('animSchalter');
+  if (animEl) animEl.textContent = '✨ Animationen: ' + (ein.animationenReduziert ? 'Reduziert' : 'An');
+  var grafikEl = document.getElementById('grafikAuswahl');
+  if (grafikEl) grafikEl.value = ein.grafik || 'auto';
+  backupListeRendern();
+}
+
+/* ---------- v12: Sicherungen (Auto-Backups) in den Einstellungen ---------- */
+
+function backupListeRendern() {
+  var el = document.getElementById('backupListe');
+  if (!el) return;
+  var liste = backupsLesen();
+  var html = '<div class="karte-titel" style="margin-top:14px">💾 Sicherungen</div>';
+  if (!liste.length) {
+    html += '<p class="fussnote">Noch keine Sicherung vorhanden – sie entsteht automatisch beim Spielen.</p>';
+  } else {
+    html += '<p class="fussnote">Die App sichert deinen Spielstand automatisch (die letzten 3). Bei einem beschädigten Spielstand wird die jüngste intakte Sicherung von selbst geladen.</p>';
+    for (var i = liste.length - 1; i >= 0; i--) {
+      var zeitText = new Date(liste[i].zeit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      html += '<div class="backup-eintrag"><span class="waren-info"><span class="waren-name">Sicherung</span><br>' +
+        '<span class="waren-details">' + zeitText + ' Uhr</span></span>' +
+        '<button class="knopf sekundaer" data-backup-wiederherstellen="' + i + '">Wiederherstellen</button></div>';
+    }
+  }
+  el.innerHTML = html;
+}
+
+function backupWiederherstellen(index) {
+  var liste = backupsLesen();
+  var eintrag = liste[index];
+  if (!eintrag) { toast('Diese Sicherung gibt es nicht mehr.', true); return; }
+  var zeitText = new Date(eintrag.zeit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (!confirm('Spielstand auf die Sicherung vom ' + zeitText + ' Uhr zurücksetzen? Dein aktueller Stand wird vorher sicherheitshalber als neue Sicherung abgelegt.')) return;
+  var s = null;
+  try { s = L.importieren(eintrag.daten); } catch (e) { s = null; }
+  if (!s) { toast('Diese Sicherung ist leider beschädigt.', true); return; }
+  backupErstellen(true); // aktuellen Stand vorher sichern
+  zustand = s;
+  geldAnzeigeWert = null; // Geld-Anzeige neu setzen (keine Zähl-Animation)
+  letztesBekanntesLevel = L.levelFuerXp(zustand.xp).level;
+  erfolgeFeierInit();
+  blattSchliessen();
+  nachAktion();
+  toast('💾 Sicherung vom ' + zeitText + ' Uhr wiederhergestellt.');
 }
 
 /* ---------- Ansichten wechseln ---------- */
@@ -2210,6 +2541,8 @@ function ansichtZeigen(name) {
 function nachAktion() {
   speichern();
   kopfAktualisieren();
+  einfuehrungPruefenUndMelden(); // v12: Schritte sofort abhaken (z. B. erster Verkauf)
+  erfolgeFeierPruefen(); // v12: neue Erfolge sofort feiern
   if (aktiveAnsicht === 'felder') felderRendern();
   if (aktiveAnsicht === 'auftraege') auftraegeRendern();
   if (aktiveAnsicht === 'markt') marktRendern();
@@ -2384,6 +2717,90 @@ function verdrahten() {
     statistikRendern();
     if (zustand.einstellungen.vibration) vibrieren();
     toast('📳 Vibration ist jetzt ' + (zustand.einstellungen.vibration ? 'an' : 'aus') + '.');
+  });
+
+  // v12: Animationen reduzieren, Grafik-Modus, Einführung, Teilen, Backups
+  document.getElementById('animSchalter').addEventListener('click', function () {
+    L.einstellungenSicher(zustand);
+    zustand.einstellungen.animationenReduziert = !zustand.einstellungen.animationenReduziert;
+    speichern();
+    animationsEinstellungAnwenden();
+    statistikRendern();
+    toast(zustand.einstellungen.animationenReduziert
+      ? '✨ Animationen sind jetzt reduziert (ruhiger, akkuschonend).'
+      : '✨ Animationen sind wieder voll an.');
+  });
+  document.getElementById('grafikAuswahl').addEventListener('change', function (ev) {
+    L.einstellungenSicher(zustand);
+    zustand.einstellungen.grafik = ev.target.value;
+    speichern();
+    grafikAnwenden();
+    toast('🖼️ Grafik-Modus: ' + (ev.target.value === '2d' ? '2D' : ev.target.value === '3d' ? '3D' : 'Automatisch') + ' – übernommen.');
+  });
+  document.getElementById('einfuehrungKnopf').addEventListener('click', function () {
+    L.einfuehrungNeustarten(zustand);
+    speichern();
+    ansichtZeigen('felder');
+    einfuehrungRendern();
+    toast('🧭 Die Einführung läuft wieder – oben über deinen Feldern. (Diesmal ohne Belohnungen.)');
+  });
+  document.getElementById('teilenKnopf').addEventListener('click', function () {
+    var text = L.hofTeilenText(zustand, Date.now());
+    if (navigator.share) {
+      navigator.share({ title: 'Chantis Farm', text: text }).catch(function () { /* Abbruch ist okay */ });
+      return;
+    }
+    var feldEl = document.getElementById('teilenFeld');
+    var kopiert = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        toast('📤 Hof-Text kopiert – du kannst ihn jetzt überall einfügen.');
+      }, function () {
+        feldEl.value = text;
+        feldEl.classList.remove('versteckt');
+        feldEl.select();
+        toast('📤 Kopieren ging nicht automatisch – der Text steht im Feld, bitte von Hand kopieren.', true);
+      });
+      kopiert = true;
+    }
+    if (!kopiert) {
+      feldEl.value = text;
+      feldEl.classList.remove('versteckt');
+      feldEl.select();
+      toast('📤 Der Hof-Text steht im Feld – einfach kopieren.');
+    }
+  });
+  document.getElementById('backupListe').addEventListener('click', function (ev) {
+    var knopf = ev.target.closest('[data-backup-wiederherstellen]');
+    if (knopf) backupWiederherstellen(parseInt(knopf.dataset.backupWiederherstellen, 10));
+  });
+
+  // v12: Willkommen, Einführung-Überspringen, Feier-Karte, Hinweis-Knöpfe
+  document.getElementById('willkommenLosKnopf').addEventListener('click', function () {
+    soundSpielen('klick');
+    willkommenFertig(false);
+  });
+  document.getElementById('willkommenSkipKnopf').addEventListener('click', function () {
+    willkommenFertig(true);
+    toast('Einführung übersprungen – du findest alles Wichtige in der Anleitung (Statistik).');
+  });
+  document.getElementById('einfuehrungBanner').addEventListener('click', function (ev) {
+    if (!ev.target.closest('#einfuehrungSkipKnopf')) return;
+    L.einfuehrungUeberspringen(zustand);
+    speichern();
+    einfuehrungRendern();
+    toast('🧭 Einführung übersprungen. In den Einstellungen kannst du sie jederzeit erneut starten.');
+  });
+  document.getElementById('feierSchliessen').addEventListener('click', feierKarteSchliessen);
+  document.getElementById('feierKarte').addEventListener('click', function (ev) {
+    if (ev.target.id === 'feierKarte') feierKarteSchliessen();
+  });
+  document.getElementById('fehlerOkKnopf').addEventListener('click', function () {
+    document.getElementById('fehlerHinweis').classList.add('versteckt');
+  });
+  document.getElementById('installOkKnopf').addEventListener('click', function () {
+    document.getElementById('installHinweis').classList.add('versteckt');
+    try { localStorage.setItem(INSTALL_FLAG, '1'); } catch (e) { /* egal */ }
   });
 
   document.getElementById('feldRaster').addEventListener('click', function (ev) {
@@ -2705,7 +3122,11 @@ function verdrahten() {
     leser.onload = function () {
       var s = L.importieren(String(leser.result));
       if (!s) { toast('Diese Datei ist kein gültiger Spielstand.', true); return; }
+      backupErstellen(true); // v12: alten Stand vorher sichern
       zustand = s;
+      geldAnzeigeWert = null;
+      letztesBekanntesLevel = L.levelFuerXp(zustand.xp).level;
+      erfolgeFeierInit();
       blattSchliessen();
       nachAktion();
       toast('Spielstand importiert');
@@ -2716,28 +3137,71 @@ function verdrahten() {
   document.getElementById('neustartKnopf').addEventListener('click', function () {
     if (!confirm('Wirklich neu starten? Dein aktueller Spielstand wird gelöscht.')) return;
     if (!confirm('Bist du sicher? Das kann nicht rückgängig gemacht werden.')) return;
+    backupErstellen(true); // v12: vorher sichern – über „Sicherungen“ in den Einstellungen umkehrbar
     zustand = L.neuesSpiel(Date.now());
+    geldAnzeigeWert = null;
+    letztesBekanntesLevel = 1;
+    erfolgeFeierInit();
     blattSchliessen();
     ansichtZeigen('felder');
     nachAktion();
+    willkommenPruefen();
     toast('Neues Spiel gestartet – viel Erfolg!');
   });
 }
 
 /* ---------- Start ---------- */
 
+// Ladebildschirm ausblenden, sobald die App bereit ist (v12)
+function ladebildschirmAusblenden() {
+  var lb = document.getElementById('ladebildschirm');
+  if (!lb) return;
+  lb.classList.add('fertig');
+  setTimeout(function () { if (lb.parentNode) lb.parentNode.removeChild(lb); }, 550);
+}
+
+// Installations-Hinweis: nur im Browser (nicht als installierte PWA) und
+// nur, bis er einmal weggeklickt wurde (v12).
+function installHinweisPruefen() {
+  var el = document.getElementById('installHinweis');
+  if (!el) return;
+  var installiert = false;
+  try {
+    installiert = !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true);
+  } catch (e) { installiert = false; }
+  var weggeklickt = false;
+  try { weggeklickt = !!localStorage.getItem(INSTALL_FLAG); } catch (e) { /* egal */ }
+  if (!installiert && !weggeklickt) el.classList.remove('versteckt');
+}
+
 function start() {
-  zustand = laden();
+  var lad = laden(); // v12: { zustand, wiederhergestelltAm, kaputt? }
+  zustand = lad.zustand;
   var jetzt = Date.now();
   var warGespeichert = !!localStorage.getItem(SCHLUESSEL);
+  letztesBekanntesLevel = L.levelFuerXp(zustand.xp).level; // vor dem Offline-Fortschritt: Aufstiege im Schlaf werden gefeiert
   var honigVorher = zustand.bienen ? zustand.bienen.menge : 0;
   var eierVorher = zustand.huehner ? zustand.huehner.menge : 0;
   var offline = L.offlineFortschritt(zustand, jetzt);
   speichern();
   verdrahten();
+  animationsEinstellungAnwenden();
+  erfolgeFeierInit(); // still: offline verdiente Erfolge lösen keine Karten aus
   kopfAktualisieren();
   szene3dStarten(); // vor dem ersten Rendern: entscheidet 3D oder 2D-Rückfall
   ansichtZeigen('felder');
+  einfuehrungPruefenUndMelden(); // v12: bei alten Ständen ein No-Op
+  willkommenPruefen(); // v12: Willkommens-Karte nur beim allerersten Start
+  installHinweisPruefen(); // v12: einmaliger Installations-Hinweis im Browser
+  if (lad.wiederhergestelltAm) {
+    feierKarteZeigen('💾', 'Spielstand wiederhergestellt',
+      'Dein Spielstand war beschädigt – die Sicherung vom ' +
+      new Date(lad.wiederhergestelltAm).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) +
+      ' Uhr wurde geladen. Es geht nahtlos weiter!');
+  } else if (lad.kaputt) {
+    feierKarteZeigen('⚠️', 'Spielstand war beschädigt',
+      'Leider war auch keine intakte Sicherung da – ein neues Spiel wurde gestartet. Deine Sicherungen findest du künftig in den Einstellungen.');
+  }
 
   if (warGespeichert && offline.ms >= 60 * 1000) {
     var teile = [];
@@ -2787,13 +3251,27 @@ function start() {
         else toast('🌾 ' + L.PFLANZEN[ernte.pflanze].name + ' geerntet: +' + ernte.menge + ' Stück ins Silo');
         soundSpielen('ernte');
         vibrieren();
+        // v12: Ernte-Spielgefühl – Partikel-Wolke in 3D, „+N“-Einblendung in 2D
+        if (aktiveAnsicht === 'felder') {
+          ereignisse.filter(function (e) { return e.typ === 'geerntet'; }).forEach(function (ev) {
+            if (modus3D && szene3d && szene3d.erntePartikel) {
+              szene3d.erntePartikel(ev.feldId, ev.pflanze);
+              szene3dSchleifePruefen();
+            } else {
+              schwebeTextZeigen(ev.feldId, '+' + ev.menge + ' ' + L.PFLANZEN[ev.pflanze].emoji);
+            }
+          });
+        }
       }
       var reifEvent = ereignisse.filter(function (e) { return e.typ === 'erntereif'; })[0];
       if (reifEvent && !ernte) vibrieren(); // kurze Vibration, wenn eine Ernte reif wird
       var befall = ereignisse.filter(function (e) { return e.typ === 'befall'; })[0];
       if (befall) toast('🐛 Blattläuse auf Feld ' + befall.feldId + '! Tippe das Feld an und behandle es für 10 €.', true);
       var fund = ereignisse.filter(function (e) { return e.typ === 'fund'; })[0];
-      if (fund) { toast('🎁 Fund auf Feld ' + fund.feldId + ': ' + fund.name + ' – ' + fund.text); soundSpielen('fanfare'); }
+      if (fund) { // v12: Funde bekommen die größere Feier-Karte statt nur Toast
+        feierKarteZeigen('🎁', 'Fund auf Feld ' + fund.feldId + ': ' + fund.name, fund.text);
+        soundSpielen('fanfare');
+      }
       var albumEvent = ereignisse.filter(function (e) { return e.typ === 'album-neu'; })[0];
       if (albumEvent) toast('📖 Sammel-Album: ' + L.wareName(albumEvent.ware) + ' erstmals gesammelt! +' + L.formatGeld(albumEvent.bonusCent) + (albumEvent.komplett ? ' · 🎉 Album komplett: +500 €!' : ''));
       var zielEvent = ereignisse.filter(function (e) { return e.typ === 'ziel-erfuellt'; })[0];
@@ -2837,6 +3315,10 @@ function start() {
       else upgradesAktualisieren();
     }
     if (aktiveAnsicht === 'markt') marktPreiseAktualisieren();
+    // v12: Einführung & Erfolge jeden Tick prüfen (Schritte haken sich ab,
+    // neue Erfolge werden gefeiert)
+    einfuehrungPruefenUndMelden();
+    erfolgeFeierPruefen();
   }, 1000);
 
   // Autosave alle 10 Sekunden
@@ -2845,6 +3327,8 @@ function start() {
     if (document.visibilityState === 'hidden') speichern();
     if (document.visibilityState === 'visible') { L.aktualisiere(zustand, Date.now()); kopfAktualisieren(); if (aktiveAnsicht === 'felder') felderRendern(); }
   });
+
+  ladebildschirmAusblenden(); // v12: App ist bereit
 }
 
 if ('serviceWorker' in navigator) {

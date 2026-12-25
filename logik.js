@@ -566,9 +566,10 @@
       geschenk: { tagIndex: 0, letztesAbholDatum: null, gratisDuengungen: 0 }, // Runde 2: Tagesgeschenk
       ziele: { woche: null, liste: [] }, // Runde 2: Wochen-Ziele (werden zeitgesteuert erzeugt)
       album: { gesammelt: {}, komplettBonus: false }, // Runde 2: Sammel-Album
-      einstellungen: { ton: true, vibration: true }, // Runde 2: Sound & Vibration (Standard an)
+      einstellungen: { ton: true, vibration: true, grafik: 'auto', animationenReduziert: false }, // Runde 2: Sound & Vibration; v12: Grafik-Modus + Animationen reduzieren
+      einfuehrung: { aktiv: true, schritt: 0, ohneBelohnung: false, abgeschlossen: false, willkommenGezeigt: false }, // v12: Onboarding – nur frische Spielstände starten aktiv
       marktAnsicht: { sortierung: 'standard', nurBestand: false }, // Runde 2: Markt-Komfort
-      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0, schaetze: 0, honigVerkauft: 0, erntenStueck: 0, verkauftStueck: 0, geerntetProWare: {}, riesenErnten: 0, belloFunde: 0, rennenGewonnen: 0 },
+      statistik: { ernten: 0, verdientGesamtCent: 0, groessterVerkaufCent: 0, spielzeitSek: 0, verkaeufe: 0, auftraegeErfuellt: 0, schaetze: 0, honigVerkauft: 0, erntenStueck: 0, verkauftStueck: 0, geerntetProWare: {}, riesenErnten: 0, belloFunde: 0, rennenGewonnen: 0, saeungen: 0, pfluegungen: 0 },
       erstelltAm: jetzt,
       zuletztAktualisiert: jetzt,
       zuletztGespeichert: jetzt
@@ -919,6 +920,7 @@
     f.aktion = null;
     if (aktion.typ === 'pfluegen') {
       f.zustand = 'gepfluegt';
+      s.statistik.pfluegungen = (s.statistik.pfluegungen || 0) + 1; // v12: Onboarding-Zähler
       ereignisse.push({ typ: 'gepfluegt', feldId: f.id });
     } else if (aktion.typ === 'saeen') {
       f.zustand = 'wachsend';
@@ -932,6 +934,7 @@
       // Feld von Blattläusen befallen werden (Ertrag −30 %, bis es behandelt wird).
       // Die Chance richtet sich nach dem Tagesglück (Runde 3, Paket 1).
       f.befall = rng() < tagesGlueck(ende).schaedlingChance;
+      s.statistik.saeungen = (s.statistik.saeungen || 0) + 1; // v12: Onboarding-Zähler
       ereignisse.push({ typ: 'gesaet', feldId: f.id, pflanze: aktion.pflanze });
       if (f.befall) ereignisse.push({ typ: 'befall', feldId: f.id, pflanze: aktion.pflanze });
     } else if (aktion.typ === 'ernten') {
@@ -1239,11 +1242,14 @@
   }
 
   // Sound-/Vibrations-Einstellungen (Paket 5) – Standard: beides an.
+  // v12: dazu Grafik-Modus ('auto' | '3d' | '2d') und „Animationen reduzieren“.
   function einstellungenSicher(s) {
     if (!s.einstellungen || typeof s.einstellungen !== 'object')
-      s.einstellungen = { ton: true, vibration: true };
+      s.einstellungen = { ton: true, vibration: true, grafik: 'auto', animationenReduziert: false };
     if (typeof s.einstellungen.ton !== 'boolean') s.einstellungen.ton = true;
     if (typeof s.einstellungen.vibration !== 'boolean') s.einstellungen.vibration = true;
+    if (['auto', '3d', '2d'].indexOf(s.einstellungen.grafik) < 0) s.einstellungen.grafik = 'auto';
+    if (typeof s.einstellungen.animationenReduziert !== 'boolean') s.einstellungen.animationenReduziert = false;
     return s.einstellungen;
   }
 
@@ -2697,6 +2703,126 @@
     return def.farbe;
   }
 
+  /* ---------- v12: Onboarding (Einführung für neue Spieler) ----------
+     Geführte erste Schritte über der Felder-Ansicht. Die Schritte prüfen
+     kumulative Statistik-Zähler – so zählt auch, was der Spieler schon vor
+     Erreichen eines Schritts getan hat; die Schritte schließen der Reihe
+     nach ab. Jeder Schritt gibt 25 €, der Abschluss zusätzlich 100 €.
+     Nur frische Spielstände (neuesSpiel) starten aktiv; ältere Stände ohne
+     das Feld bekommen per Migration „abgeschlossen“ – keine Einführung.
+     Über die Einstellungen lässt sie sich erneut starten, dann ehrlich
+     OHNE erneute Belohnungen (ohneBelohnung). */
+
+  var EINFUEHRUNG_SCHRITT_CENT = 2500; // 25 € je Schritt
+  var EINFUEHRUNG_ABSCHLUSS_CENT = 10000; // +100 € beim Abschluss
+  var EINFUEHRUNG_SCHRITTE = [
+    { id: 'ernten',    text: 'Ernte dein Weizenfeld ab, sobald es gold und reif ist (Feld antippen → Ernten).', pruefe: function (s) { return (s.statistik.ernten || 0) >= 1; } },
+    { id: 'saeen',     text: 'Säe eine Pflanze auf dem gepflügten Feld (Feld antippen → Pflanze wählen).',      pruefe: function (s) { return (s.statistik.saeungen || 0) >= 1; } },
+    { id: 'verkaufen', text: 'Verkaufe deine erste Ware im Markt (unten auf „Markt“ tippen).',                  pruefe: function (s) { return (s.statistik.verkaeufe || 0) >= 1; } },
+    { id: 'pfluegen',  text: 'Pflüge das brache Feld (Feld antippen → Pflügen).',                                pruefe: function (s) { return (s.statistik.pfluegungen || 0) >= 1; } }
+  ];
+
+  function einfuehrungSicher(s) {
+    if (!s.einfuehrung || typeof s.einfuehrung !== 'object') {
+      // Älterer Spielstand ohne Einführungs-Feld: KEINE Einführung starten.
+      s.einfuehrung = { aktiv: false, schritt: EINFUEHRUNG_SCHRITTE.length, ohneBelohnung: false, abgeschlossen: true, willkommenGezeigt: true };
+      return s.einfuehrung;
+    }
+    var e = s.einfuehrung;
+    if (typeof e.aktiv !== 'boolean') e.aktiv = false;
+    if (typeof e.schritt !== 'number' || isNaN(e.schritt)) e.schritt = 0;
+    e.schritt = Math.max(0, Math.min(EINFUEHRUNG_SCHRITTE.length, Math.floor(e.schritt)));
+    if (typeof e.ohneBelohnung !== 'boolean') e.ohneBelohnung = false;
+    if (typeof e.abgeschlossen !== 'boolean') e.abgeschlossen = e.schritt >= EINFUEHRUNG_SCHRITTE.length;
+    if (typeof e.willkommenGezeigt !== 'boolean') e.willkommenGezeigt = true;
+    return e;
+  }
+
+  function einfuehrungInfo(s) {
+    var e = einfuehrungSicher(s);
+    var aktuell = e.aktiv && e.schritt < EINFUEHRUNG_SCHRITTE.length ? EINFUEHRUNG_SCHRITTE[e.schritt] : null;
+    return {
+      aktiv: e.aktiv,
+      abgeschlossen: e.abgeschlossen,
+      schrittNr: Math.min(e.schritt + 1, EINFUEHRUNG_SCHRITTE.length), // 1-basiert für die Anzeige
+      gesamt: EINFUEHRUNG_SCHRITTE.length,
+      erledigt: e.schritt,
+      text: aktuell ? aktuell.text : null,
+      schrittId: aktuell ? aktuell.id : null,
+      ohneBelohnung: e.ohneBelohnung,
+      willkommenGezeigt: e.willkommenGezeigt
+    };
+  }
+
+  // Prüft die Schritte der Reihe nach und zahlt fällige Belohnungen aus.
+  // Gibt die neu abgeschlossenen Schritte zurück (für Meldungen in der App).
+  function einfuehrungPruefen(s) {
+    var e = einfuehrungSicher(s);
+    var neu = [];
+    if (!e.aktiv) return neu;
+    while (e.schritt < EINFUEHRUNG_SCHRITTE.length) {
+      var def = EINFUEHRUNG_SCHRITTE[e.schritt];
+      if (!def.pruefe(s)) break;
+      var belohnung = e.ohneBelohnung ? 0 : EINFUEHRUNG_SCHRITT_CENT;
+      e.schritt += 1;
+      var abgeschlossen = false;
+      if (e.schritt >= EINFUEHRUNG_SCHRITTE.length) {
+        e.aktiv = false;
+        e.abgeschlossen = true;
+        abgeschlossen = true;
+        if (!e.ohneBelohnung) belohnung += EINFUEHRUNG_ABSCHLUSS_CENT;
+      }
+      if (belohnung > 0) s.geldCent += belohnung;
+      neu.push({ id: def.id, schrittNr: e.schritt, belohnungCent: belohnung, abgeschlossen: abgeschlossen });
+    }
+    return neu;
+  }
+
+  function einfuehrungUeberspringen(s) {
+    var e = einfuehrungSicher(s);
+    e.aktiv = false;
+    e.abgeschlossen = true;
+    e.willkommenGezeigt = true;
+    return { ok: true };
+  }
+
+  // Erneut starten (Einstellungen): läuft ohne Belohnungen – die gab es nur
+  // beim ersten Durchlauf.
+  function einfuehrungNeustarten(s) {
+    var e = einfuehrungSicher(s);
+    e.aktiv = true;
+    e.schritt = 0;
+    e.ohneBelohnung = true;
+    e.abgeschlossen = false;
+    e.willkommenGezeigt = true;
+    return { ok: true };
+  }
+
+  /* ---------- v12: Hof teilen (Text-Zusammenfassung, Web Share / Kopieren) ---------- */
+
+  function hofTeilenText(s, jetzt) {
+    var wertung = hofWertung(s);
+    var lvl = levelFuerXp(s.xp).level;
+    var albumF = albumFortschritt(s);
+    var erfolgeZahl = erfolgePruefen(s).filter(function (e) { return e.erreicht; }).length;
+    var rk = rekordeSicher(s);
+    var maschinenSumme = s.maschinen.traktor + s.maschinen.saemaschine + s.maschinen.maehdrescher;
+    function datumText(d) { return d ? ' (' + String(d).split('-').reverse().join('.') + ')' : ''; }
+    var zeilen = [
+      '🌾 Mein Hof in „Chantis Farm“',
+      wertung.emoji + ' Hof-Titel: ' + wertung.titel + ' · ⭐ Level ' + lvl,
+      '💰 Verdient gesamt: ' + formatGeld(s.statistik.verdientGesamtCent),
+      '🚜 Felder: ' + s.felderBesitz + ' von ' + MAX_FELDER + ' · Maschinen-Stufen gesamt: ' + maschinenSumme + ' von 15'
+    ];
+    if (rk.groessteErnte && rk.groessteErnte.wert > 0)
+      zeilen.push('🌾 Größte Ernte: ' + rk.groessteErnte.wert + ' Stück' + datumText(rk.groessteErnte.datum));
+    if (rk.wertvollsterVerkauf && rk.wertvollsterVerkauf.wert > 0)
+      zeilen.push('💸 Wertvollster Verkauf: ' + formatGeld(rk.wertvollsterVerkauf.wert) + datumText(rk.wertvollsterVerkauf.datum));
+    zeilen.push('📖 Sammel-Album: ' + albumF.anzahl + ' von ' + albumF.gesamt + ' Waren · 🏆 Erfolge: ' + erfolgeZahl + ' von ' + ERFOLGE.length);
+    zeilen.push('Dein Hof. Deine Regeln.');
+    return zeilen.join('\n');
+  }
+
   /* ---------- Export / Import ---------- */
 
   function exportieren(s) {
@@ -2771,6 +2897,10 @@
       einstellungenSicher(s);
       marktAnsichtSicher(s);
       if (typeof s.statistik.erntenStueck !== 'number') s.statistik.erntenStueck = 0;
+      // v12: Onboarding-Zähler + Einführungs-Zustand (alte Stände: inaktiv).
+      if (typeof s.statistik.saeungen !== 'number') s.statistik.saeungen = 0;
+      if (typeof s.statistik.pfluegungen !== 'number') s.statistik.pfluegungen = 0;
+      einfuehrungSicher(s);
       if (typeof s.statistik.verkauftStueck !== 'number') s.statistik.verkauftStueck = 0;
       if (!s.statistik.geerntetProWare || typeof s.statistik.geerntetProWare !== 'object') s.statistik.geerntetProWare = {};
       // v9: Maschinen haben jetzt 5 Stufen (vorher 3). Die gespeicherten Stufen
@@ -2941,7 +3071,14 @@
     kalleInfo: kalleInfo, kalleVerkaufen: kalleVerkaufen,
     kalleKompostKaufen: kalleKompostKaufen, kalleWunderKaufen: kalleWunderKaufen,
     rennenInfo: rennenInfo, rennenStarten: rennenStarten,
-    passInfo: passInfo, passAbholen: passAbholen, hofWertung: hofWertung
+    passInfo: passInfo, passAbholen: passAbholen, hofWertung: hofWertung,
+    // v12: Onboarding, erweiterte Einstellungen, Hof teilen
+    EINFUEHRUNG_SCHRITTE: EINFUEHRUNG_SCHRITTE,
+    EINFUEHRUNG_SCHRITT_CENT: EINFUEHRUNG_SCHRITT_CENT, EINFUEHRUNG_ABSCHLUSS_CENT: EINFUEHRUNG_ABSCHLUSS_CENT,
+    einfuehrungInfo: einfuehrungInfo, einfuehrungPruefen: einfuehrungPruefen,
+    einfuehrungUeberspringen: einfuehrungUeberspringen, einfuehrungNeustarten: einfuehrungNeustarten,
+    einfuehrungSicher: einfuehrungSicher, einstellungenSicher: einstellungenSicher,
+    hofTeilenText: hofTeilenText
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

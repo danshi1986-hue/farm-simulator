@@ -199,6 +199,7 @@ main { padding: 4px 12px 12px; }
 .felder-kopf .knopf { white-space: nowrap; }
 .feld-raster { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
 .feld {
+  position: relative;
   border: 1px solid var(--rand); border-radius: var(--radius);
   min-height: 118px; padding: 10px 8px;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -278,14 +279,14 @@ main { padding: 4px 12px 12px; }
 .verkauf-reihe { display: flex; gap: 8px; margin-top: 11px; }
 .verkauf-reihe .knopf { flex: 1; }
 .menge-eingabe {
-  width: 76px; padding: 10px; border-radius: 12px; border: 1px solid var(--rand);
+  width: 76px; padding: 10px; min-height: 44px; border-radius: 12px; border: 1px solid var(--rand);
   background: rgba(0, 0, 0, 0.28); color: var(--text); font: inherit; text-align: center;
   transition: border-color var(--uebergang), box-shadow var(--uebergang);
 }
 .menge-eingabe:focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 3px rgba(126, 217, 87, 0.22); }
 .markt-steuerung { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 .auswahl {
-  flex: 1; min-width: 170px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--rand);
+  flex: 1; min-width: 170px; min-height: 44px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--rand);
   background: rgba(0, 0, 0, 0.28); color: var(--text); font: inherit;
   transition: border-color var(--uebergang), box-shadow var(--uebergang);
 }
@@ -430,4 +431,132 @@ main { padding: 4px 12px 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+/* v12: Einstellung „Animationen reduzieren“ wirkt wie die System-Einstellung */
+body.anim-reduziert *, body.anim-reduziert *::before, body.anim-reduziert *::after {
+  animation-duration: 0.01ms !important; transition-duration: 0.01ms !important;
+}
+
+/* ---------- v12: Ladebildschirm ---------- */
+#ladebildschirm {
+  position: fixed; inset: 0; z-index: 100;
+  background:
+    radial-gradient(120% 480px at 50% -120px, rgba(126, 217, 87, 0.16), rgba(126, 217, 87, 0) 70%),
+    linear-gradient(180deg, #16211a, #0c120d);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 24px; text-align: center;
+  transition: opacity 0.45s ease;
+}
+#ladebildschirm.fertig { opacity: 0; pointer-events: none; }
+.lade-logo { font-size: 4.2rem; line-height: 1; animation: ladePuls 1.6s ease-in-out infinite; }
+@keyframes ladePuls { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+.lade-titel { font-size: 2rem; font-weight: 800; letter-spacing: -0.01em; }
+.lade-claim { color: var(--gold); font-weight: 700; font-size: 1.02rem; }
+.lade-balken {
+  width: min(260px, 70vw); height: 10px; margin-top: 18px;
+  background: rgba(0, 0, 0, 0.4); border-radius: 999px; overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.lade-fuellung {
+  height: 100%; width: 40%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--akzent-dunkel), var(--akzent-hell));
+  animation: ladeFortschritt 1.4s ease-in-out infinite;
+}
+@keyframes ladeFortschritt { 0% { transform: translateX(-110%); } 100% { transform: translateX(280%); } }
+.lade-text { color: var(--gedaempft); font-size: 0.88rem; margin-top: 6px; }
+
+/* ---------- v12: Fehler- & Installations-Hinweis ---------- */
+.fehler-hinweis, .hinweis.install {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.fehler-hinweis { border-color: rgba(240, 102, 94, 0.55); background: linear-gradient(180deg, rgba(240, 102, 94, 0.16), rgba(240, 102, 94, 0.08)); }
+.fehler-hinweis .knopf, .hinweis.install .knopf { margin-left: auto; min-height: 44px; padding: 9px 16px; }
+
+/* ---------- v12: Onboarding ---------- */
+.hinweis.einfuehrung {
+  margin: 12px 0 0;
+  background: linear-gradient(180deg, rgba(126, 217, 87, 0.22), rgba(76, 154, 47, 0.13));
+  border-color: rgba(126, 217, 87, 0.5);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.einfuehrung-text { flex: 1; min-width: 200px; }
+.einfuehrung-punkte { letter-spacing: 3px; font-size: 0.8rem; color: var(--akzent); white-space: nowrap; }
+.hinweis.einfuehrung .knopf { min-height: 44px; padding: 9px 14px; }
+.willkommen-karte {
+  background: linear-gradient(180deg, var(--flaeche-2), var(--flaeche));
+  width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto;
+  border-radius: 24px; border: 1px solid var(--rand-hell);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  padding: 26px 22px 20px; margin: auto 12px;
+  text-align: center; line-height: 1.55;
+  animation: blattEin 0.3s ease both;
+}
+#willkommenRuecken { align-items: center; }
+.willkommen-logo { font-size: 3rem; line-height: 1.15; }
+.willkommen-titel { font-size: 1.45rem; font-weight: 800; margin: 8px 0 10px; }
+.willkommen-karte p { color: var(--gedaempft); margin: 8px 0; }
+.willkommen-karte p strong { color: var(--text); }
+.willkommen-karte .knopf { margin-top: 10px; }
+
+/* ---------- v12: Feier-Karte & Konfetti ---------- */
+.feier-karte {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 55;
+  width: calc(100% - 24px); max-width: 560px;
+  display: flex; align-items: center; gap: 12px;
+  background: linear-gradient(180deg, rgba(38, 56, 41, 0.97), rgba(24, 36, 27, 0.97));
+  border: 1px solid rgba(242, 184, 75, 0.55); border-radius: 20px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55), 0 0 24px rgba(242, 184, 75, 0.18);
+  padding: 14px 14px; line-height: 1.45;
+  animation: feierEin 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes feierEin { from { opacity: 0; transform: translateX(-50%) translateY(16px) scale(0.96); } to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
+.feier-symbol { font-size: 2rem; line-height: 1; flex: none; }
+.feier-text { flex: 1; min-width: 0; font-size: 0.95rem; }
+.feier-text strong { font-size: 1.05rem; }
+#konfettiEbene { position: fixed; inset: 0; z-index: 90; pointer-events: none; overflow: hidden; }
+.konfetti-stueck {
+  position: absolute; top: -4vh; width: 9px; height: 14px; border-radius: 2px;
+  animation-name: konfettiFall; animation-timing-function: ease-in; animation-fill-mode: forwards;
+}
+@keyframes konfettiFall {
+  to { transform: translateY(108vh) rotate(680deg); opacity: 0.85; }
+}
+
+/* ---------- v12: Spielgefühl – Geld-Glühen & Schwebe-Text ---------- */
+.wert { transition: box-shadow 0.35s ease, border-color 0.35s ease; }
+.wert.geld-plus {
+  border-color: rgba(242, 184, 75, 0.75);
+  box-shadow: 0 0 18px rgba(242, 184, 75, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.schwebe-text {
+  position: absolute; left: 50%; top: 34%; z-index: 5;
+  transform: translateX(-50%);
+  font-weight: 800; font-size: 1.02rem; color: var(--gold);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  pointer-events: none; white-space: nowrap;
+  animation: schwebAuf 1.25s ease-out forwards;
+}
+@keyframes schwebAuf {
+  0% { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.85); }
+  18% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1.05); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-44px) scale(1); }
+}
+
+/* ---------- v12: Sicherungen-Liste in den Einstellungen ---------- */
+.backup-eintrag {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 9px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.backup-eintrag:last-child { border-bottom: none; }
+.backup-eintrag .waren-info { flex: 1; min-width: 150px; }
+.backup-eintrag .knopf { min-height: 44px; padding: 9px 14px; }
+
+/* Kleine Bildschirme: Navigation bleibt lesbar und ohne Überlauf */
+@media (max-width: 380px) {
+  .navi-knopf { font-size: 0.62rem; padding: 7px 0 8px; letter-spacing: -0.01em; }
+  .navi-symbol { font-size: 1.22rem; }
+  .felder-kopf .knopf { padding: 12px 10px; font-size: 0.92rem; }
+  .kopf-werte { gap: 6px; }
+  .wert { padding: 8px 9px; }
 }

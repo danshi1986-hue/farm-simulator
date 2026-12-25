@@ -1047,6 +1047,63 @@
       };
     }
 
+    /* ----- v12: Ernte-Partikel (Spielgefühl) -----
+       Kurzer Blätter-/Körner-Schauer über einer Parzelle, wenn dort eine
+       Ernte eingelagert wurde. Reine Optik, zeitbasiert, lebt knapp eine
+       Sekunde und räumt sich selbst aus der Szene – keine Dauer-Animation. */
+    var partikelGruppe = new THREE.Group();
+    szene.add(partikelGruppe);
+    var partikel = []; // { mesh, start, zuletzt, dauer, vx, vy, vz, dreh, basis }
+    var partikelRng = feldZufall(4242);
+
+    function erntePartikel(feldId, pflanzeId, jetzt) {
+      var pos = feldPosition(feldId);
+      var def = PFLANZEN_FARBEN[pflanzeId] || { blatt: '#7fae4c', reif: '#d9a92c' };
+      var farben = [def.blatt, def.reif, '#f2b84b'];
+      var start = typeof jetzt === 'number' ? jetzt : Date.now();
+      for (var i = 0; i < 14; i++) {
+        var m = new THREE.Mesh(GEO.box, mat(farben[i % farben.length]));
+        var g = 0.16 + partikelRng() * 0.16;
+        m.scale.set(g, g * 0.55, g);
+        m.position.set(
+          pos.x + (partikelRng() - 0.5) * FELD_B * 0.6,
+          1.1 + partikelRng() * 0.5,
+          pos.z + (partikelRng() - 0.5) * FELD_T * 0.6
+        );
+        partikelGruppe.add(m);
+        partikel.push({
+          mesh: m, start: start, zuletzt: start, dauer: 850 + partikelRng() * 250, basis: g,
+          vx: (partikelRng() - 0.5) * 1.6, vy: 2.6 + partikelRng() * 1.8, vz: (partikelRng() - 0.5) * 1.6,
+          dreh: (partikelRng() - 0.5) * 6
+        });
+      }
+    }
+
+    function partikelAktualisieren(jetzt) {
+      var aktiv = false;
+      for (var i = partikel.length - 1; i >= 0; i--) {
+        var p = partikel[i];
+        var alter = (jetzt - p.start) / p.dauer;
+        if (alter >= 1) {
+          partikelGruppe.remove(p.mesh);
+          partikel.splice(i, 1);
+          continue;
+        }
+        aktiv = true;
+        var dt = Math.min(0.05, Math.max(0, (jetzt - p.zuletzt) / 1000));
+        p.zuletzt = jetzt;
+        p.vy -= 5.5 * dt; // Schwerkraft
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y = Math.max(0.15, p.mesh.position.y + p.vy * dt);
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.rotation.x += p.dreh * dt;
+        p.mesh.rotation.z += p.dreh * 0.7 * dt;
+        var f = Math.max(0.05, 1 - alter * 0.7); // zum Ende hin kleiner werden
+        p.mesh.scale.set(p.basis * f, p.basis * 0.55 * f, p.basis * f);
+      }
+      return aktiv;
+    }
+
     function aktualisiere(zustand, jetzt) {
       var geaendert = false;
       // Tag-/Nacht-Stimmung (Paket 6): nur Licht/Himmel – kein Spieleinfluss
@@ -1141,6 +1198,8 @@
         geaendert = true;
       }
       if (windradFluegel) { windradFluegel.rotation.z = jetzt / 900; geaendert = true; }
+      // v12: laufende Ernte-Partikel halten die Szene kurz in Bewegung
+      if (partikel.length) { partikelAktualisieren(jetzt); geaendert = true; }
 
       zustand.felder.forEach(function (f) {
         var e = felder[f.id];
@@ -1171,6 +1230,10 @@
       trefferMeshes: trefferMeshes,
       aktualisiere: aktualisiere,
       feldPosition: feldPosition,
+      // v12: Ernte-Partikel (Spielgefühl)
+      erntePartikel: erntePartikel,
+      partikelAktiv: function () { return partikel.length > 0; },
+      partikelGruppe: partikelGruppe,
       // Runde 3: für Tests und Fehlersuche sichtbar
       stimmung: function () { return aktuelleStimmung; },
       belloGruppe: function () { return bello3d ? bello3d.gruppe : null; },
@@ -1222,6 +1285,9 @@
       kamera: kamera,
       groesseSetzen: groesseSetzen,
       aktualisiere: function (zustand, jetzt) { return bau.aktualisiere(zustand, jetzt); },
+      // v12: Ernte-Partikel über einer Parzelle auslösen (Spielgefühl)
+      erntePartikel: function (feldId, pflanzeId) { bau.erntePartikel(feldId, pflanzeId, Date.now()); },
+      partikelAktiv: function () { return bau.partikelAktiv(); },
       rendern: function () { renderer.render(bau.szene, kamera); },
       // Tippen: Bildschirm-Punkt → Feld-ID (oder null)
       feldBei: function (clientX, clientY) {

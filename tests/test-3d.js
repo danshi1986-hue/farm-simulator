@@ -63,8 +63,11 @@ const spiel = L.neuesSpiel(jetzt0);
 spiel.felder[0].aktion = { typ: 'pfluegen', start: jetzt0 - 5000, ende: jetzt0 + 25000 }; // Anteil 1/6
 const bau = Farm3D.baueSzene(THREE, L);
 ok(bau.aktualisiere(spiel, jetzt0) === true, 'Erster Abgleich meldet Änderung');
-ok(bau.trefferMeshes.length === 12, '12 Treffer-Flächen fürs Raycasting (waren: ' + bau.trefferMeshes.length + ')');
-ok(bau.trefferMeshes.every(function (m, i) { return m.userData.feldId === i + 1; }), 'Treffer-Flächen tragen die Feld-IDs 1–12');
+// v12: Regenbogen/Sternschnuppe legen (zeitabhängig) eigene Treffer-Flächen in
+// dieselbe Liste – gezählt werden hier nur die 12 Feld-Parzellen.
+const feldTreffer = bau.trefferMeshes.filter(function (m) { return typeof m.userData.feldId === 'number'; });
+ok(feldTreffer.length === 12, '12 Feld-Treffer-Flächen fürs Raycasting (waren: ' + feldTreffer.length + ')');
+ok(feldTreffer.every(function (m, i) { return m.userData.feldId === i + 1; }), 'Feld-Treffer-Flächen tragen die Feld-IDs 1–12');
 
 const e1 = bau.felder[1];
 ok(!!e1.fahrzeug && e1.fahrzeug.typ === 'traktor', 'Feld 1: Traktor steht auf dem Feld');
@@ -299,7 +302,7 @@ ok(Farm3D.stimmungFuerStunde(23).nacht === true && Farm3D.stimmungFuerStunde(12)
   const bOhne = Farm3D.baueSzene(THREE, L);
   bOhne.aktualisiere(sOhne, T_MITTAG);
   ok(!bOhne.belloGruppe(), 'Ohne Kauf: kein Bello in der 3D-Szene');
-  ok(bOhne.trefferMeshes.length === 12, 'Ohne Bello: weiterhin 12 Treffer-Flächen');
+  ok(bOhne.trefferMeshes.filter(function (m) { return typeof m.userData.feldId === 'number'; }).length === 12, 'Ohne Bello: weiterhin 12 Feld-Treffer-Flächen');
   const sMit = L.neuesSpiel(T_MITTAG);
   sMit.bello.gekauft = true;
   const bMit = Farm3D.baueSzene(THREE, L);
@@ -401,6 +404,26 @@ ok(Farm3D.stimmungFuerStunde(23).nacht === true && Farm3D.stimmungFuerStunde(12)
   bauQ.aktualisiere(spielQ, jetzt0);
   ok(!!bauQ.felder[1].fahrzeug, 'v11: Gestartetes Feld 1 hat einen Traktor in der 3D-Szene');
   ok(bauQ.felder[4].fahrzeug === null, 'v11: Wartendes Feld 4 hat (noch) kein Fahrzeug in der 3D-Szene');
+}
+
+/* ---------- v12: Ernte-Partikel (Spielgefühl, reine Optik) ---------- */
+{
+  const sP = L.neuesSpiel(T_MITTAG);
+  const bP = Farm3D.baueSzene(THREE, L);
+  bP.aktualisiere(sP, T_MITTAG);
+  ok(typeof bP.erntePartikel === 'function' && typeof bP.partikelAktiv === 'function', 'v12: Partikel-API vorhanden');
+  ok(bP.partikelAktiv() === false && bP.partikelGruppe.children.length === 0, 'v12: Ohne Ernte keine Partikel');
+  const standVorher = JSON.stringify(sP);
+  bP.erntePartikel(3, 'weizen', T_MITTAG);
+  ok(bP.partikelAktiv() === true, 'v12: Nach erntePartikel() sind Partikel aktiv');
+  ok(bP.partikelGruppe.children.length === 14, 'v12: 14 Partikel über der Parzelle (waren: ' + bP.partikelGruppe.children.length + ')');
+  const posVorher = bP.partikelGruppe.children[0].position.y;
+  bP.aktualisiere(sP, T_MITTAG + 120);
+  ok(bP.partikelGruppe.children.length === 14, 'v12: Partikel leben nach 120 ms noch');
+  ok(bP.partikelGruppe.children[0].position.y !== posVorher, 'v12: Partikel bewegen sich (Physik läuft)');
+  bP.aktualisiere(sP, T_MITTAG + 2500);
+  ok(bP.partikelAktiv() === false && bP.partikelGruppe.children.length === 0, 'v12: Partikel räumen sich nach ~1 Sek. selbst weg');
+  ok(JSON.stringify(sP) === standVorher, 'v12: Partikel verändern den Spielstand nicht (nur Optik)');
 }
 
 /* ---------- Rückfall: starte() ohne WebGL/Canvas ---------- */

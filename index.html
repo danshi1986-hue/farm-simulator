@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#16211a">
-<title>Chantis Farm</title>
+<meta name="description" content="Chantis Farm – der Landwirtschafts-Simulator als Tycoon-Spiel: Felder pflügen, säen, ernten und verkaufen, Maschinen und Upgrades kaufen, Aufträge erfüllen und deinen Hof in 3D wachsen sehen. Kostenlos, offline, ohne Anmeldung – alle Daten bleiben auf deinem Gerät.">
+<title>Chantis Farm – Landwirtschafts-Simulator</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -12,13 +13,36 @@
 </head>
 <body>
 
+<!-- Ladebildschirm (v12): verschwindet, sobald die App bereit ist.
+     Die kleine Notfall-Zeile darunter blendet ihn auch aus, falls das
+     Haupt-Skript einmal nicht starten sollte (kein weißer Bildschirm). -->
+<div id="ladebildschirm">
+  <div class="lade-logo">🌾</div>
+  <div class="lade-titel">Chantis Farm</div>
+  <div class="lade-claim">Dein Hof. Deine Regeln.</div>
+  <div class="lade-balken"><div class="lade-fuellung"></div></div>
+  <div class="lade-text">Deine Farm wird geladen …</div>
+</div>
+<script>
+  setTimeout(function () {
+    var lb = document.getElementById('ladebildschirm');
+    if (lb && !lb.classList.contains('fertig')) lb.classList.add('versteckt');
+  }, 8000);
+</script>
+
+<!-- Freundliche Fehlermeldung statt weißer Seite (v12) -->
+<div class="hinweis fehler-hinweis versteckt" id="fehlerHinweis">
+  <span>Hoppla, da ist kurz etwas schiefgegangen – deine Farm läuft aber weiter. 💚</span>
+  <button class="knopf sekundaer" id="fehlerOkKnopf">Verstanden</button>
+</div>
+
 <header class="kopf">
   <div class="kopf-zeile">
     <div class="titel">🌾 Chantis Farm</div>
     <div class="wetter" id="wetterAnzeige" title="Wetter"></div>
   </div>
   <div class="kopf-werte">
-    <div class="wert">
+    <div class="wert" id="geldWert">
       <div class="wert-label">Geld</div>
       <div class="wert-zahl" id="geldAnzeige">500 €</div>
     </div>
@@ -40,11 +64,36 @@
 <div class="hinweis fest versteckt" id="erntefestBanner"></div>
 <div class="hinweis geschenk versteckt" id="geschenkBanner"></div>
 <div class="hinweis versteckt" id="offlineHinweis"></div>
+<div class="hinweis install versteckt" id="installHinweis">
+  <span>📲 <strong>Als App installieren:</strong> Öffne das Menü deines Browsers und wähle <strong>„Zum Startbildschirm hinzufügen“</strong> – dann startet Chantis Farm wie eine echte App, auch offline.</span>
+  <button class="knopf sekundaer" id="installOkKnopf">Verstanden</button>
+</div>
 <div class="toast versteckt" id="toast"></div>
+
+<!-- Feier-Karte für besondere Momente (Level-Aufstieg, Fund, Erfolg – v12) -->
+<div class="feier-karte versteckt" id="feierKarte" role="status">
+  <span class="feier-symbol" id="feierSymbol">🎉</span>
+  <span class="feier-text"><strong id="feierTitel"></strong><br><span id="feierText"></span></span>
+  <button class="blatt-schliessen" id="feierSchliessen" aria-label="Schließen">✕</button>
+</div>
+<div id="konfettiEbene" aria-hidden="true"></div>
+
+<!-- Willkommens-Karte beim allerersten Start (v12) -->
+<div class="blatt-ruecken versteckt" id="willkommenRuecken">
+  <div class="willkommen-karte">
+    <div class="willkommen-logo">🌾🚜</div>
+    <div class="willkommen-titel">Willkommen auf deiner Farm!</div>
+    <p>Du startest mit <strong>500 €</strong> und <strong>3 Feldern</strong>: eins ist schon gepflügt, auf einem wächst schon Weizen. Pflüge, säe, ernte und verkaufe deine Ware im Markt – und baue dir Schritt für Schritt deinen Traumhof mit Maschinen, Tieren und Verarbeitung auf.</p>
+    <p class="fussnote">Eine kurze Einführung zeigt dir die ersten Schritte direkt über deinen Feldern. Für jeden Schritt gibt es 25 €, am Ende noch 100 € extra.</p>
+    <button class="knopf gross" id="willkommenLosKnopf">Los geht's 🚜</button>
+    <button class="knopf sekundaer gross" id="willkommenSkipKnopf">Einführung überspringen</button>
+  </div>
+</div>
 
 <main>
   <!-- FELDER -->
   <section class="ansicht aktiv" id="ansicht-felder">
+    <div class="hinweis einfuehrung versteckt" id="einfuehrungBanner"></div>
     <div class="szene3d-wrap versteckt" id="szene3dWrap">
       <canvas id="szene3dLeinwand"></canvas>
       <div class="szene3d-tipp">🚜 Deine Farm in 3D – tippe auf eine Parzelle, um sie zu bearbeiten.</div>
@@ -139,8 +188,41 @@
     </div>
   </section>
 
-  <!-- STATISTIK -->
+  <!-- STATISTIK & EINSTELLUNGEN -->
   <section class="ansicht" id="ansicht-statistik">
+    <h2>⚙️ Einstellungen</h2>
+    <div class="karte">
+      <div class="karte-titel">Anzeige &amp; Gefühl</div>
+      <div class="knopf-reihe">
+        <button class="knopf sekundaer" id="tonSchalter">🔊 Töne: An</button>
+        <button class="knopf sekundaer" id="vibrationSchalter">📳 Vibration: An</button>
+      </div>
+      <div class="knopf-reihe">
+        <button class="knopf sekundaer" id="animSchalter">✨ Animationen: An</button>
+      </div>
+      <label class="waren-details" for="grafikAuswahl">Grafik-Modus (Felder-Ansicht):</label>
+      <select class="auswahl" id="grafikAuswahl" style="margin-top:6px">
+        <option value="auto">Automatisch (3D, wenn möglich)</option>
+        <option value="3d">3D erzwingen</option>
+        <option value="2d">2D (spart Akku)</option>
+      </select>
+      <p class="fussnote">Im 2D-Modus wird die flache Feld-Ansicht genutzt – das Spiel bleibt komplett gleich, nur die Darstellung ist einfacher.</p>
+      <div class="karte-titel" style="margin-top:14px">Spielstand</div>
+      <div class="knopf-reihe">
+        <button class="knopf sekundaer" id="exportKnopf">Spielstand exportieren</button>
+        <button class="knopf sekundaer" id="importKnopf">Spielstand importieren</button>
+      </div>
+      <textarea id="exportFeld" class="textfeld versteckt" rows="5" readonly></textarea>
+      <input type="file" id="importDatei" accept=".json,application/json" class="versteckt">
+      <div id="backupListe"></div>
+      <div class="knopf-reihe">
+        <button class="knopf sekundaer" id="einfuehrungKnopf">🧭 Einführung erneut starten</button>
+      </div>
+      <div class="knopf-reihe">
+        <button class="knopf gefahr" id="neustartKnopf">Neues Spiel starten</button>
+      </div>
+      <p class="fussnote">Chantis Farm · Version 12 · Erstellt für Chanti 💚<br>Ein Landwirtschafts-Simulator als Tycoon-Spiel – komplett offline, ohne Anmeldung, alle Daten bleiben lokal auf diesem Gerät. Vor jedem Neustart und Import wird automatisch eine Sicherung angelegt.</p>
+    </div>
     <h2>Statistik</h2>
     <div class="karte" id="statistikKarte"></div>
     <h2>🎟️ Hof-Pass</h2>
@@ -154,21 +236,11 @@
     <div id="albumListe"></div>
     <h2>Erfolge</h2>
     <div id="erfolgeListe"></div>
-    <h2>Einstellungen</h2>
+    <h2>📤 Hof teilen</h2>
     <div class="karte">
-      <div class="knopf-reihe">
-        <button class="knopf sekundaer" id="tonSchalter">🔊 Töne: An</button>
-        <button class="knopf sekundaer" id="vibrationSchalter">📳 Vibration: An</button>
-      </div>
-      <div class="knopf-reihe">
-        <button class="knopf sekundaer" id="exportKnopf">Spielstand exportieren</button>
-        <button class="knopf sekundaer" id="importKnopf">Spielstand importieren</button>
-      </div>
-      <textarea id="exportFeld" class="textfeld versteckt" rows="5" readonly></textarea>
-      <input type="file" id="importDatei" accept=".json,application/json" class="versteckt">
-      <div class="knopf-reihe">
-        <button class="knopf gefahr" id="neustartKnopf">Neues Spiel starten</button>
-      </div>
+      <p>Zeige deinen Hof her: Eine hübsche Zusammenfassung mit Hof-Titel, Level, Rekorden und Album-Fortschritt – zum Teilen oder Kopieren.</p>
+      <button class="knopf gross" id="teilenKnopf">📤 Hof teilen</button>
+      <textarea id="teilenFeld" class="textfeld versteckt" rows="7" readonly></textarea>
     </div>
     <div class="karte">
       <div class="karte-titel">📖 So spielst du</div>
@@ -204,6 +276,7 @@
         <li><strong>🎉 Erntefest-Woche:</strong> Einmal im Monat (die erste volle Woche) geben Dorf-Aufträge <strong>+100 % Bonus</strong> statt +50 % – ein Banner oben zeigt die Festwoche an.</li>
         <li><strong>📖 Sammel-Album:</strong> In der Statistik sammelst du alle 18 Waren: Jede erstmals geerntete oder hergestellte Ware bringt +50 €, das komplette Album einmalig +500 €.</li>
         <li><strong>🔊 Töne &amp; Vibration:</strong> Kleine Töne bei Ernte, Verkauf und Funden sowie eine kurze Vibration, wenn etwas fertig wird, kannst du in den Einstellungen (Statistik) an- und ausschalten.</li>
+        <li><strong>🧭 Einführung, Grafik &amp; Sicherungen (Version 12):</strong> Neue Spieler führt eine kurze <strong>Einführung</strong> über der Felder-Ansicht durch die ersten Schritte (je 25 € Belohnung, am Ende +100 € extra) – in den Einstellungen (oben in der Statistik) kannst du sie jederzeit <strong>erneut starten</strong> (dann ohne Belohnungen). Dort stellst du auch den <strong>Grafik-Modus</strong> um (Automatisch / 3D / 2D) und kannst <strong>Animationen reduzieren</strong>. Die App legt automatisch <strong>Sicherungen</strong> deines Spielstands an (die letzten 3) und stellt im Notfall die jüngste intakte wieder her – manuell geht das ebenfalls in den Einstellungen. Mit <strong>„📤 Hof teilen“</strong> in der Statistik schickst du eine Zusammenfassung deines Hofs an Freunde.</li>
         <li><strong>🔮 Tagesglück:</strong> Jeder Tag hat sein eigenes Glück (steht oben in der Kopfzeile, mit Wahrsager-Spruch): An <strong>Pech-Tagen</strong> ist die Fund-Chance klein (2,5 %) und Blattläuse sind häufiger (18 %), an <strong>normalen Tagen</strong> gilt 5 % / 12 %, an <strong>guten Tagen</strong> 7,5 % / 8 % und am <strong>Top-Tag</strong> 10 % / 5 % – plus <strong>+5 % auf alle Marktpreise</strong>. Pech bestraft nie härter als über diese Chancen. Das Glück gilt auch für die Auto-Nachsaat und die Silber-/Gold-Chancen (±2 Prozentpunkte).</li>
         <li><strong>🥈 Qualitäts-Ernte (Silber &amp; Gold):</strong> Die 12 Rohwaren (alle Pflanzen, Äpfel, Trauben) erntest du in drei Qualitäten: <strong>Gold-Chance</strong> = 1 % + 1 % pro Level (max. 11 %), +5 Prozentpunkte gedüngt, +8 mit Kompost, +15 mit Wunderdünger, +2/+4 mit dem Präzisions-Drescher Stufe 4/5; <strong>Silber-Chance</strong> = 3× Gold-Chance (max. 33 %). Im Markt verkaufst du Silber für <strong>×1,5</strong> und Gold für <strong>×2,0</strong> des Preises. Aufträge zählen alle Qualitäten zusammen (geliefert wird zuerst Normal, dann Silber, dann Gold); Verarbeitung und Kompost verbrauchen in derselben Reihenfolge und machen daraus Normal-Ware. Auch Karl erntet Qualität wie du.</li>
         <li><strong>🌈 Regenbogen &amp; 🌠 Sternschnuppen:</strong> Nach Regen erscheint manchmal (40 %) ein Regenbogen über dem Hof – antippen gibt einen Schatz von <strong>25–75 €</strong> (1× pro Bogen). Nachts (21–6 Uhr) kann eine Sternschnuppe auftauchen – antippen gibt <strong>+20 XP</strong> (1× pro Nacht). Beides geht nur live, während die App offen ist.</li>
@@ -217,7 +290,7 @@
         <li><strong>🎟️ Hof-Pass &amp; 🏅 Rekorde:</strong> In der Statistik füllt sich jeden Monat deine Hof-Pass-Leiter (10 Stufen, bis zur Gold-Lackierung) und deine Rekord-Tafel (größte Ernte, wertvollster Verkauf, schnellster Level-Aufstieg, meiste Aufträge in einer Woche, größte Riesen-Ernte – jeweils mit Datum, gezählt ab Version 10). Dein <strong>Hof-Titel</strong> oben neben dem Level (🌱 Kleinbauer → 🚜 Bauer → 🌾 Gutsbesitzer → 🏰 Gutsherr) wächst mit deinem Hof-Ausbau – reine Anzeige, keine Boni.</li>
       </ol>
     </div>
-    <p class="fussnote">Chantis Farm · Version 11 · Alle Daten bleiben lokal auf diesem Gerät.</p>
+    <p class="fussnote">Chantis Farm · Version 12 · Dein Hof. Deine Regeln. · Alle Daten bleiben lokal auf diesem Gerät.</p>
   </section>
 </main>
 

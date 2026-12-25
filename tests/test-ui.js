@@ -469,6 +469,103 @@ function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
     'v11: Feld 2 zeigt nach dem Start die laufende Sä-Aktion');
   window6.close();
 
+  /* ================= v12: Marktreife (Onboarding, Einstellungen,
+     Backups, Teilen, Install-Hinweis, Ladebildschirm) ================= */
+  function baueDomV12(befuellen) {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const dom = new JSDOM(html, { url: 'https://farm.test/', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    const store = new Map();
+    Object.defineProperty(w, 'localStorage', {
+      value: {
+        getItem: k => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)); },
+        removeItem: k => { store.delete(k); }
+      }
+    });
+    befuellen(store);
+    w.confirm = () => true;
+    const dreiFehlt = html.includes("typeof THREE === 'undefined'");
+    w.eval(fs.readFileSync(path.join(__dirname, '..', 'logik.js'), 'utf8'));
+    if (!dreiFehlt) w.eval(fs.readFileSync(path.join(__dirname, '..', 'three.min.js'), 'utf8'));
+    w.eval(fs.readFileSync(path.join(__dirname, '..', 'szene3d.js'), 'utf8'));
+    w.eval(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8'));
+    return { window: w, document: w.document, store };
+  }
+  const gespeicherterStand = store => JSON.parse(store.get('chantis-farm-v1'));
+
+  // --- Szenario 7: frischer Spielstand → Willkommen, Banner, Einstellungen ---
+  {
+    const seed = L.neuesSpiel(jetzt0);
+    const d7 = baueDomV12(store => store.set('chantis-farm-v1', L.exportieren(seed)));
+    const w7 = d7.window, doc7 = d7.document;
+    await warten(750); // Ladebildschirm blendet nach 550 ms aus und wird entfernt
+    ok(!doc7.getElementById('ladebildschirm'), 'v12: Ladebildschirm ist nach dem Start verschwunden');
+    ok(!doc7.getElementById('willkommenRuecken').classList.contains('versteckt'),
+      'v12: Willkommens-Karte erscheint beim allerersten Start');
+    ok(!doc7.getElementById('installHinweis').classList.contains('versteckt'),
+      'v12: Installations-Hinweis erscheint im Browser-Modus');
+    doc7.getElementById('installOkKnopf').click();
+    ok(doc7.getElementById('installHinweis').classList.contains('versteckt') &&
+       d7.store.get('chantis-farm-install-weg') === '1',
+      'v12: Installations-Hinweis lässt sich wegklicken und merkt sich das');
+    doc7.getElementById('willkommenLosKnopf').click();
+    ok(doc7.getElementById('willkommenRuecken').classList.contains('versteckt'),
+      'v12: Willkommens-Karte schließt sich über „Los geht’s“');
+    ok(gespeicherterStand(d7.store).einfuehrung.willkommenGezeigt === true,
+      'v12: Willkommen als gezeigt gespeichert');
+    const banner7 = doc7.getElementById('einfuehrungBanner');
+    ok(!banner7.classList.contains('versteckt') && banner7.textContent.includes('Schritt 1 von 4'),
+      'v12: Einführungs-Banner zeigt „Schritt 1 von 4“ über den Feldern');
+    doc7.getElementById('einfuehrungSkipKnopf').click();
+    ok(doc7.getElementById('einfuehrungBanner').classList.contains('versteckt') &&
+       gespeicherterStand(d7.store).einfuehrung.aktiv === false,
+      'v12: Einführung lässt sich über das Banner überspringen');
+
+    // Einstellungen in der Statistik: Grafik-Modus + Animationen + Backups + Teilen
+    doc7.querySelector('[data-ansicht="statistik"]').click();
+    const grafik7 = doc7.getElementById('grafikAuswahl');
+    grafik7.value = '2d';
+    grafik7.dispatchEvent(new w7.Event('change', { bubbles: true }));
+    ok(gespeicherterStand(d7.store).einstellungen.grafik === '2d',
+      'v12: Grafik-Modus „2D“ wird gespeichert');
+    ok(doc7.getElementById('szene3dWrap').classList.contains('versteckt'),
+      'v12: Bei Grafik „2D“ bleibt die 3D-Ansicht aus');
+    doc7.getElementById('animSchalter').click();
+    ok(doc7.body.classList.contains('anim-reduziert') &&
+       gespeicherterStand(d7.store).einstellungen.animationenReduziert === true,
+      'v12: „Animationen reduzieren“ wirkt sofort und wird gespeichert');
+    ok(doc7.getElementById('backupListe').textContent.includes('Wiederherstellen'),
+      'v12: Sicherungen-Liste zeigt mindestens eine Sicherung mit Wiederherstellen-Knopf');
+    ok(d7.store.has('chantis-farm-backups-v1'), 'v12: Auto-Backup-Schlüssel wurde angelegt');
+    doc7.getElementById('teilenKnopf').click();
+    const teilenFeld7 = doc7.getElementById('teilenFeld');
+    ok(!teilenFeld7.classList.contains('versteckt') && teilenFeld7.value.includes('Chantis Farm'),
+      'v12: Hof teilen füllt ohne Share-API das Textfeld (Fallback)');
+    w7.close();
+  }
+
+  // --- Szenario 8: Haupt-Spielstand kaputt → jüngstes Backup wird geladen ---
+  {
+    const gut = L.neuesSpiel(jetzt0);
+    gut.geldCent = 1234500;
+    const backupJson = JSON.stringify([{ zeit: jetzt0 + 60000, daten: L.exportieren(gut) }]);
+    const d8 = baueDomV12(store => {
+      store.set('chantis-farm-v1', 'kaputt{{{kein-json');
+      store.set('chantis-farm-backups-v1', backupJson);
+    });
+    const doc8 = d8.document;
+    await warten(120);
+    ok(doc8.getElementById('geldAnzeige').textContent.includes('12.345'),
+      'v12: Kaputter Haupt-Stand → Geld aus der Sicherung wird geladen (12.345 €)');
+    const feier8 = doc8.getElementById('feierKarte');
+    ok(!feier8.classList.contains('versteckt') && feier8.textContent.includes('wiederhergestellt'),
+      'v12: Wiederherstellungs-Meldung wird als Feier-Karte gezeigt');
+    ok(JSON.parse(d8.store.get('chantis-farm-v1')).geldCent === 1234500,
+      'v12: Wiederhergestellter Stand wird als neuer Haupt-Stand gespeichert');
+    d8.window.close();
+  }
+
   console.log('---');
   console.log(checks + ' Checks, ' + fehler + ' Fehler');
   window.close();

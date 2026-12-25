@@ -1,5 +1,5 @@
 /* Chantis Farm – Service Worker: App-Dateien offline verfügbar. */
-var CACHE = 'chantis-farm-v11';
+var CACHE = 'chantis-farm-v12';
 var DATEIEN = [
   './',
   'index.html',
@@ -10,7 +10,8 @@ var DATEIEN = [
   'app.js',
   'manifest.json',
   'icons/icon-192.png',
-  'icons/icon-512.png'
+  'icons/icon-512.png',
+  'icons/icon-maskable-512.png'
 ];
 
 self.addEventListener('install', function (ereignis) {
