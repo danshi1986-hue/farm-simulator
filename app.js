@@ -8,6 +8,13 @@ var aktiveAnsicht = 'felder';
 var offenesFeld = null;
 var letzteSignatur = '';
 
+/* ---------- 3D-Feldansicht (Three.js) ----------
+   Ein gemeinsames WebGL-Canvas zeigt alle Felder als 3D-Parzellen.
+   Startet sie nicht (kein THREE/WebGL), bleibt modus3D aus und die
+   bisherige 2D-Canvas-Ansicht in den Feld-Karten ist der Rückfall. */
+var modus3D = false;
+var szene3d = null;
+
 /* ---------- Laden / Speichern ---------- */
 
 function laden() {
@@ -225,7 +232,7 @@ function feldKarteHtml(f) {
       '<div class="feld-name">Feld kaufen</div>' +
       '<div class="feld-status">' + L.formatGeld(preis) + '</div></button>';
   }
-  var leinwand = '<canvas class="feld-leinwand" data-leinwand="' + f.id + '" width="264" height="176"></canvas>';
+  var leinwand = modus3D ? '' : '<canvas class="feld-leinwand" data-leinwand="' + f.id + '" width="264" height="176"></canvas>';
   var klasse = 'feld', name = 'Feld ' + f.id, status = '', balken = '';
   if (f.baum) {
     klasse += ' feld-baum';
@@ -318,6 +325,8 @@ function felderRendern() {
   letzteSignatur = feldSignatur();
   alleFelderZeichnen();
   traktorSchleifePruefen();
+  szene3dAktualisieren(true);
+  szene3dSchleifePruefen();
 }
 
 // Nur Fortschrittsbalken + Restzeiten nachziehen (kein Neuaufbau → keine verlorenen Taps)
@@ -375,6 +384,7 @@ function felderFortschrittAktualisieren() {
       }
     }
   }
+  szene3dAktualisieren(true); // 3D-Szene zieht Wachstumsstufen/Fahrzeuge nach
 }
 
 /* ---------- 2D-Feldansicht (Canvas, Draufsicht) ----------
@@ -933,6 +943,7 @@ function zeichneFeld2D(ctx, b, h, f, jetzt) {
 }
 
 function feldLeinwandZeichnen(f) {
+  if (modus3D) return; // 3D-Ansicht aktiv → keine 2D-Leinwände in den Karten
   if (f.id > zustand.felderBesitz) return;
   var leinwand = document.querySelector('[data-leinwand="' + f.id + '"]');
   if (!leinwand || !leinwand.getContext) return;
@@ -971,6 +982,57 @@ function traktorRahmen(zeitstempel) {
     if (!nochAktiv) { traktorSchleifeAktiv = false; alleFelderZeichnen(); return; }
   }
   requestAnimationFrame(traktorRahmen);
+}
+
+/* ---------- 3D-Ansicht: Start, Abgleich, Animationsschleife ---------- */
+
+function szene3dStarten() {
+  if (typeof window.Farm3D === 'undefined' || typeof window.THREE === 'undefined') return;
+  var wrap = document.getElementById('szene3dWrap');
+  var leinwand = document.getElementById('szene3dLeinwand');
+  if (!wrap || !leinwand) return;
+  wrap.classList.remove('versteckt'); // erst sichtbar machen, damit die Größe stimmt
+  try { szene3d = window.Farm3D.starte(leinwand, L); } catch (e) { szene3d = null; }
+  if (!szene3d) { // kein WebGL → Rückfall auf die 2D-Ansicht
+    wrap.classList.add('versteckt');
+    szene3d = null;
+    return;
+  }
+  modus3D = true;
+}
+
+// Szene mit dem Spielstand abgleichen; rendert nur, wenn sich etwas geändert hat
+// (oder ein Fahrzeug fährt). Ohne 3D-Modus ein No-Op.
+function szene3dAktualisieren(rendern) {
+  if (!modus3D || !szene3d || !zustand) return;
+  var geaendert = szene3d.aktualisiere(zustand, Date.now());
+  if (rendern && geaendert) szene3d.rendern();
+}
+
+var szene3dSchleifeAktiv = false;
+var szene3dLetzterRahmen = 0;
+
+function szene3dSchleifePruefen() {
+  if (szene3dSchleifeAktiv || !modus3D || !szene3d || !zustand) return;
+  if (aktiveAnsicht !== 'felder') return;
+  if (!zustand.felder.some(function (f) { return !!f.aktion; })) return;
+  szene3dSchleifeAktiv = true;
+  szene3dLetzterRahmen = 0;
+  requestAnimationFrame(szene3dRahmen);
+}
+
+function szene3dRahmen(zeitstempel) {
+  if (aktiveAnsicht !== 'felder' || !modus3D || !zustand) { szene3dSchleifeAktiv = false; return; }
+  if (zeitstempel - szene3dLetzterRahmen >= 33) { // auf ~30 Bilder/Sek. gedrosselt
+    szene3dLetzterRahmen = zeitstempel;
+    szene3dAktualisieren(true);
+    if (!zustand.felder.some(function (f) { return !!f.aktion; })) {
+      szene3dSchleifeAktiv = false;
+      szene3dAktualisieren(true); // Endstand (Fahrzeug weg, Feld fertig) einmal sauber zeichnen
+      return;
+    }
+  }
+  requestAnimationFrame(szene3dRahmen);
 }
 
 /* ---------- Feld-Aktionsblatt ---------- */
@@ -1800,6 +1862,28 @@ function verdrahten() {
     if (feldEl) blattOeffnen(parseInt(feldEl.dataset.feld, 10));
   });
 
+  // 3D-Ansicht: Tippen auf eine Parzelle (Raycast) öffnet dasselbe Menü /
+  // denselben Kauf wie die Feld-Karten darunter.
+  var szeneLeinwand = document.getElementById('szene3dLeinwand');
+  if (szeneLeinwand) {
+    szeneLeinwand.addEventListener('click', function (ev) {
+      if (!modus3D || !szene3d) return;
+      var feldId = szene3d.feldBei(ev.clientX, ev.clientY);
+      if (!feldId) return;
+      soundSpielen('klick');
+      if (feldId > zustand.felderBesitz) {
+        var rk = L.feldKaufen(zustand);
+        if (ergebnisAnzeigen(rk)) toast('Feld ' + rk.feldId + ' gekauft!');
+        nachAktion();
+      } else {
+        blattOeffnen(feldId);
+      }
+    });
+    window.addEventListener('resize', function () {
+      if (modus3D && szene3d) { szene3d.groesseSetzen(); szene3dAktualisieren(true); }
+    });
+  }
+
   document.getElementById('blattSchliessen').addEventListener('click', blattSchliessen);
   document.getElementById('blattRuecken').addEventListener('click', function (ev) {
     if (ev.target === this) blattSchliessen();
@@ -2010,6 +2094,7 @@ function start() {
   speichern();
   verdrahten();
   kopfAktualisieren();
+  szene3dStarten(); // vor dem ersten Rendern: entscheidet 3D oder 2D-Rückfall
   ansichtZeigen('felder');
 
   if (warGespeichert && offline.ms >= 60 * 1000) {
@@ -2070,6 +2155,7 @@ function start() {
     } else {
       felderFortschrittAktualisieren();
       traktorSchleifePruefen();
+      szene3dSchleifePruefen();
     }
     if (aktiveAnsicht === 'auftraege') {
       if (auftragSignatur() !== letzteAuftragSignatur) auftraegeRendern();

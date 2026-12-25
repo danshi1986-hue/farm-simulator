@@ -128,6 +128,20 @@ main { padding: 4px 12px 12px; }
 .ansicht.aktiv { display: block; animation: ansichtEin 0.22s ease both; }
 @keyframes ansichtEin { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
+/* 3D-Feldansicht (Three.js): eine Bühne über den Feld-Karten.
+   Bleibt versteckt, wenn WebGL fehlt – dann gilt die 2D-Ansicht in den Karten. */
+.szene3d-wrap {
+  margin-top: 12px; border-radius: var(--radius); overflow: hidden;
+  border: 1px solid var(--rand); box-shadow: var(--schatten-karte);
+  background: #27331f;
+}
+#szene3dLeinwand { display: block; width: 100%; height: min(98vw, 430px); touch-action: manipulation; cursor: pointer; }
+.szene3d-tipp {
+  padding: 7px 12px; font-size: 0.8rem; color: var(--gedaempft);
+  background: linear-gradient(180deg, var(--flaeche-2), var(--flaeche));
+  border-top: 1px solid var(--rand-hell); text-align: center;
+}
+
 /* Feld-Raster */
 .felder-kopf { display: flex; gap: 8px; align-items: stretch; margin-top: 12px; }
 .naechste-zeile {

@@ -44,6 +44,10 @@
 <main>
   <!-- FELDER -->
   <section class="ansicht aktiv" id="ansicht-felder">
+    <div class="szene3d-wrap versteckt" id="szene3dWrap">
+      <canvas id="szene3dLeinwand"></canvas>
+      <div class="szene3d-tipp">🚜 Deine Farm in 3D – tippe auf eine Parzelle, um sie zu bearbeiten.</div>
+    </div>
     <div class="felder-kopf">
       <div class="naechste-zeile versteckt" id="naechsteZeile"></div>
       <button class="knopf sekundaer" id="alleErntenKnopf" disabled>🧺 Alle ernten</button>
@@ -171,7 +175,7 @@
         <li><strong>🏭 Mühle (ab Level 5, 4.000 €):</strong> In der Ansicht „Verarbeitung“ mahlst du <strong>10 Weizen zu 5 Mehl</strong> (Dauer 3 Min.). Mehl verkauft sich für 12 € pro Stück statt 3 € beim Weizen – Weizen-Überschuss wird so richtig wertvoll.</li>
         <li><strong>🛢️ Ölpresse (ab Level 6, 6.000 €):</strong> Presst <strong>10 Sonnenblumen zu 4 Öl</strong> (Dauer 5 Min.). Öl bringt 55 € pro Stück im Markt. Pro Gebäude läuft immer nur eine Verarbeitung – fertige Ware holst du in der Verarbeitungs-Ansicht ins Silo ab.</li>
         <li><strong>🌳 Apfelbaum (3.000 €):</strong> Im Feld-Menü eines brachen Felds pflanzt du einen Apfelbaum – <strong>dauerhaft</strong>, das Feld ist dann kein Acker mehr (max. 2 Bäume). Er wächst 30 Min. und trägt danach alle 15 Min. 6 Äpfel, die am Baum warten, bis du sie per Antippen erntest.</li>
-        <li><strong>🏠 Gewächshaus (5.000 € pro Feld):</strong> Im Feld-Menü baust du ein Gewächshaus: Dort wächst alles dauerhaft <strong>30 % schneller</strong>, und Wetter (Regen/Dürre) hat auf diesem Feld <strong>keinen Effekt</strong> mehr – das Klima im Haus ist konstant. In der 2D-Ansicht erkennst du es am Glasdach.</li>
+        <li><strong>🏠 Gewächshaus (5.000 € pro Feld):</strong> Im Feld-Menü baust du ein Gewächshaus: Dort wächst alles dauerhaft <strong>30 % schneller</strong>, und Wetter (Regen/Dürre) hat auf diesem Feld <strong>keinen Effekt</strong> mehr – das Klima im Haus ist konstant. Du erkennst es am Glasdach über dem Feld.</li>
         <li><strong>🎁 Zufalls-Funde:</strong> Bei jeder Feld-Ernte hast du eine kleine Chance (5 %) auf einen Fund: eine <strong>alte Münze (+50 €)</strong>, eine <strong>Vogelscheuche</strong> (dein nächstes Säen ist gratis) oder ein <strong>Glücksklee</strong> (dein nächster Verkauf bringt +10 %). Gefundene Schätze zählt die Statistik mit.</li>
         <li><strong>🎁 Tagesgeschenk:</strong> An jedem neuen Tag wartet oben ein Geschenk auf dich (25 € bis 150 €, an Tag 7 plus eine Gratis-Düngung). Die 7-Tage-Reihe wiederholt sich – und wenn du einen Tag auslässt, geht <strong>nichts verloren</strong>, die Reihe pausiert einfach.</li>
         <li><strong>🧺 Sammel-Aktionen:</strong> Mit „Alle ernten“ über dem Feld-Raster erntest du alle reifen Felder auf einmal; in der Verarbeitung gibt es „Alles abholen“, bei den Upgrades „Honig &amp; Eier einsammeln“. Was wegen vollem Silo nicht geht, bleibt stehen und wird gemeldet. Die roten Zähler an den Menü-Knöpfen zeigen dir, wo etwas fertig ist.</li>
@@ -186,7 +190,7 @@
         <li><strong>🔊 Töne &amp; Vibration:</strong> Kleine Töne bei Ernte, Verkauf und Funden sowie eine kurze Vibration, wenn etwas fertig wird, kannst du in den Einstellungen (Statistik) an- und ausschalten.</li>
       </ol>
     </div>
-    <p class="fussnote">Chantis Farm · Version 7 · Alle Daten bleiben lokal auf diesem Gerät.</p>
+    <p class="fussnote">Chantis Farm · Version 8 · Alle Daten bleiben lokal auf diesem Gerät.</p>
   </section>
 </main>
 
@@ -212,6 +216,8 @@
 </nav>
 
 <script src="logik.js"></script>
+<script src="three.min.js"></script>
+<script src="szene3d.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

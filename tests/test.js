@@ -1,0 +1,1429 @@
+/* Tests für Chantis Farm – Spiellogik (logik.js). Ausführen: node tests/test.js */
+'use strict';
+const L = require('../logik.js');
+
+/* Deterministischer Zufall für die Tests: 0,5 löst keinen Schädlings-Befall aus
+   (Chance 12 %) und verändert die Marktpreise nicht (Delta 0). Gezielte Würfe
+   laufen über den rng-Parameter von L.aktualisiere. */
+Math.random = () => 0.5;
+
+let checks = 0, fehler = 0;
+function ok(bedingung, name) {
+  checks++;
+  if (!bedingung) { fehler++; console.log('FEHLER: ' + name); }
+}
+function gleich(a, b, name) { ok(a === b, name + ' (erwartet ' + b + ', war ' + a + ')'); }
+
+// Zeit in 5-Sekunden-Schritten vorrücken, bis ein Feld einen Zustand erreicht.
+// (Wetterfaktor 0,8–1,2 macht exakte Wachstumszeiten ungenau – deshalb Schritte.)
+function warteBisZustand(s, jetzt, feldId, zustand, maxMs) {
+  const ziel = jetzt + maxMs;
+  while (jetzt < ziel) {
+    jetzt += 5000;
+    L.aktualisiere(s, jetzt);
+    if (s.felder[feldId - 1].zustand === zustand) return jetzt;
+  }
+  return jetzt;
+}
+function warteAktionFertig(s, jetzt, feldId, maxMs) {
+  const ziel = jetzt + maxMs;
+  while (jetzt < ziel) {
+    jetzt += 5000;
+    L.aktualisiere(s, jetzt);
+    if (!s.felder[feldId - 1].aktion) return jetzt;
+  }
+  return jetzt;
+}
+
+const T0 = 1766000000000; // fester Startzeitpunkt
+const MIN = 60 * 1000;
+
+/* ---------- Neues Spiel / Startwerte ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(s.geldCent, 50000, 'Startgeld 500 €');
+  gleich(s.felderBesitz, 3, '3 Startfelder');
+  gleich(s.felder[0].zustand, 'brach', 'Feld 1 brach');
+  gleich(s.felder[1].zustand, 'gepfluegt', 'Feld 2 gepflügt');
+  gleich(s.felder[2].zustand, 'wachsend', 'Feld 3 wächst (Tutorial-Weizen)');
+  gleich(s.felder[2].pflanze, 'weizen', 'Feld 3 = Weizen');
+  gleich(L.siloKapazitaet(s), 200, 'Silo-Startkapazität 200');
+  gleich(s.maschinen.traktor, 1, 'Traktor Stufe 1');
+}
+
+/* ---------- Zustandsübergänge: Pflügen → Säen → Wachsen → Ernten ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  let t = T0;
+  gleich(L.saeenStarten(s, 1, 'weizen', t).ok, false, 'Säen ohne Pflügen verboten');
+  gleich(L.pfluegenStarten(s, 1, t).ok, true, 'Pflügen startet');
+  gleich(s.felder[0].aktion.typ, 'pfluegen', 'Pflug-Aktion läuft');
+  gleich(L.pfluegenStarten(s, 1, t).ok, false, 'Doppelaktion auf einem Feld verboten');
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(s.felder[0].zustand, 'gepfluegt', 'Nach Pflügen gepflügt');
+  const geldVorher = s.geldCent;
+  gleich(L.saeenStarten(s, 1, 'weizen', t).ok, true, 'Säen startet');
+  gleich(s.geldCent, geldVorher - 1000, 'Saatgut 10 € abgezogen');
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(s.felder[0].zustand, 'wachsend', 'Nach Säen wachsend');
+  // Wachstum Weizen 2 Min.: nach 90 Sek. sicher noch nicht reif (max. Faktor 1,2 → 108 < 120)
+  L.aktualisiere(s, t + 90000);
+  gleich(s.felder[0].zustand, 'wachsend', 'Nach 90 Sek. Wachstum noch nicht reif');
+  t = warteBisZustand(s, t + 90000, 1, 'erntereif', 120000);
+  gleich(s.felder[0].zustand, 'erntereif', 'Danach erntereif');
+  gleich(L.erntenStarten(s, 1, t).ok, true, 'Ernten startet');
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(s.felder[0].zustand, 'brach', 'Nach Ernte wieder brach');
+  gleich(s.lager.weizen, 9, 'Ertrag 10 minus 10 % Verlust = 9 im Silo');
+  gleich(s.statistik.ernten, 1, 'Statistik: 1 Ernte');
+  ok(s.xp >= 9, 'XP für Ernte vergeben');
+}
+
+/* ---------- Düngen: +50 % Ertrag, nur einmal, nur beim Wachsen ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(L.duengen(s, 1).ok, false, 'Düngen auf brachem Feld verboten');
+  const geldVorher = s.geldCent;
+  gleich(L.duengen(s, 3).ok, true, 'Düngen beim Wachsen ok');
+  gleich(s.geldCent, geldVorher - 1500, 'Dünger kostet 15 €');
+  gleich(L.duengen(s, 3).ok, false, 'Zweites Düngen verboten');
+  gleich(L.erwarteterErtrag(s, s.felder[2]), 14, 'Gedüngt: 10 × 1,5 × 0,9 = 13,5 → 14');
+}
+
+/* ---------- Tomaten-Nachwuchs ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(3); // Level 3
+  let t = T0;
+  L.pfluegenStarten(s, 1, t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(L.saeenStarten(s, 1, 'tomaten', t).ok, true, 'Tomaten säen ab Level 3');
+  t = warteAktionFertig(s, t, 1, 60000);
+  t = warteBisZustand(s, t, 1, 'erntereif', 11 * MIN);
+  gleich(s.felder[0].zustand, 'erntereif', 'Tomaten reif');
+  L.erntenStarten(s, 1, t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(s.lager.tomaten, 11, 'Tomaten-Ertrag 12 × 0,9 = 10,8 → 11');
+  gleich(s.felder[0].zustand, 'wachsend', 'Tomaten wachsen nach (Nachwuchs)');
+  gleich(s.felder[0].nachwuchs, true, 'Nachwuchs-Flag gesetzt');
+  gleich(L.erwarteterErtrag(s, s.felder[0]), 5, 'Nachwuchs-Ertrag halb: 12 × 0,5 × 0,9 = 5,4 → 5');
+  t = warteBisZustand(s, t, 1, 'erntereif', 6 * MIN);
+  gleich(s.felder[0].zustand, 'erntereif', 'Nachwuchs reif');
+  L.erntenStarten(s, 1, t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(s.felder[0].zustand, 'brach', 'Nach 2. Ernte brach');
+  gleich(s.lager.tomaten, 16, 'Gesamt Tomaten 11 + 5 = 16');
+}
+
+/* ---------- Level-Sperren bei Pflanzen ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  let t = T0;
+  L.pfluegenStarten(s, 1, t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(L.saeenStarten(s, 1, 'kartoffeln', t).ok, false, 'Kartoffeln erst ab Level 2');
+  gleich(L.saeenStarten(s, 1, 'kuerbis', t).ok, false, 'Kürbis erst ab Level 5');
+  s.xp = L.xpSchwelle(2);
+  gleich(L.saeenStarten(s, 1, 'kartoffeln', t).ok, true, 'Kartoffeln ab Level 2 ok');
+}
+
+/* ---------- Level-Kurve ---------- */
+{
+  gleich(L.xpSchritt(1), 100, 'Level 1→2: 100 XP');
+  gleich(L.xpSchritt(2), 160, 'Level 2→3: 160 XP');
+  gleich(L.xpSchritt(3), 256, 'Level 3→4: 256 XP');
+  gleich(L.levelFuerXp(0).level, 1, '0 XP = Level 1');
+  gleich(L.levelFuerXp(99).level, 1, '99 XP = Level 1');
+  gleich(L.levelFuerXp(100).level, 2, '100 XP = Level 2');
+  gleich(L.levelFuerXp(260).level, 3, '260 XP = Level 3');
+  gleich(L.levelFuerXp(516).level, 4, '516 XP = Level 4');
+  gleich(L.levelFuerXp(926).level, 5, '926 XP = Level 5');
+}
+
+/* ---------- Markt: Preise im Band 60–160 %, Trend, Slot-Wechsel ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(L.marktPreisCent(s, 'weizen'), 300, 'Startpreis = Basispreis');
+  const rngSteigend = () => 0.99; // delta +0,245 je Slot
+  L.aktualisiereMarkt(s, T0 + L.MARKT_SLOT_MS, rngSteigend);
+  L.aktualisiereMarkt(s, T0 + 2 * L.MARKT_SLOT_MS, rngSteigend);
+  gleich(s.markt.trends.weizen, 1, 'Trend zeigt steigend');
+  ok(s.markt.faktoren.weizen > 1.4, 'Preis deutlich gestiegen');
+  // Band-Prüfung über viele Slots mit Extrem-Zufall
+  const rngWerte = [0.99, 0.01, 0.99, 0.5, 0.01];
+  let i = 0;
+  const rng = () => rngWerte[i++ % rngWerte.length];
+  let okBand = true;
+  for (let schritt = 3; schritt <= 60; schritt++) {
+    L.aktualisiereMarkt(s, T0 + schritt * L.MARKT_SLOT_MS, rng);
+    L.PFLANZEN_IDS.forEach(id => {
+      const f = s.markt.faktoren[id];
+      if (f < 0.6 || f > 1.6) okBand = false;
+    });
+  }
+  ok(okBand, 'Marktfaktoren bleiben im Band 60–160 %');
+  const vorher = s.markt.faktoren.weizen;
+  L.aktualisiereMarkt(s, T0 + 60 * L.MARKT_SLOT_MS + 1000, rng);
+  gleich(s.markt.faktoren.weizen, vorher, 'Innerhalb eines Slots bleibt der Preis gleich');
+}
+
+/* ---------- Verkaufen: Umsatz, XP, Statistik ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.lager.weizen = 10;
+  const r = L.verkaufen(s, 'weizen', 10, T0);
+  gleich(r.ok, true, 'Verkauf ok');
+  gleich(r.umsatzCent, 3000, 'Umsatz 10 × 3 € = 30 €');
+  gleich(s.geldCent, 53000, 'Geld +30 €');
+  gleich(s.lager.weizen, 0, 'Lager leer nach Verkauf');
+  gleich(s.xp, 3, 'XP = Umsatz/10 = 3');
+  gleich(s.statistik.groessterVerkaufCent, 3000, 'Größter Verkauf vermerkt');
+  gleich(L.verkaufen(s, 'weizen', 5, T0).ok, false, 'Verkauf ohne Bestand verboten');
+  s.lager.mais = 4;
+  const r2 = L.verkaufen(s, 'mais', 'alles', T0);
+  gleich(r2.menge, 4, '„Alles verkaufen" nimmt den ganzen Bestand');
+}
+
+/* ---------- Felder kaufen: Preiskurve ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(L.naechsterFeldPreis(s), 30000, 'Feld 4 kostet 300 €');
+  s.geldCent = 29999;
+  gleich(L.feldKaufen(s).ok, false, 'Kauf ohne genug Geld verboten');
+  s.geldCent = 30000;
+  gleich(L.feldKaufen(s).ok, true, 'Feld 4 gekauft');
+  gleich(s.felderBesitz, 4, 'Jetzt 4 Felder');
+  gleich(L.naechsterFeldPreis(s), 60000, 'Feld 5 kostet 600 €');
+  s.geldCent = 100000000;
+  while (s.felderBesitz < 12) L.feldKaufen(s);
+  gleich(L.feldKaufen(s).ok, false, 'Mehr als 12 Felder geht nicht');
+  gleich(L.naechsterFeldPreis(s), null, 'Kein weiterer Feldpreis');
+}
+
+/* ---------- Maschinen: Wirkung + 50 % Anrechnung ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(L.maschineKaufen(s, 'traktor').ok, false, 'Traktor Stufe 2 erst ab Level 2');
+  s.xp = L.xpSchwelle(2);
+  s.geldCent = 200000;
+  const r = L.maschineKaufen(s, 'traktor');
+  gleich(r.ok, true, 'Traktor Stufe 2 gekauft');
+  gleich(r.kostenCent, 150000, 'Stufe 2 kostet 1.500 € (Stufe 1 hatte Preis 0)');
+  gleich(L.MASCHINEN.traktor.stufen[s.maschinen.traktor - 1].pfluegenMs, 15000, 'Pflügen jetzt 15 Sek.');
+  gleich(L.MASCHINEN.traktor.stufen[s.maschinen.traktor - 1].parallel, 2, 'Jetzt 2 Felder parallel');
+  s.xp = L.xpSchwelle(4);
+  s.geldCent = 1000000;
+  const r3 = L.maschineKaufen(s, 'traktor');
+  gleich(r3.anrechnungCent, 75000, 'Anrechnung 50 % der alten Stufe = 750 €');
+  gleich(r3.kostenCent, 600000 - 75000, 'Stufe 3 kostet 6.000 − 750 = 5.250 €');
+  gleich(L.maschineKaufen(s, 'traktor').ok, false, 'Stufe 4 gibt es nicht');
+  s.geldCent = 10000000;
+  L.maschineKaufen(s, 'maehdrescher');
+  L.maschineKaufen(s, 'maehdrescher');
+  gleich(L.MASCHINEN.maehdrescher.stufen[2].verlust, 0, 'Mähdrescher Stufe 3: 0 % Verlust');
+}
+
+/* ---------- Traktor-Parallel-Limit ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 100000;
+  L.feldKaufen(s); // Feld 4
+  gleich(L.pfluegenStarten(s, 1, T0).ok, true, 'Pflügen Feld 1 startet');
+  gleich(L.pfluegenStarten(s, 4, T0).ok, false, 'Traktor Stufe 1: kein 2. Feld parallel');
+  s.xp = L.xpSchwelle(2);
+  s.geldCent = 200000;
+  L.maschineKaufen(s, 'traktor'); // Stufe 2: 2 parallel
+  gleich(L.pfluegenStarten(s, 4, T0).ok, true, 'Traktor Stufe 2: 2. Feld parallel ok');
+}
+
+/* ---------- Silo: Kapazität, Grenze beim Ernten, Ausbau ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(L.siloFrei(s), 200, 'Silo frei 200');
+  s.lager.weizen = 195;
+  gleich(L.siloFrei(s), 5, 'Silo frei nur noch 5');
+  const t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  gleich(s.felder[2].zustand, 'erntereif', 'Tutorial-Weizen reif');
+  gleich(L.erntenStarten(s, 3, t).ok, false, 'Ernte bei vollem Silo blockiert');
+  s.geldCent = 100000;
+  const r = L.siloKaufen(s);
+  gleich(r.ok, true, 'Silo Stufe 2 gekauft');
+  gleich(L.siloKapazitaet(s), 500, 'Kapazität jetzt 500');
+  gleich(L.erntenStarten(s, 3, t).ok, true, 'Ernte nach Ausbau möglich');
+  s.geldCent = 100000000;
+  L.siloKaufen(s); L.siloKaufen(s);
+  gleich(L.siloKapazitaet(s), 3000, 'Silo Stufe 4: 3.000');
+  gleich(L.siloKaufen(s).ok, false, 'Silo Stufe 5 gibt es nicht');
+}
+
+/* ---------- Bewässerung: Kosten +25 % Tempo ---------- */
+{
+  const arm = L.neuesSpiel(T0);
+  arm.geldCent = 39999;
+  gleich(L.bewaesserungKaufen(arm, 3).ok, false, 'Bewässerung ohne genug Geld verboten');
+  const s2 = L.neuesSpiel(T0);
+  gleich(L.bewaesserungKaufen(s2, 3).ok, true, 'Bewässerung gekauft (500 € Start reichen)');
+  gleich(s2.geldCent, 10000, '400 € abgezogen');
+  gleich(L.bewaesserungKaufen(s2, 3).ok, false, 'Bewässerung doppelt verboten');
+  // Tempo-Vergleich in einem Sonnen-Slot (Faktor 1,0)
+  let sonnenSlot = 0;
+  while (L.wetterFuerSlot(sonnenSlot).id !== 'sonne') sonnenSlot++;
+  const basis = sonnenSlot * L.WETTER_SLOT_MS;
+  const a = L.neuesSpiel(basis);
+  const b = L.neuesSpiel(basis);
+  b.felder[2].bewaessert = true;
+  L.aktualisiere(a, basis + 60000);
+  L.aktualisiere(b, basis + 60000);
+  ok(b.felder[2].fortschrittMs > a.felder[2].fortschrittMs, 'Bewässertes Feld wächst schneller');
+  gleich(Math.round(b.felder[2].fortschrittMs / a.felder[2].fortschrittMs * 100) / 100, 1.25, 'Genau +25 % Tempo');
+}
+
+/* ---------- Auto-Nachsaat (Sämaschine Stufe 3) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(4);
+  s.geldCent = 10000000;
+  L.maschineKaufen(s, 'saemaschine');
+  L.maschineKaufen(s, 'saemaschine');
+  gleich(s.maschinen.saemaschine, 3, 'Sämaschine Stufe 3');
+  let t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  L.erntenStarten(s, 3, t);
+  const geldVorErnte = s.geldCent;
+  const ernteEnde = s.felder[2].aktion.ende;
+  L.aktualisiere(s, ernteEnde); // exakt zum Ernte-Ende: Nachsaat startet in diesem Moment
+  ok(s.felder[2].aktion && s.felder[2].aktion.typ === 'saeen', 'Auto-Nachsaat läuft nach der Ernte');
+  // −10 € Saatgut, dazu +50 € Album-Bonus (Runde 2): Weizen wird hier erstmals gesammelt
+  gleich(s.geldCent, geldVorErnte - 1000 + 5000, 'Saatgut für Nachsaat abgezogen (+ Album-Bonus für ersten Weizen)');
+}
+
+/* ---------- Offline-Fortschritt: Wachstum läuft weiter, Cap 8 Std. ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.zuletztGespeichert = T0;
+  const r = L.offlineFortschritt(s, T0 + 4 * MIN);
+  gleich(s.felder[2].zustand, 'erntereif', 'Offline: Weizen nach 4 Min. sicher reif');
+  ok(r.ms === 4 * MIN, 'Offline-Zeit 4 Min. gemeldet');
+  const s2 = L.neuesSpiel(T0);
+  s2.zuletztGespeichert = T0;
+  const r2 = L.offlineFortschritt(s2, T0 + 20 * 60 * MIN);
+  gleich(r2.gedeckelt, true, 'Offline-Cap aktiv');
+  gleich(r2.ms, L.OFFLINE_CAP_MS, 'Nur 8 Stunden nachgeholt');
+  const s3 = L.neuesSpiel(T0);
+  L.pfluegenStarten(s3, 1, T0);
+  s3.zuletztGespeichert = T0;
+  L.offlineFortschritt(s3, T0 + 10 * MIN);
+  gleich(s3.felder[0].zustand, 'gepfluegt', 'Offline: Pflügen fertig');
+}
+
+/* ---------- Wetter ---------- */
+{
+  const w = L.wetterFuerSlot(12345);
+  ok(['sonne', 'regen', 'duerre'].includes(w.id), 'Wetter hat gültigen Zustand');
+  ok(w.faktor >= 0.8 && w.faktor <= 1.2, 'Wetterfaktor im milden Band 0,8–1,2');
+  gleich(L.wetterFuerSlot(12345).id, w.id, 'Wetter je Slot deterministisch');
+}
+
+/* ---------- Erfolge ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  const e = L.erfolgePruefen(s);
+  ok(e.every(x => !x.erreicht), 'Am Anfang kein Erfolg erreicht');
+  s.statistik.ernten = 1;
+  ok(L.erfolgePruefen(s).find(x => x.id === 'erste-ernte').erreicht, 'Erfolg „Erste Ernte" erreicht');
+}
+
+/* ---------- Export/Import-Roundtrip ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 123456;
+  s.lager.mais = 42;
+  L.pfluegenStarten(s, 1, T0);
+  const json = L.exportieren(s);
+  const s2 = L.importieren(json);
+  ok(s2 !== null, 'Import gelingt');
+  gleich(s2.geldCent, 123456, 'Geld nach Roundtrip gleich');
+  gleich(s2.lager.mais, 42, 'Lager nach Roundtrip gleich');
+  gleich(s2.felder[0].aktion.typ, 'pfluegen', 'Laufende Aktion nach Roundtrip erhalten');
+  gleich(L.importieren('{"kaputt":true}'), null, 'Kaputter Import wird abgelehnt');
+  gleich(L.importieren('kein json'), null, 'Ungültiges JSON wird abgelehnt');
+}
+
+/* ---------- Pacing-Simulation: erste 25 Minuten (Bericht-Ziele) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  let jetzt = T0;
+  const SCHRITT = 5000;
+  let feld4Zeit = null;
+  while (jetzt < T0 + 25 * MIN) {
+    jetzt += SCHRITT;
+    L.aktualisiere(s, jetzt);
+    for (let id = 1; id <= s.felderBesitz; id++) {
+      const f = s.felder[id - 1];
+      if (f.aktion) continue;
+      if (f.zustand === 'erntereif') L.erntenStarten(s, id, jetzt);
+      else if (f.zustand === 'gepfluegt') {
+        const lvl = L.levelFuerXp(s.xp).level;
+        const wahl = lvl >= 2 && s.geldCent >= 3500 ? 'kartoffeln' : (s.geldCent >= 2000 ? 'mais' : 'weizen');
+        L.saeenStarten(s, id, wahl, jetzt);
+      } else if (f.zustand === 'brach') L.pfluegenStarten(s, id, jetzt);
+    }
+    if (L.siloBestand(s) >= 30) L.PFLANZEN_IDS.forEach(id => L.verkaufen(s, id, 'alles', jetzt));
+    if (!feld4Zeit && s.geldCent >= 30000) { if (L.feldKaufen(s).ok) feld4Zeit = jetzt - T0; }
+    if (L.levelFuerXp(s.xp).level >= 2 && s.maschinen.traktor < 2 && s.geldCent >= 180000) L.maschineKaufen(s, 'traktor');
+  }
+  L.PFLANZEN_IDS.forEach(id => L.verkaufen(s, id, 'alles', jetzt));
+  ok(feld4Zeit !== null && feld4Zeit <= 15 * MIN, 'Pacing: Feld 4 innerhalb von ~15 Min. erreichbar (war: ' + (feld4Zeit ? (feld4Zeit / 60000).toFixed(1) : 'nie') + ' Min.)');
+  ok(s.statistik.ernten >= 8, 'Pacing: mindestens 8 Ernten in 25 Min. (waren: ' + s.statistik.ernten + ')');
+  ok(s.geldCent > 50000, 'Pacing: Kontostand wächst über Startgeld (war: ' + (s.geldCent / 100).toFixed(0) + ' €)');
+}
+
+/* ---------- Welle 1, Paket 1+2: Neue Pflanzen (Werte & Level) ---------- */
+{
+  gleich(L.PFLANZEN_IDS.length, 10, 'Jetzt 10 Pflanzen');
+  const pruefe = (id, saat, min, ertrag, basis, level) => {
+    const p = L.PFLANZEN[id];
+    gleich(p.saatCent, saat, id + ': Saat ' + saat / 100 + ' €');
+    gleich(p.wachstumMs, min * MIN, id + ': Wachstum ' + min + ' Min.');
+    gleich(p.ertrag, ertrag, id + ': Ertrag ' + ertrag);
+    gleich(p.basisCent, basis, id + ': Basispreis ' + basis / 100 + ' €');
+    gleich(p.level, level, id + ': ab Level ' + level);
+  };
+  pruefe('raps', 6000, 10, 11, 1500, 3);
+  pruefe('erdbeeren', 9000, 14, 9, 2600, 4);
+  pruefe('zuckerrueben', 4500, 8, 13, 1000, 2);
+  pruefe('gurken', 7000, 11, 10, 1800, 3);
+  gleich(L.PFLANZEN.erdbeeren.nachwuchsMs, 6 * MIN, 'Erdbeeren: Nachwuchs nach +6 Min.');
+  gleich(L.PFLANZEN.erdbeeren.nachwuchsFaktor, 0.5, 'Erdbeeren: Nachwuchs halber Ertrag');
+
+  const s = L.neuesSpiel(T0);
+  let t = T0;
+  L.pfluegenStarten(s, 1, t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(L.saeenStarten(s, 1, 'zuckerrueben', t).ok, false, 'Zuckerrüben erst ab Level 2');
+  gleich(L.saeenStarten(s, 1, 'raps', t).ok, false, 'Raps erst ab Level 3');
+  gleich(L.saeenStarten(s, 1, 'gurken', t).ok, false, 'Gurken erst ab Level 3');
+  gleich(L.saeenStarten(s, 1, 'erdbeeren', t).ok, false, 'Erdbeeren erst ab Level 4');
+  s.xp = L.xpSchwelle(3);
+  gleich(L.saeenStarten(s, 1, 'erdbeeren', t).ok, false, 'Erdbeeren auf Level 3 weiter gesperrt');
+  s.xp = L.xpSchwelle(4);
+  gleich(L.saeenStarten(s, 1, 'erdbeeren', t).ok, true, 'Erdbeeren ab Level 4 ok');
+}
+
+/* ---------- Welle 1, Paket 1: Erdbeeren-Nachwuchs (2 Ernten) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(4);
+  let t = T0;
+  L.pfluegenStarten(s, 1, t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(L.saeenStarten(s, 1, 'erdbeeren', t).ok, true, 'Erdbeeren säen');
+  t = warteAktionFertig(s, t, 1, 60000);
+  t = warteBisZustand(s, t, 1, 'erntereif', 18 * MIN);
+  gleich(s.felder[0].zustand, 'erntereif', 'Erdbeeren reif');
+  L.erntenStarten(s, 1, t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(s.lager.erdbeeren, 8, 'Erdbeeren-Ertrag 9 × 0,9 = 8,1 → 8');
+  gleich(s.felder[0].zustand, 'wachsend', 'Erdbeeren wachsen nach (Nachwuchs)');
+  gleich(s.felder[0].nachwuchs, true, 'Erdbeeren: Nachwuchs-Flag gesetzt');
+  gleich(L.erwarteterErtrag(s, s.felder[0]), 4, 'Erdbeeren-Nachwuchs: 9 × 0,5 × 0,9 = 4,05 → 4');
+  t = warteBisZustand(s, t, 1, 'erntereif', 9 * MIN);
+  L.erntenStarten(s, 1, t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  gleich(s.felder[0].zustand, 'brach', 'Nach 2. Erdbeer-Ernte brach');
+  gleich(s.lager.erdbeeren, 12, 'Gesamt Erdbeeren 8 + 4 = 12');
+}
+
+/* ---------- Welle 1, Paket 3: Pflanze der Woche (deterministisch, +30 %) ---------- */
+{
+  const wochenStart = Math.floor(T0 / L.WOCHE_MS) * L.WOCHE_MS;
+  gleich(L.pflanzeDerWoche(wochenStart), L.pflanzeDerWoche(wochenStart + L.WOCHE_MS - 1), 'Gleiche Woche → gleiche Pflanze der Woche (Block-Anfang bis Block-Ende)');
+  const vielfalt = new Set();
+  for (let w = 0; w < 20; w++) vielfalt.add(L.pflanzeDerWoche(T0 + w * L.WOCHE_MS));
+  ok(vielfalt.size >= 3, 'Über 20 Wochen wechseln die Pflanzen (waren: ' + vielfalt.size + ' verschiedene)');
+  ok(L.PFLANZEN_IDS.includes(L.pflanzeDerWoche(T0)), 'Pflanze der Woche ist eine gültige Pflanze');
+  gleich(L.markttagAktiv(T0), false, 'Vorbedingung: an T0 ist kein Markttag');
+  const s = L.neuesSpiel(T0);
+  const wp = L.pflanzeDerWoche(T0);
+  const andere = L.PFLANZEN_IDS.find(id => id !== wp);
+  gleich(L.marktPreisCent(s, wp, T0), Math.round(L.PFLANZEN[wp].basisCent * 1.3), 'Pflanze der Woche: +30 % auf den Preis');
+  gleich(L.marktPreisCent(s, andere, T0), L.PFLANZEN[andere].basisCent, 'Andere Pflanze ohne Bonus zum Basispreis');
+  // Wochenwechsel wird auch nach Offline-Zeit erkannt (reine Zeitstempel-Funktion)
+  ok(L.pflanzeDerWoche(T0 + L.WOCHE_MS) !== undefined, 'Woche +1 liefert eine Pflanze');
+}
+
+/* ---------- Welle 1, Paket 4: Markttag (Fenster-Schema, +25 %, Kombination) ---------- */
+{
+  const blockStart = Math.floor(T0 / L.MARKTTAG_INTERVALL_MS) * L.MARKTTAG_INTERVALL_MS;
+  const tAn = blockStart + 60000; // 1 Minute im Fenster
+  const tAus = blockStart + L.MARKTTAG_DAUER_MS + 60000; // 1 Minute nach Fenster-Ende
+  gleich(L.markttagAktiv(tAn), true, 'Markttag im Fenster aktiv');
+  gleich(L.markttagInfo(tAn).restMs, L.MARKTTAG_DAUER_MS - 60000, 'Markttag-Restzeit stimmt');
+  gleich(L.markttagAktiv(tAus), false, 'Markttag nach 30 Min. vorbei');
+  gleich(L.markttagInfo(tAus).bisStartMs, L.MARKTTAG_INTERVALL_MS - L.MARKTTAG_DAUER_MS - 60000, 'Countdown bis zum nächsten Markttag stimmt');
+  gleich(L.markttagAktiv(blockStart + L.MARKTTAG_INTERVALL_MS + 1000), true, 'Nächstes Fenster startet 3 Std. später wieder');
+  const s = L.neuesSpiel(tAn);
+  const wp = L.pflanzeDerWoche(tAn);
+  const andere = L.PFLANZEN_IDS.find(id => id !== wp);
+  gleich(L.marktPreisCent(s, andere, tAn), Math.round(L.PFLANZEN[andere].basisCent * 1.25), 'Markttag: +25 % auf alle Preise');
+  gleich(L.marktPreisCent(s, wp, tAn), Math.round(L.PFLANZEN[wp].basisCent * 1.3 * 1.25), 'Pflanze der Woche + Markttag kombinieren sich (×1,3 ×1,25)');
+  s.lager[andere] = 10;
+  const r = L.verkaufen(s, andere, 10, tAn);
+  gleich(r.umsatzCent, 10 * Math.round(L.PFLANZEN[andere].basisCent * 1.25), 'Verkauf am Markttag zahlt den Bonus-Preis');
+}
+
+/* ---------- Welle 1, Paket 5: Schädlinge (Befall, Malus, Behandlung) ---------- */
+{
+  // Gezielter Wurf: rng < 12 % → Befall beim Übergang in „wachsend“
+  const s = L.neuesSpiel(T0);
+  let t = T0;
+  L.pfluegenStarten(s, 1, t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  L.saeenStarten(s, 1, 'weizen', t);
+  const ev = L.aktualisiere(s, s.felder[0].aktion.ende, () => 0.05);
+  gleich(s.felder[0].zustand, 'wachsend', 'Nach Säen wachsend');
+  gleich(s.felder[0].befall, true, 'Wurf 0,05 < 12 % → Blattlaus-Befall');
+  ok(ev.some(e => e.typ === 'befall'), 'Befall-Ereignis wird gemeldet');
+  // Gezielter Wurf darüber → kein Befall
+  const s2 = L.neuesSpiel(T0);
+  L.pfluegenStarten(s2, 1, T0);
+  const t2 = warteAktionFertig(s2, T0, 1, 60000);
+  L.saeenStarten(s2, 1, 'weizen', t2);
+  L.aktualisiere(s2, s2.felder[0].aktion.ende, () => 0.99);
+  gleich(s2.felder[0].befall, false, 'Wurf 0,99 → kein Befall');
+
+  // Malus in der Ertragsrechnung (multiplikativ mit Dünger)
+  const s3 = L.neuesSpiel(T0);
+  s3.felder[2].befall = true; // Tutorial-Weizen wächst schon
+  gleich(L.erwarteterErtrag(s3, s3.felder[2]), 6, 'Befall: 10 × 0,7 × 0,9 = 6,3 → 6');
+  L.duengen(s3, 3);
+  gleich(L.erwarteterErtrag(s3, s3.felder[2]), 9, 'Befall + Dünger multiplikativ: 10 × 1,5 × 0,7 × 0,9 = 9,45 → 9');
+  // Behandlung: 10 €, Malus weg
+  const geldVorher = s3.geldCent;
+  gleich(L.schaedlingBehandeln(s3, 3).ok, true, 'Behandeln ok');
+  gleich(s3.geldCent, geldVorher - 1000, 'Behandlung kostet 10 €');
+  gleich(s3.felder[2].befall, false, 'Befall nach Behandlung weg');
+  gleich(L.erwarteterErtrag(s3, s3.felder[2]), 14, 'Nach Behandlung wieder voller Ertrag (gedüngt 14)');
+  gleich(L.schaedlingBehandeln(s3, 3).ok, false, 'Behandeln ohne Befall verboten');
+  const s4 = L.neuesSpiel(T0);
+  s4.felder[2].befall = true;
+  s4.geldCent = 999;
+  gleich(L.schaedlingBehandeln(s4, 3).ok, false, 'Behandeln ohne genug Geld verboten');
+
+  // Ernte mit Befall lagert den gekürzten Ertrag ein, Befall endet mit der Ernte
+  const s5 = L.neuesSpiel(T0);
+  s5.felder[2].befall = true;
+  const t5 = warteBisZustand(s5, T0, 3, 'erntereif', 200000);
+  L.erntenStarten(s5, 3, t5);
+  warteAktionFertig(s5, t5, 3, 60000);
+  gleich(s5.lager.weizen, 6, 'Ernte mit Befall: nur 6 statt 9 Stück im Silo');
+  gleich(s5.felder[2].befall, false, 'Befall nach der Ernte vorbei');
+
+  // Befall bleibt im Spielstand gespeichert (Export/Import)
+  const s6 = L.neuesSpiel(T0);
+  s6.felder[2].befall = true;
+  const s6b = L.importieren(L.exportieren(s6));
+  gleich(s6b.felder[2].befall, true, 'Befall übersteht Export/Import');
+}
+
+/* ---------- Migration: alter Spielstand (v2) lädt fehlerfrei ---------- */
+{
+  const alt = L.neuesSpiel(T0);
+  const roh = JSON.parse(L.exportieren(alt));
+  ['raps', 'erdbeeren', 'zuckerrueben', 'gurken'].forEach(id => {
+    delete roh.lager[id]; delete roh.markt.faktoren[id]; delete roh.markt.trends[id];
+  });
+  roh.felder.forEach(f => { delete f.befall; });
+  const mig = L.importieren(JSON.stringify(roh));
+  ok(mig !== null, 'Alter (v2-)Spielstand lädt fehlerfrei');
+  gleich(mig.lager.raps, 0, 'Migration: Lager Raps mit 0 aufgefüllt');
+  gleich(mig.markt.faktoren.erdbeeren, 1, 'Migration: Marktfaktor Erdbeeren mit 1,0 aufgefüllt');
+  ok(mig.felder.every(f => f.befall === false), 'Migration: befall überall false');
+  ok(isFinite(L.marktPreisCent(mig, 'gurken', T0)), 'Migration: Gurken-Preis berechenbar (kein NaN)');
+  gleich(L.siloBestand(mig), 0, 'Migration: Silo-Bestand berechenbar');
+  gleich(mig.geldCent, alt.geldCent, 'Migration: Geld bleibt erhalten (nichts zurückgesetzt)');
+}
+
+/* ---------- Welle 2, Paket 6: Wetter-Vorschau & Regen-Boost ---------- */
+{
+  const slot = Math.floor(T0 / L.WETTER_SLOT_MS);
+  const vn = L.wetterNaechstes(T0);
+  gleich(vn.wetter.id, L.wetterFuerSlot(slot + 1).id, 'Wetter-Vorschau zeigt den Folge-Slot');
+  gleich(vn.abMs, (slot + 1) * L.WETTER_SLOT_MS, 'Vorschau: nächstes Wetter gilt ab der Slot-Grenze');
+  gleich(vn.wechselInMs, vn.abMs - T0, 'Vorschau: Wechsel-Restzeit stimmt');
+  gleich(L.wetterNaechstes(T0 + 60000).wetter.id, vn.wetter.id, 'Vorschau innerhalb eines Slots stabil');
+  // Regen-Boost wirkt im Wachstum (Faktor 1,2) – in einem Regen-Slot geprüft
+  let regenSlot = 0;
+  while (L.wetterFuerSlot(regenSlot).id !== 'regen') regenSlot++;
+  const basis = regenSlot * L.WETTER_SLOT_MS;
+  const s = L.neuesSpiel(basis);
+  L.aktualisiere(s, basis + 60000);
+  gleich(s.felder[2].fortschrittMs, 72000, 'Regen-Boost: 60 Sek. ergeben 72 Sek. Wachstums-Fortschritt (+20 %)');
+}
+
+/* ---------- Welle 2, Paket 7: Aufträge vom Dorf ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  L.aktualisiere(s, T0); // Brett wird zeitgesteuert gefüllt
+  gleich(s.auftraege.length, 2, 'Auftragsbrett startet mit 2 aktiven Aufträgen');
+  const a0 = s.auftraege[0];
+  ok(L.PFLANZEN[a0.pflanze].level <= 1, 'Auftrag fragt nur eine Level-1-Pflanze an (war: ' + a0.pflanze + ')');
+  ok(a0.menge >= 10 && a0.menge <= 30, 'Auftragsmenge im Bereich 10–30 (war: ' + a0.menge + ')');
+  ok(a0.ablaufAm - a0.erstelltAm >= 20 * MIN, 'Zeitlimit mindestens 20 Min. (war: ' + (a0.ablaufAm - a0.erstelltAm) / MIN + ' Min.)');
+  // Stabilität: kein Neu-Würfeln beim erneuten Aktualisieren/Laden
+  const idsVorher = s.auftraege.map(a => a.id).join(',');
+  L.aktualisiere(s, T0 + 60000);
+  gleich(s.auftraege.map(a => a.id).join(','), idsVorher, 'Aktive Aufträge bleiben stabil (kein Neu-Würfeln)');
+  const sImport = L.importieren(L.exportieren(s));
+  gleich(sImport.auftraege.map(a => a.id).join(','), idsVorher, 'Aufträge überstehen Export/Import unverändert');
+
+  // Liefern ohne Bestand verboten, mit Bestand: Belohnung = Wert + 50 % + XP
+  const t = T0 + 60000;
+  gleich(L.auftragLiefern(s, a0.id, t).ok, false, 'Liefern ohne Bestand verboten');
+  s.lager[a0.pflanze] = a0.menge;
+  const erwartet = L.auftragBelohnung(s, a0, t);
+  gleich(erwartet.belohnungCent, Math.round(erwartet.warenwertCent * 1.5), 'Belohnung = Warenwert + 50 % Bonus');
+  const geldVorher = s.geldCent, xpVorher = s.xp;
+  const r = L.auftragLiefern(s, a0.id, t);
+  gleich(r.ok, true, 'Liefern mit vollem Bestand ok');
+  gleich(s.geldCent, geldVorher + erwartet.belohnungCent, 'Belohnung wird gutgeschrieben');
+  gleich(s.xp, xpVorher + erwartet.xp, 'Auftrags-XP wird gutgeschrieben');
+  gleich(s.lager[a0.pflanze], 0, 'Gelieferte Ware ist aus dem Silo raus');
+  gleich(s.statistik.auftraegeErfuellt, 1, 'Statistik: 1 erfüllter Auftrag');
+  L.aktualisiere(s, t + 1000);
+  gleich(s.auftraege.length, 2, 'Nach dem Liefern wird das Brett wieder auf 2 aufgefüllt');
+
+  // Ablehnen ersetzt sofort, ohne Strafe
+  const altId = s.auftraege[0].id;
+  const geldVorAblehnen = s.geldCent;
+  gleich(L.auftragAblehnen(s, altId, t + 2000).ok, true, 'Ablehnen ok');
+  ok(s.auftraege.every(a => a.id !== altId) && s.auftraege.length === 2, 'Abgelehnter Auftrag ist ersetzt');
+  gleich(s.geldCent, geldVorAblehnen, 'Ablehnen kostet nichts');
+
+  // Ablauf: verfällt ohne Strafe und wird ersetzt
+  const s2 = L.neuesSpiel(T0);
+  L.aktualisiere(s2, T0);
+  const alteIds = s2.auftraege.map(a => a.id);
+  const geldS2 = s2.geldCent;
+  L.aktualisiere(s2, T0 + 60 * MIN); // alle Start-Aufträge (max. ~70 Min. Limit ausgenommen Kürbis) teils abgelaufen
+  ok(s2.auftraege.length === 2, 'Nach Ablauf stehen wieder 2 Aufträge da');
+  gleich(s2.geldCent, geldS2, 'Ablauf ohne Strafe: Geld unverändert');
+  gleich(s2.statistik.auftraegeErfuellt, 0, 'Abgelaufene Aufträge zählen nicht als erfüllt');
+  const s2b = L.neuesSpiel(T0);
+  L.aktualisiere(s2b, T0);
+  const ablaufId = s2b.auftraege[0].id;
+  const ablaufZeit = s2b.auftraege[0].ablaufAm;
+  L.aktualisiere(s2b, ablaufZeit + 1000);
+  ok(s2b.auftraege.every(a => a.id !== ablaufId), 'Abgelaufener Auftrag wurde ersetzt (neue ID)');
+
+  // Nur freigeschaltete Pflanzen: auf Level 3 keine Pflanze über Level 3
+  const s3 = L.neuesSpiel(T0);
+  s3.xp = L.xpSchwelle(3);
+  L.aktualisiere(s3, T0);
+  ok(s3.auftraege.every(a => L.PFLANZEN[a.pflanze].level <= 3), 'Aufträge auf Level 3 fragen nur Pflanzen bis Level 3 an');
+}
+
+/* ---------- Welle 2, Paket 8: Bienenstock ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(L.bienenKaufen(s).ok, false, 'Bienenstock erst ab Level 4');
+  s.xp = L.xpSchwelle(4);
+  s.geldCent = 200000;
+  gleich(L.bienenKaufen(s).ok, true, 'Bienenstock ab Level 4 gekauft');
+  gleich(s.geldCent, 50000, 'Bienenstock kostet 1.500 €');
+  gleich(L.bienenKaufen(s).ok, false, 'Zweiter Bienenstock verboten');
+  gleich(L.honigErnten(s).ok, false, 'Honig ernten ohne Honig verboten');
+  L.aktualisiere(s, T0 + 10 * MIN);
+  gleich(s.bienen.menge, 1, 'Nach 10 Min. ist 1 Glas Honig da');
+  L.aktualisiere(s, T0 + 15 * MIN);
+  gleich(s.bienen.menge, 1, 'Nach 15 Min. weiter 1 Glas (nächstes erst bei 20 Min.)');
+  L.aktualisiere(s, T0 + 70 * MIN);
+  gleich(s.bienen.menge, 6, 'Honig-Lager ist bei 6 Gläsern gedeckelt');
+  L.aktualisiere(s, T0 + 90 * MIN);
+  gleich(s.bienen.menge, 6, 'Bei vollem Honig-Lager pausiert die Produktion');
+  // Silo voll → Ernten blockiert; sonst wandert der Honig ins Silo
+  s.lager.weizen = 200;
+  gleich(L.honigErnten(s).ok, false, 'Honig ernten bei vollem Silo blockiert');
+  s.lager.weizen = 0;
+  const r = L.honigErnten(s);
+  gleich(r.ok, true, 'Honig ernten ok');
+  gleich(r.menge, 6, '6 Gläser übertragen');
+  gleich(s.lager.honig, 6, 'Honig ist jetzt Silo-Ware');
+  gleich(s.bienen.menge, 0, 'Bienenstock nach dem Ernten leer');
+  // Offline-Produktion (über offlineFortschritt, 8-h-Cap greift wie üblich)
+  const s2 = L.neuesSpiel(T0);
+  s2.xp = L.xpSchwelle(4); s2.geldCent = 200000;
+  L.bienenKaufen(s2);
+  s2.zuletztGespeichert = T0;
+  L.offlineFortschritt(s2, T0 + 30 * MIN);
+  gleich(s2.bienen.menge, 3, 'Offline: nach 30 Min. sind 3 Gläser Honig produziert');
+  const s3 = L.neuesSpiel(T0);
+  s3.xp = L.xpSchwelle(4); s3.geldCent = 200000;
+  L.bienenKaufen(s3);
+  s3.zuletztGespeichert = T0;
+  const off = L.offlineFortschritt(s3, T0 + 20 * 60 * MIN);
+  gleich(off.gedeckelt, true, 'Offline-Cap 8 Std. greift auch mit Bienenstock');
+  gleich(s3.bienen.menge, 6, 'Offline: Honig bleibt bei max. 6 Gläsern');
+}
+
+/* ---------- Welle 2, Paket 9: Hühnerstall light ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(4);
+  gleich(L.huehnerKaufen(s).ok, false, 'Hühnerstall erst ab Level 5');
+  s.xp = L.xpSchwelle(5);
+  s.geldCent = 300000;
+  gleich(L.huehnerKaufen(s).ok, true, 'Hühnerstall ab Level 5 gekauft');
+  gleich(s.geldCent, 50000, 'Hühnerstall kostet 2.500 €');
+  gleich(L.huehnerKaufen(s).ok, false, 'Zweiter Hühnerstall verboten');
+  gleich(L.eierSammeln(s).ok, false, 'Eier sammeln ohne Eier verboten');
+  L.aktualisiere(s, T0 + 5 * MIN);
+  gleich(s.huehner.menge, 1, 'Nach 5 Min. ist 1 Ei da');
+  L.aktualisiere(s, T0 + 65 * MIN);
+  gleich(s.huehner.menge, 12, 'Eier-Lager ist bei 12 Eiern gedeckelt');
+  const r = L.eierSammeln(s);
+  gleich(r.ok, true, 'Eier einsammeln ok');
+  gleich(s.lager.eier, 12, 'Eier sind jetzt Silo-Ware');
+  gleich(s.huehner.menge, 0, 'Stall nach dem Sammeln leer');
+  // Offline-Produktion
+  const s2 = L.neuesSpiel(T0);
+  s2.xp = L.xpSchwelle(5); s2.geldCent = 300000;
+  L.huehnerKaufen(s2);
+  s2.zuletztGespeichert = T0;
+  L.offlineFortschritt(s2, T0 + 30 * MIN);
+  gleich(s2.huehner.menge, 6, 'Offline: nach 30 Min. sind 6 Eier gelegt');
+}
+
+/* ---------- Welle 2: Honig & Eier als Markt-Waren (Schwankung ja, Boni nein) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.lager.honig = 4;
+  s.lager.eier = 10;
+  gleich(L.siloBestand(s), 14, 'Silo-Bestand zählt Honig und Eier mit');
+  const r = L.verkaufen(s, 'honig', 4, T0);
+  gleich(r.ok, true, 'Honig-Verkauf ok');
+  gleich(r.umsatzCent, 4 * 2500, 'Honig: 4 × 25 € zum Basispreis');
+  const r2 = L.verkaufen(s, 'eier', 'alles', T0);
+  gleich(r2.umsatzCent, 10 * 800, 'Eier: 10 × 8 € zum Basispreis');
+  // Marktschwankung gilt auch für Honig
+  const s2 = L.neuesSpiel(T0);
+  L.aktualisiereMarkt(s2, T0 + L.MARKT_SLOT_MS, () => 0.99);
+  ok(s2.markt.faktoren.honig > 1, 'Marktfaktor für Honig steigt mit');
+  ok(L.marktPreisCent(s2, 'honig', T0 + L.MARKT_SLOT_MS) > 2500, 'Honig-Preis folgt der Markt-Schwankung');
+  // Am Markttag bekommen Honig/Eier KEINEN +25 %-Bonus, Pflanzen schon
+  const blockStart = Math.floor(T0 / L.MARKTTAG_INTERVALL_MS) * L.MARKTTAG_INTERVALL_MS;
+  const tAn = blockStart + 60000;
+  gleich(L.markttagAktiv(tAn), true, 'Vorbedingung: Markttag aktiv');
+  const s3 = L.neuesSpiel(tAn);
+  gleich(L.marktPreisCent(s3, 'honig', tAn), 2500, 'Honig am Markttag: kein Bonus (25 €)');
+  gleich(L.marktPreisCent(s3, 'eier', tAn), 800, 'Eier am Markttag: kein Bonus (8 €)');
+  ok(L.marktPreisCent(s3, 'mais', tAn) > L.PFLANZEN.mais.basisCent, 'Pflanzen bekommen am Markttag weiter ihren Bonus');
+}
+
+/* ---------- Welle 2: Migration eines v3-Spielstands ---------- */
+{
+  const alt = L.neuesSpiel(T0);
+  alt.geldCent = 77700;
+  const roh = JSON.parse(L.exportieren(alt));
+  delete roh.auftraege; delete roh.naechsteAuftragId;
+  delete roh.bienen; delete roh.huehner;
+  delete roh.statistik.auftraegeErfuellt;
+  delete roh.lager.honig; delete roh.lager.eier;
+  delete roh.markt.faktoren.honig; delete roh.markt.faktoren.eier;
+  delete roh.markt.trends.honig; delete roh.markt.trends.eier;
+  const mig = L.importieren(JSON.stringify(roh));
+  ok(mig !== null, 'v3-Spielstand lädt fehlerfrei');
+  gleich(mig.geldCent, 77700, 'Migration Welle 2: Geld bleibt erhalten');
+  ok(Array.isArray(mig.auftraege), 'Migration: Auftragsliste angelegt');
+  gleich(mig.bienen.gekauft, false, 'Migration: Bienenstock nicht gekauft');
+  gleich(mig.huehner.menge, 0, 'Migration: Hühnerstall leer angelegt');
+  gleich(mig.statistik.auftraegeErfuellt, 0, 'Migration: Auftrags-Statistik mit 0 aufgefüllt');
+  gleich(mig.lager.honig, 0, 'Migration: Honig-Lager mit 0 aufgefüllt');
+  gleich(L.marktPreisCent(mig, 'honig', T0), 2500, 'Migration: Honig-Preis berechenbar');
+  gleich(L.siloBestand(mig), 0, 'Migration: Silo-Bestand berechenbar');
+  L.aktualisiere(mig, T0 + 1000);
+  gleich(mig.auftraege.length, 2, 'Migration: Auftragsbrett füllt sich beim ersten Aktualisieren');
+}
+
+/* ---------- Welle 3: Markt hat jetzt 15 Waren (Mehl, Öl, Äpfel dazu) ---------- */
+{
+  gleich(L.ALLE_WAREN_IDS.length, 18, 'Jetzt 18 Waren am Markt (10 Pflanzen + 8 Extra-Waren)');
+  const s = L.neuesSpiel(T0);
+  gleich(L.marktPreisCent(s, 'mehl', T0), 1200, 'Mehl-Basispreis 12 €');
+  gleich(L.marktPreisCent(s, 'oel', T0), 5500, 'Öl-Basispreis 55 €');
+  gleich(L.marktPreisCent(s, 'aepfel', T0), 900, 'Äpfel-Basispreis 9 €');
+  // Am Markttag bekommen Mehl/Öl/Äpfel KEINEN Bonus (wie Honig/Eier)
+  const blockStart = Math.floor(T0 / L.MARKTTAG_INTERVALL_MS) * L.MARKTTAG_INTERVALL_MS;
+  const tAn = blockStart + 60000;
+  gleich(L.markttagAktiv(tAn), true, 'Vorbedingung: Markttag aktiv');
+  const s2 = L.neuesSpiel(tAn);
+  gleich(L.marktPreisCent(s2, 'mehl', tAn), 1200, 'Mehl am Markttag: kein Bonus');
+  gleich(L.marktPreisCent(s2, 'oel', tAn), 5500, 'Öl am Markttag: kein Bonus');
+  gleich(L.marktPreisCent(s2, 'aepfel', tAn), 900, 'Äpfel am Markttag: kein Bonus');
+}
+
+/* ---------- Welle 3, Paket 10: Mühle (10 Weizen → 5 Mehl, 3 Min.) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(L.gebaeudeKaufen(s, 'muehle').ok, false, 'Mühle erst ab Level 5');
+  s.xp = L.xpSchwelle(5);
+  s.geldCent = 399999;
+  gleich(L.gebaeudeKaufen(s, 'muehle').ok, false, 'Mühle ohne genug Geld verboten (4.000 €)');
+  s.geldCent = 400000;
+  gleich(L.gebaeudeKaufen(s, 'muehle').ok, true, 'Mühle ab Level 5 gekauft');
+  gleich(s.geldCent, 0, 'Mühle kostet 4.000 €');
+  gleich(L.gebaeudeKaufen(s, 'muehle').ok, false, 'Zweite Mühle verboten');
+  gleich(L.verarbeitungStatus(s, 'muehle', T0).zustand, 'frei', 'Mühle startet frei');
+  // Start ohne genug Weizen verboten
+  gleich(L.verarbeitungStarten(s, 'muehle', T0).ok, false, 'Verarbeitung ohne Weizen verboten');
+  s.lager.weizen = 25;
+  const r = L.verarbeitungStarten(s, 'muehle', T0);
+  gleich(r.ok, true, 'Mühle: Verarbeitung startet');
+  gleich(s.lager.weizen, 15, '10 Weizen werden sofort verbraucht');
+  gleich(L.verarbeitungStatus(s, 'muehle', T0 + 60000).zustand, 'laeuft', 'Mühle läuft nach 1 Min. noch');
+  gleich(L.verarbeitungStatus(s, 'muehle', T0 + 60000).restMs, 2 * MIN, 'Restzeit nach 1 Min. = 2 Min.');
+  gleich(L.verarbeitungStarten(s, 'muehle', T0 + 60000).ok, false, 'Keine Parallel-Verarbeitung in der Mühle');
+  gleich(L.verarbeitungAbholen(s, 'muehle', T0 + 60000).ok, false, 'Abholen vor Ablauf verboten');
+  gleich(L.verarbeitungStatus(s, 'muehle', T0 + 3 * MIN).zustand, 'fertig', 'Nach 3 Min. ist das Mehl fertig');
+  gleich(L.verarbeitungStarten(s, 'muehle', T0 + 3 * MIN).ok, false, 'Start blockiert, solange Fertiges nicht abgeholt ist');
+  // Silo voll → Abholen blockiert
+  s.lager.mais = 185; // Bestand: 15 Weizen + 185 Mais = 200 = Kapazität
+  gleich(L.siloFrei(s), 0, 'Vorbedingung: Silo voll');
+  gleich(L.verarbeitungAbholen(s, 'muehle', T0 + 3 * MIN).ok, false, 'Abholen bei vollem Silo blockiert');
+  s.lager.mais = 0;
+  const ra = L.verarbeitungAbholen(s, 'muehle', T0 + 3 * MIN);
+  gleich(ra.ok, true, 'Abholen nach Ablauf ok');
+  gleich(ra.menge, 5, '5 Mehl werden übergeben');
+  gleich(s.lager.mehl, 5, 'Mehl ist jetzt Silo-Ware');
+  gleich(L.verarbeitungStatus(s, 'muehle', T0 + 3 * MIN).zustand, 'frei', 'Mühle nach dem Abholen wieder frei');
+  // Mehl verkaufen zum Basispreis
+  const rv = L.verkaufen(s, 'mehl', 5, T0);
+  gleich(rv.umsatzCent, 5 * 1200, 'Mehl: 5 × 12 € = 60 € Umsatz');
+  // Verarbeitung läuft auch „offline" weiter (reine Zeitstempel-Logik)
+  s.lager.weizen = 10;
+  L.verarbeitungStarten(s, 'muehle', T0);
+  L.offlineFortschritt(s, T0 + 10 * MIN);
+  gleich(L.verarbeitungStatus(s, 'muehle', T0 + 10 * MIN).zustand, 'fertig', 'Offline: Mühlen-Timer ist nach 10 Min. längst fertig');
+}
+
+/* ---------- Welle 3, Paket 11: Ölpresse (10 Sonnenblumen → 4 Öl, 5 Min.) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.xp = L.xpSchwelle(5);
+  s.geldCent = 1000000;
+  gleich(L.gebaeudeKaufen(s, 'presse').ok, false, 'Ölpresse erst ab Level 6');
+  s.xp = L.xpSchwelle(6);
+  gleich(L.gebaeudeKaufen(s, 'presse').ok, true, 'Ölpresse ab Level 6 gekauft');
+  gleich(s.geldCent, 1000000 - 600000, 'Ölpresse kostet 6.000 €');
+  s.lager.sonnenblumen = 10;
+  gleich(L.verarbeitungStarten(s, 'presse', T0).ok, true, 'Ölpresse: Verarbeitung startet');
+  gleich(s.lager.sonnenblumen, 0, '10 Sonnenblumen verbraucht');
+  gleich(L.verarbeitungStatus(s, 'presse', T0 + 4 * MIN).zustand, 'laeuft', 'Ölpresse läuft nach 4 Min. noch');
+  gleich(L.verarbeitungStatus(s, 'presse', T0 + 5 * MIN).zustand, 'fertig', 'Öl nach 5 Min. fertig');
+  const r = L.verarbeitungAbholen(s, 'presse', T0 + 5 * MIN);
+  gleich(r.ok, true, 'Öl abholen ok');
+  gleich(s.lager.oel, 4, '4 Öl im Silo');
+  const rv = L.verkaufen(s, 'oel', 'alles', T0);
+  gleich(rv.umsatzCent, 4 * 5500, 'Öl: 4 × 55 € = 220 € Umsatz');
+  // Mühle und Ölpresse sind unabhängig (je Gebäude eine Verarbeitung)
+  s.xp = L.xpSchwelle(6);
+  gleich(L.gebaeudeKaufen(s, 'muehle').ok, true, 'Mühle zusätzlich gekauft');
+  s.lager.weizen = 10; s.lager.sonnenblumen = 10;
+  gleich(L.verarbeitungStarten(s, 'muehle', T0).ok, true, 'Mühle startet');
+  gleich(L.verarbeitungStarten(s, 'presse', T0).ok, true, 'Ölpresse startet parallel zur Mühle (anderes Gebäude)');
+}
+
+/* ---------- Welle 3, Paket 12: Obstbaum (dauerhaft, max. 2) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 10000000;
+  gleich(L.baumPflanzen(s, 2, T0).ok, false, 'Baum auf gepflügtem Feld verboten (nur brach)');
+  gleich(L.baumPflanzen(s, 3, T0).ok, false, 'Baum auf wachsendem Feld verboten');
+  gleich(L.baumPflanzen(s, 9, T0).ok, false, 'Baum auf fremdem Feld verboten');
+  const geldVorher = s.geldCent;
+  gleich(L.baumPflanzen(s, 1, T0).ok, true, 'Apfelbaum auf Feld 1 gepflanzt');
+  gleich(s.geldCent, geldVorher - 300000, 'Apfelbaum kostet 3.000 €');
+  gleich(s.felder[0].zustand, 'baum', 'Feld 1 ist jetzt ein Baum-Feld');
+  gleich(L.baumAnzahl(s), 1, '1 Apfelbaum auf dem Hof');
+  // Baum-Feld ist für Acker-Aktionen gesperrt
+  gleich(L.pfluegenStarten(s, 1, T0).ok, false, 'Baum-Feld kann nicht gepflügt werden');
+  gleich(L.saeenStarten(s, 1, 'weizen', T0).ok, false, 'Baum-Feld kann nicht besät werden');
+  gleich(L.gewaechshausKaufen(s, 1).ok, false, 'Kein Gewächshaus auf dem Baum-Feld');
+  gleich(L.baumPflanzen(s, 1, T0).ok, false, 'Zweiter Baum auf demselben Feld verboten');
+  // Wachsen 30 Min., dann Reifen alle 15 Min., Cap 6 Äpfel
+  gleich(L.baumGewachsen(s.felder[0], T0 + 29 * MIN), false, 'Nach 29 Min. wächst der Baum noch');
+  L.aktualisiere(s, T0 + 30 * MIN);
+  gleich(L.baumGewachsen(s.felder[0], T0 + 30 * MIN), true, 'Nach 30 Min. ist der Baum ausgewachsen');
+  gleich(s.felder[0].baum.reif, 0, 'Direkt nach dem Wachsen noch keine Äpfel');
+  L.aktualisiere(s, T0 + 45 * MIN);
+  gleich(s.felder[0].baum.reif, 6, 'Nach weiteren 15 Min. sind 6 Äpfel reif');
+  L.aktualisiere(s, T0 + 180 * MIN);
+  gleich(s.felder[0].baum.reif, 6, 'Cap: es hängen nie mehr als 6 Äpfel (kein Weiterreifen)');
+  // Silo voll → Ernten blockiert
+  s.lager.weizen = 200;
+  gleich(L.aepfelErnten(s, 1).ok, false, 'Äpfel ernten bei vollem Silo blockiert');
+  s.lager.weizen = 0;
+  const r = L.aepfelErnten(s, 1);
+  gleich(r.ok, true, 'Äpfel ernten ok');
+  gleich(r.menge, 6, '6 Äpfel geerntet');
+  gleich(s.lager.aepfel, 6, 'Äpfel sind Silo-Ware');
+  gleich(s.felder[0].baum.reif, 0, 'Baum nach der Ernte leer');
+  // Der Baum hat weiterproduziert: nach dem späten Ernten ist der nächste Satz sofort reif
+  L.aktualisiere(s, T0 + 181 * MIN);
+  gleich(s.felder[0].baum.reif, 6, 'Nächster Satz ist nach dem Ernten wieder reif (Baum produziert weiter)');
+  // Äpfel verkaufen
+  const rv = L.verkaufen(s, 'aepfel', 'alles', T0);
+  gleich(rv.umsatzCent, 6 * 900, 'Äpfel: 6 × 9 € = 54 € Umsatz');
+  // Maximal 2 Bäume
+  L.feldKaufen(s); // Feld 4
+  gleich(L.baumPflanzen(s, 4, T0).ok, true, 'Zweiter Apfelbaum auf Feld 4');
+  L.feldKaufen(s); // Feld 5
+  gleich(L.baumPflanzen(s, 5, T0).ok, false, 'Dritter Apfelbaum verboten (max. 2)');
+  // Offline: Baum reift auch mit 8-h-Cap weiter
+  const s2 = L.neuesSpiel(T0);
+  s2.geldCent = 1000000;
+  L.baumPflanzen(s2, 1, T0);
+  s2.zuletztGespeichert = T0;
+  L.offlineFortschritt(s2, T0 + 60 * MIN);
+  gleich(s2.felder[0].baum.reif, 6, 'Offline: nach 60 Min. hängen 6 reife Äpfel');
+}
+
+/* ---------- Welle 3, Paket 13: Gewächshaus (+30 %, Wetter egal) ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 499999;
+  gleich(L.gewaechshausKaufen(s, 3).ok, false, 'Gewächshaus ohne genug Geld verboten (5.000 €)');
+  s.geldCent = 500000;
+  gleich(L.gewaechshausKaufen(s, 3).ok, true, 'Gewächshaus gekauft');
+  gleich(s.geldCent, 0, 'Gewächshaus kostet 5.000 €');
+  gleich(L.gewaechshausKaufen(s, 3).ok, false, 'Zweites Gewächshaus auf demselben Feld verboten');
+  // Tempo-Vergleich je Wetterlage: Haus-Feld läuft immer mit Faktor 1,3
+  function tempoVergleich(wetterId) {
+    let slot = 0;
+    while (L.wetterFuerSlot(slot).id !== wetterId) slot++;
+    const basis = slot * L.WETTER_SLOT_MS;
+    const a = L.neuesSpiel(basis); // normales Feld 3
+    const b = L.neuesSpiel(basis);
+    b.felder[2].gewaechshaus = true; // Haus-Feld 3
+    L.aktualisiere(a, basis + 60000);
+    L.aktualisiere(b, basis + 60000);
+    return { normal: a.felder[2].fortschrittMs, haus: b.felder[2].fortschrittMs };
+  }
+  const sonne = tempoVergleich('sonne');
+  gleich(sonne.normal, 60000, 'Sonne: normales Feld wächst mit Faktor 1,0');
+  gleich(sonne.haus, 78000, 'Sonne: Gewächshaus-Feld wächst mit Faktor 1,3 (+30 %)');
+  const duerre = tempoVergleich('duerre');
+  gleich(duerre.normal, 48000, 'Dürre: normales Feld wächst mit Faktor 0,8');
+  gleich(duerre.haus, 78000, 'Dürre: Gewächshaus ignoriert die Dürre (weiter 1,3)');
+  const regen = tempoVergleich('regen');
+  gleich(regen.normal, 72000, 'Regen: normales Feld wächst mit Faktor 1,2');
+  gleich(regen.haus, 78000, 'Regen: Gewächshaus bleibt bei konstant 1,3 (kein Regen-Boost obendrauf)');
+  // Gewächshaus bleibt im Spielstand gespeichert
+  const s2 = L.neuesSpiel(T0);
+  s2.felder[1].gewaechshaus = true;
+  const s2b = L.importieren(L.exportieren(s2));
+  gleich(s2b.felder[1].gewaechshaus, true, 'Gewächshaus übersteht Export/Import');
+}
+
+/* ---------- Welle 3, Paket 14: Zufalls-Funde bei der Ernte ---------- */
+{
+  function rngQueue(w) { let i = 0; return function () { return i < w.length ? w[i++] : 0.5; }; }
+  // Vorbereiten: Tutorial-Weizen erntereif machen und Ernte starten (Standard-Zufall 0,5)
+  function ernteVorbereiten(s) {
+    const t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+    L.erntenStarten(s, 3, t);
+    return s.felder[2].aktion.ende;
+  }
+  // Kein Fund bei normalem Wurf
+  {
+    const s = L.neuesSpiel(T0);
+    const ende = ernteVorbereiten(s);
+    L.aktualisiere(s, ende);
+    gleich(s.statistik.schaetze, 0, 'Ohne Glückswurf kein Fund');
+  }
+  // Alte Münze: +50 € sofort
+  {
+    const s = L.neuesSpiel(T0);
+    const ende = ernteVorbereiten(s);
+    const geldVorher = s.geldCent;
+    const ev = L.aktualisiere(s, ende, rngQueue([0.01, 0.0]));
+    ok(ev.some(e => e.typ === 'fund' && e.fundId === 'muenze'), 'Fund-Ereignis „Alte Münze" wird gemeldet');
+    // +50 € Münze und +50 € Album-Bonus (Runde 2: erster Weizen wird gesammelt)
+    gleich(s.geldCent, geldVorher + 5000 + 5000, 'Alte Münze: +50 € sofort (+ Album-Bonus)');
+    gleich(s.statistik.schaetze, 1, 'Statistik: 1 gefundener Schatz');
+  }
+  // Vogelscheuche: nächstes Säen gratis
+  {
+    const s = L.neuesSpiel(T0);
+    const ende = ernteVorbereiten(s);
+    const ev = L.aktualisiere(s, ende, rngQueue([0.01, 0.5]));
+    ok(ev.some(e => e.typ === 'fund' && e.fundId === 'vogelscheuche'), 'Fund „Vogelscheuche" wird gemeldet');
+    gleich(s.funde.naechstesSaenGratis, true, 'Vogelscheuche: Gratis-Säen ist aktiv');
+    const geldVorher = s.geldCent;
+    const r = L.saeenStarten(s, 2, 'weizen', ende); // Feld 2 ist gepflügt
+    gleich(r.ok, true, 'Säen mit Vogelscheuche ok');
+    gleich(r.gratis, true, 'Säen war gratis');
+    gleich(s.geldCent, geldVorher, 'Gratis-Säen kostet kein Saatgut-Geld');
+    gleich(s.funde.naechstesSaenGratis, false, 'Vogelscheuche nach dem Säen verbraucht');
+  }
+  // Glücksklee: nächster Verkauf +10 %
+  {
+    const s = L.neuesSpiel(T0);
+    const ende = ernteVorbereiten(s);
+    const ev = L.aktualisiere(s, ende, rngQueue([0.01, 0.99]));
+    ok(ev.some(e => e.typ === 'fund' && e.fundId === 'gluecksklee'), 'Fund „Glücksklee" wird gemeldet');
+    gleich(s.lager.weizen, 9, 'Ernte liegt im Silo (9 Weizen)');
+    const preis = L.marktPreisCent(s, 'weizen', ende);
+    const basisUmsatz = 9 * preis;
+    const bonus = Math.round(basisUmsatz * 0.10);
+    const r = L.verkaufen(s, 'weizen', 9, ende);
+    gleich(r.fundBonusCent, bonus, 'Glücksklee: +10 % Bonus auf den Verkauf');
+    gleich(r.umsatzCent, basisUmsatz + bonus, 'Umsatz enthält den Glücksklee-Bonus');
+    gleich(s.funde.naechsterVerkaufBonus, false, 'Glücksklee nach dem Verkauf verbraucht');
+    s.lager.mais = 4;
+    const r2 = L.verkaufen(s, 'mais', 4, ende);
+    gleich(r2.fundBonusCent, 0, 'Zweiter Verkauf ohne Glücksklee-Bonus');
+  }
+  // Äpfel-Ernte (und Honig/Eier) geben KEINE Funde
+  {
+    const s = L.neuesSpiel(T0);
+    s.geldCent = 1000000;
+    L.baumPflanzen(s, 1, T0);
+    L.aktualisiere(s, T0 + 45 * MIN);
+    gleich(L.aepfelErnten(s, 1).ok, true, 'Äpfel geerntet');
+    gleich(s.statistik.schaetze, 0, 'Äpfel-Ernte zählt keine Funde');
+  }
+}
+
+/* ---------- Welle 3: 5 neue Erfolge (Liste wächst auf 15) ---------- */
+{
+  gleich(L.ERFOLGE.length, 15, 'Jetzt 15 Erfolge');
+  const s = L.neuesSpiel(T0);
+  const hat = id => L.erfolgePruefen(s).find(e => e.id === id).erreicht;
+  gleich(hat('auftrag-1'), false, 'Erfolg „Dorfliebling" am Anfang offen');
+  s.statistik.auftraegeErfuellt = 1;
+  gleich(hat('auftrag-1'), true, 'Erfolg „Dorfliebling" nach dem 1. Auftrag');
+  s.statistik.auftraegeErfuellt = 10;
+  gleich(hat('auftrag-10'), true, 'Erfolg „Stamm-Lieferant" nach 10 Aufträgen');
+  s.lager.honig = 2;
+  L.verkaufen(s, 'honig', 1, T0);
+  gleich(hat('honig-verkauf'), true, 'Erfolg „Süßes Geschäft" nach dem 1. Honig-Verkauf');
+  s.xp = L.xpSchwelle(5); s.geldCent = 1000000;
+  L.gebaeudeKaufen(s, 'muehle');
+  gleich(hat('muehle-gebaut'), true, 'Erfolg „Müller" nach dem Mühlen-Bau');
+  L.baumPflanzen(s, 1, T0);
+  gleich(hat('baum-1'), true, 'Erfolg „Obstbauer" nach dem 1. Apfelbaum');
+}
+
+/* ---------- Welle 3: Migration eines v4-Spielstands ---------- */
+{
+  const alt = L.neuesSpiel(T0);
+  alt.geldCent = 88800;
+  const roh = JSON.parse(L.exportieren(alt));
+  delete roh.verarbeitung; delete roh.funde;
+  delete roh.statistik.schaetze; delete roh.statistik.honigVerkauft;
+  ['mehl', 'oel', 'aepfel'].forEach(id => {
+    delete roh.lager[id]; delete roh.markt.faktoren[id]; delete roh.markt.trends[id];
+  });
+  roh.felder.forEach(f => { delete f.baum; delete f.gewaechshaus; });
+  const mig = L.importieren(JSON.stringify(roh));
+  ok(mig !== null, 'v4-Spielstand lädt fehlerfrei');
+  gleich(mig.geldCent, 88800, 'Migration Welle 3: Geld bleibt erhalten');
+  gleich(mig.verarbeitung.muehle.gekauft, false, 'Migration: Mühle nicht gekauft angelegt');
+  gleich(mig.verarbeitung.presse.laeuftBis, 0, 'Migration: Ölpresse frei angelegt');
+  gleich(mig.funde.naechstesSaenGratis, false, 'Migration: keine aktiven Fund-Boni');
+  gleich(mig.lager.mehl, 0, 'Migration: Mehl-Lager mit 0 aufgefüllt');
+  gleich(mig.lager.aepfel, 0, 'Migration: Äpfel-Lager mit 0 aufgefüllt');
+  gleich(L.marktPreisCent(mig, 'oel', T0), 5500, 'Migration: Öl-Preis berechenbar');
+  ok(mig.felder.every(f => f.baum === null && f.gewaechshaus === false), 'Migration: Felder ohne Baum/Gewächshaus');
+  gleich(mig.statistik.schaetze, 0, 'Migration: Schatz-Zähler mit 0 aufgefüllt');
+  L.aktualisiere(mig, T0 + 1000);
+  ok(true, 'Migration: Aktualisieren läuft fehlerfrei');
+}
+
+/* ---------- Runde 2, Pakete 8 & 9: Bäckerei & Marmeladen-Kocher ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 100000000;
+  gleich(L.gebaeudeKaufen(s, 'baeckerei').ok, false, 'Bäckerei vor Level 7 gesperrt');
+  s.xp = L.xpSchwelle(6); // Level 6
+  gleich(L.gebaeudeKaufen(s, 'kocher').ok, true, 'Marmeladen-Kocher ab Level 6 kaufbar');
+  gleich(s.geldCent, 100000000 - 500000, 'Marmeladen-Kocher kostet 5.000 €');
+  gleich(L.gebaeudeKaufen(s, 'baeckerei').ok, false, 'Bäckerei auf Level 6 noch gesperrt');
+  s.xp = L.xpSchwelle(7); // Level 7
+  gleich(L.gebaeudeKaufen(s, 'baeckerei').ok, true, 'Bäckerei ab Level 7 kaufbar');
+  // Rezept Kocher: 6 Erdbeeren → 3 Marmelade in 6 Min. (Balancing laut Datei-Empfehlung)
+  s.lager.erdbeeren = 10;
+  gleich(L.verarbeitungStarten(s, 'kocher', T0).ok, true, 'Marmelade-Produktion startet');
+  gleich(s.lager.erdbeeren, 4, '6 Erdbeeren verbraucht');
+  gleich(L.verarbeitungStatus(s, 'kocher', T0 + 5 * MIN).zustand, 'laeuft', 'Kocher läuft nach 5 Min. noch');
+  gleich(L.verarbeitungStatus(s, 'kocher', T0 + 6 * MIN).zustand, 'fertig', 'Marmelade nach 6 Min. fertig');
+  const ak = L.verarbeitungAbholen(s, 'kocher', T0 + 6 * MIN);
+  gleich(ak.ok, true, 'Marmelade abholbar');
+  gleich(s.lager.marmelade, 3, '3 Marmelade im Silo');
+  gleich(ak.albumNeu, true, 'Marmelade erstmals im Album gesammelt');
+  gleich(L.marktPreisCent(s, 'marmelade', T0), 5500, 'Marmelade-Basispreis 55 € (über Rohwert der Erdbeeren)');
+  // Rezept Bäckerei: 5 Mehl → 3 Brot in 4 Min.
+  s.lager.mehl = 7;
+  gleich(L.verarbeitungStarten(s, 'baeckerei', T0).ok, true, 'Backen startet');
+  gleich(s.lager.mehl, 2, '5 Mehl verbraucht');
+  gleich(L.verarbeitungStarten(s, 'baeckerei', T0 + MIN).ok, false, 'Keine Parallel-Verarbeitung in der Bäckerei');
+  const ab = L.verarbeitungAbholen(s, 'baeckerei', T0 + 4 * MIN);
+  gleich(ab.ok, true, 'Brot nach 4 Min. abholbar');
+  gleich(s.lager.brot, 3, '3 Brot im Silo');
+  gleich(L.marktPreisCent(s, 'brot', T0), 3000, 'Brot-Basispreis 30 €');
+  const vb = L.verkaufen(s, 'brot', 3, T0);
+  gleich(vb.ok, true, 'Brot ist verkaufbar');
+  gleich(s.lager.brot, 0, 'Brot verkauft');
+  // Gebäudeübergreifend darf parallel laufen (Mühle startet, während die Bäckerei frei ist)
+  L.gebaeudeKaufen(s, 'muehle');
+  s.lager.weizen = 30; s.lager.mehl = 20;
+  gleich(L.verarbeitungStarten(s, 'muehle', T0).ok, true, 'Mühle startet');
+  gleich(L.verarbeitungStarten(s, 'baeckerei', T0).ok, true, 'Bäckerei startet parallel zur Mühle');
+}
+
+/* ---------- Runde 2, Paket 11: Weinreben ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 100000000;
+  gleich(L.rebenPflanzen(s, 2, T0).ok, false, 'Reben nur auf brachem Feld (Feld 2 ist gepflügt)');
+  gleich(L.rebenPflanzen(s, 1, T0).ok, true, 'Reben auf Feld 1 pflanzbar');
+  gleich(s.geldCent, 100000000 - 450000, 'Weinreben kosten 4.500 €');
+  gleich(s.felder[0].zustand, 'reben', 'Feld 1 ist jetzt ein Weinberg');
+  gleich(L.pfluegenStarten(s, 1, T0).ok, false, 'Auf Reben-Feld kein Pflügen');
+  gleich(L.baumPflanzen(s, 1, T0).ok, false, 'Auf Reben-Feld kein Apfelbaum');
+  L.aktualisiere(s, T0 + 44 * MIN);
+  gleich(s.felder[0].reben.reif, 0, 'Nach 44 Min. noch keine Trauben');
+  gleich(L.rebenGewachsen(s.felder[0], T0 + 45 * MIN), true, 'Reben nach 45 Min. ausgewachsen');
+  L.aktualisiere(s, T0 + 65 * MIN);
+  gleich(s.felder[0].reben.reif, 5, 'Nach 45 + 20 Min. sind 5 Trauben reif');
+  L.aktualisiere(s, T0 + 200 * MIN);
+  gleich(s.felder[0].reben.reif, 5, 'Es hängt immer nur ein Satz (Cap 5 Trauben)');
+  const geldV = s.geldCent;
+  const rt = L.traubenErnten(s, 1);
+  gleich(rt.ok, true, 'Trauben erntbar');
+  gleich(s.lager.trauben, 5, '5 Trauben im Silo');
+  gleich(rt.albumNeu, true, 'Trauben erstmals im Album gesammelt');
+  gleich(s.geldCent, geldV + 5000, 'Album-Bonus +50 € für erste Trauben');
+  gleich(L.marktPreisCent(s, 'trauben', T0), 1400, 'Trauben-Basispreis 14 €');
+  // Limit: 2 Reben-Felder, getrennt vom Apfelbaum-Limit gezählt
+  s.felderBesitz = 5;
+  gleich(L.rebenPflanzen(s, 4, T0).ok, true, 'Zweiter Weinberg pflanzbar');
+  gleich(L.rebenPflanzen(s, 5, T0).ok, false, 'Dritter Weinberg über dem Reben-Limit');
+  gleich(L.rebenAnzahl(s), 2, 'Genau 2 Weinberge');
+  gleich(L.baumPflanzen(s, 5, T0).ok, true, 'Apfelbaum zusätzlich zu 2 Weinbergen möglich (getrennte Limits)');
+}
+
+/* ---------- Runde 2, Paket 10: Kompost-Tonne ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 100000000;
+  gleich(L.kompostKaufen(s).ok, false, 'Kompost-Tonne vor Level 3 gesperrt');
+  s.xp = L.xpSchwelle(3);
+  gleich(L.kompostKaufen(s).ok, true, 'Kompost-Tonne ab Level 3 kaufbar');
+  gleich(s.geldCent, 100000000 - 120000, 'Kompost-Tonne kostet 1.200 €');
+  s.lager.weizen = 20; s.lager.honig = 10;
+  gleich(L.kompostStarten(s, 'honig', T0).ok, false, 'Honig darf nicht in die Kompost-Tonne');
+  gleich(L.kompostStarten(s, 'mehl', T0).ok, false, 'Verarbeitete Ware darf nicht in die Kompost-Tonne');
+  gleich(L.kompostStarten(s, 'eier', T0).ok, false, 'Eier dürfen nicht in die Kompost-Tonne');
+  gleich(L.kompostStarten(s, 'weizen', T0).ok, true, 'Kompost-Produktion mit Weizen startet');
+  gleich(s.lager.weizen, 12, '8 Weizen verbraucht');
+  gleich(L.kompostStatus(s, T0 + 4 * MIN).zustand, 'laeuft', 'Kompost produziert noch (8 Min. Dauer)');
+  gleich(L.kompostStarten(s, 'weizen', T0 + MIN).ok, false, 'Keine Parallel-Produktion in der Tonne');
+  L.aktualisiere(s, T0 + 8 * MIN);
+  gleich(s.kompost.lager, 1, 'Nach 8 Min. liegt 1 Kompost im Lager');
+  gleich(L.kompostStatus(s, T0 + 8 * MIN).zustand, 'frei', 'Tonne nach der Produktion wieder frei');
+  // Mit Kompost düngen (gratis): Feld 1 frisch besäen und düngen
+  const t = T0 + 8 * MIN;
+  L.pfluegenStarten(s, 1, t);
+  let t2 = warteAktionFertig(s, t, 1, 60000);
+  L.saeenStarten(s, 1, 'weizen', t2);
+  t2 = warteAktionFertig(s, t2, 1, 60000);
+  gleich(s.felder[0].zustand, 'wachsend', 'Feld 1 wächst für den Kompost-Dünger-Test');
+  const geldV = s.geldCent;
+  gleich(L.duengenMitKompost(s, 1).ok, true, 'Mit Kompost düngen klappt');
+  gleich(s.felder[0].geduengt, true, 'Feld ist per Kompost gedüngt (+50 %)');
+  gleich(s.kompost.lager, 0, '1 Kompost verbraucht');
+  gleich(s.geldCent, geldV, 'Kompost-Düngung kostet kein Geld');
+  gleich(L.duengenMitKompost(s, 1).ok, false, 'Ohne Kompost kein Kompost-Düngen (und Feld schon gedüngt)');
+  // Lager-Limit: bei 5 Kompost keine neue Produktion
+  s.kompost.lager = 5;
+  s.lager.weizen = 30;
+  gleich(L.kompostStarten(s, 'weizen', t2).ok, false, 'Kompost-Lager voll (max. 5) – keine neue Produktion');
+}
+
+/* ---------- Runde 2, Paket 3: Tagesgeschenk ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  const info = L.geschenkInfo(s, T0);
+  gleich(info.verfuegbar, true, 'Geschenk am ersten Tag verfügbar');
+  gleich(info.tag, 1, 'Reihe startet bei Tag 1');
+  gleich(info.geldCent, 2500, 'Tag 1: 25 €');
+  gleich(L.geschenkAbholen(s, T0).ok, true, 'Geschenk abholbar');
+  gleich(s.geldCent, 50000 + 2500, '25 € gutgeschrieben');
+  gleich(L.geschenkAbholen(s, T0 + 60 * 1000).ok, false, 'Nur ein Geschenk pro Tag');
+  const info2 = L.geschenkInfo(s, T0 + 25 * 60 * MIN);
+  gleich(info2.verfuegbar, true, 'Am nächsten Tag wieder verfügbar');
+  gleich(info2.tag, 2, 'Reihe geht mit Tag 2 weiter');
+  gleich(info2.geldCent, 3500, 'Tag 2: 35 €');
+  const info3 = L.geschenkInfo(s, T0 + 6 * 24 * 60 * MIN);
+  gleich(info3.tag, 2, 'Kein Streak-Verlust: Reihe pausiert bei ausgelassenen Tagen');
+  // Tage 2 bis 7 an Folgetagen abholen → Tag 7 bringt die Gratis-Düngung
+  let t = T0;
+  for (let tag = 2; tag <= 7; tag++) {
+    t += 25 * 60 * MIN;
+    const rr = L.geschenkAbholen(s, t);
+    gleich(rr.ok, true, 'Geschenk Tag ' + tag + ' abholbar');
+    gleich(rr.tag, tag, 'Reihe ist bei Tag ' + tag);
+  }
+  gleich(s.geschenk.gratisDuengungen, 1, 'Tag 7 bringt 1× Gratis-Düngung');
+  gleich(s.geldCent, 50000 + 2500 + 3500 + 5000 + 6500 + 8000 + 10000 + 15000, 'Geschenk-Reihe summiert sich auf 505 €');
+  // Gratis-Düngung wird beim normalen Düngen zuerst verbraucht
+  L.aktualisiere(s, t); // Spielstand auf die Testzeit synchronisieren
+  L.saeenStarten(s, 2, 'weizen', t);
+  L.aktualisiere(s, t + 30000);
+  gleich(s.felder[1].zustand, 'wachsend', 'Feld 2 wächst für den Dünger-Test');
+  const geldV = s.geldCent;
+  const rd = L.duengen(s, 2);
+  gleich(rd.ok, true, 'Düngen klappt');
+  gleich(rd.gratis, true, 'Gratis-Düngung wurde genutzt');
+  gleich(s.geldCent, geldV, 'Gratis-Düngung kostet kein Geld');
+  gleich(s.geschenk.gratisDuengungen, 0, 'Gratis-Düngung verbraucht');
+  // Nach Tag 7 wiederholt sich die Reihe
+  const info4 = L.geschenkInfo(s, t + 25 * 60 * MIN);
+  gleich(info4.tag, 1, 'Nach Tag 7 wiederholt sich die Reihe');
+  gleich(info4.geldCent, 2500, 'Wiederholung startet mit 25 €');
+}
+
+/* ---------- Runde 2, Paket 7: Erntehelfer ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 100000000;
+  gleich(L.helferAktiv(s, T0), false, 'Helfer startet inaktiv');
+  gleich(L.helferAnheuern(s, T0).ok, true, 'Helfer anheuerbar');
+  gleich(s.geldCent, 100000000 - 15000, 'Helfer kostet 150 €');
+  gleich(L.helferAktiv(s, T0 + 29 * MIN), true, 'Helfer arbeitet nach 29 Min. noch');
+  gleich(L.helferAktiv(s, T0 + 31 * MIN), false, 'Helfer ist nach 30 Min. fertig');
+  L.helferAnheuern(s, T0); L.helferAnheuern(s, T0); L.helferAnheuern(s, T0);
+  gleich(L.helferAktiv(s, T0 + 119 * MIN), true, 'Nach 4× Anheuern: volle 2 Std. Arbeitszeit');
+  gleich(L.helferAnheuern(s, T0).ok, false, 'Mehr als 2 Std. am Stück geht nicht');
+  // Helfer erntet ein erntereifes Feld – ohne Zufalls-Funde
+  const s2 = L.neuesSpiel(T0);
+  const t = warteBisZustand(s2, T0, 3, 'erntereif', 200000);
+  s2.geldCent = 100000000;
+  L.helferAnheuern(s2, t);
+  const erntenVorher = s2.statistik.ernten;
+  L.aktualisiere(s2, t + 5000, () => 0); // rng 0 würde bei eigener Ernte einen Fund auslösen
+  gleich(s2.statistik.ernten, erntenVorher + 1, 'Helfer hat das reife Feld geerntet');
+  ok(s2.lager.weizen > 0, 'Helfer-Ernte liegt im Silo');
+  gleich(s2.statistik.schaetze, 0, 'Helfer löst KEINE Zufalls-Funde aus');
+  gleich(s2.felder[2].zustand, 'brach', 'Feld nach Helfer-Ernte wieder brach');
+  // Ohne Helfer bleibt die Ernte stehen
+  const s3 = L.neuesSpiel(T0);
+  const t3 = warteBisZustand(s3, T0, 3, 'erntereif', 200000);
+  L.aktualisiere(s3, t3 + 5000);
+  gleich(s3.felder[2].zustand, 'erntereif', 'Ohne Helfer bleibt die Ernte stehen');
+  // Helfer holt fertige Verarbeitung ab und sammelt Honig/Eier ein
+  const s4 = L.neuesSpiel(T0);
+  s4.geldCent = 100000000; s4.xp = L.xpSchwelle(7);
+  L.gebaeudeKaufen(s4, 'muehle');
+  s4.lager.weizen = 30;
+  L.verarbeitungStarten(s4, 'muehle', T0);
+  s4.bienen = { gekauft: true, menge: 3, fortschrittMs: 0 };
+  s4.huehner = { gekauft: true, menge: 4, fortschrittMs: 0 };
+  L.helferAnheuern(s4, T0);
+  L.aktualisiere(s4, T0 + 4 * MIN);
+  gleich(s4.lager.mehl, 5, 'Helfer hat fertiges Mehl abgeholt');
+  gleich(s4.lager.honig, 3, 'Helfer hat Honig eingesammelt');
+  gleich(s4.lager.eier, 4, 'Helfer hat Eier eingesammelt');
+}
+
+/* ---------- Runde 2, Paket 2: Sammel-Aktionen ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  s.geldCent = 100000000;
+  let t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  s.felder[0].zustand = 'gepfluegt';
+  L.saeenStarten(s, 1, 'mais', t);
+  t = warteAktionFertig(s, t, 1, 60000);
+  t = warteBisZustand(s, t, 1, 'erntereif', 400000);
+  gleich(s.felder[0].zustand, 'erntereif', 'Feld 1 (Mais) ist erntereif');
+  gleich(s.felder[2].zustand, 'erntereif', 'Feld 3 (Weizen) ist erntereif');
+  const r = L.alleErnten(s, t, () => 0.5);
+  gleich(r.geerntet, 2, 'Sammel-Ernte erntet beide Felder');
+  gleich(r.uebersprungenSilo, 0, 'Nichts wegen Silo übersprungen');
+  ok(s.lager.weizen > 0 && s.lager.mais > 0, 'Beide Ernten im Silo');
+  // Fund fällt auch bei der Sammel-Ernte an (eigene Ernte)
+  const s2 = L.neuesSpiel(T0);
+  const t2 = warteBisZustand(s2, T0, 3, 'erntereif', 200000);
+  const r2 = L.alleErnten(s2, t2, () => 0);
+  gleich(r2.geerntet, 1, 'Sammel-Ernte: ein Feld geerntet');
+  gleich(r2.funde, 1, 'Sammel-Ernte: Fund fällt an (eigene Ernte)');
+  gleich(s2.statistik.schaetze, 1, 'Fund wird in der Statistik gezählt');
+  // Silo voll → Feld bleibt stehen und wird gemeldet
+  const s3 = L.neuesSpiel(T0);
+  const t3 = warteBisZustand(s3, T0, 3, 'erntereif', 200000);
+  s3.lager.mais = 195; // Silo (200) fast voll: Weizen-Ernte (9 Stück) passt nicht mehr
+  const r3 = L.alleErnten(s3, t3, () => 0.5);
+  gleich(r3.geerntet, 0, 'Silo voll: nichts geerntet');
+  gleich(r3.uebersprungenSilo, 1, 'Silo voll: Feld wird als übersprungen gemeldet');
+  gleich(s3.felder[2].zustand, 'erntereif', 'Silo voll: Feld bleibt erntereif stehen');
+  // Alles abholen: Verarbeitung + Tiere
+  const s4 = L.neuesSpiel(T0);
+  s4.geldCent = 100000000; s4.xp = L.xpSchwelle(7);
+  L.gebaeudeKaufen(s4, 'muehle');
+  s4.lager.weizen = 30;
+  L.verarbeitungStarten(s4, 'muehle', T0);
+  const ra = L.verarbeitungAllesAbholen(s4, T0 + 3 * MIN);
+  gleich(ra.geholt.length, 1, 'Alles abholen: Mühle wird geleert');
+  gleich(s4.lager.mehl, 5, 'Mehl nach Alles-Abholen im Silo');
+  s4.bienen = { gekauft: true, menge: 2, fortschrittMs: 0 };
+  s4.huehner = { gekauft: true, menge: 3, fortschrittMs: 0 };
+  const rt = L.tiereAllesSammeln(s4);
+  gleich(rt.geholt.length, 2, 'Honig & Eier mit einem Knopf eingesammelt');
+  gleich(s4.lager.honig, 2, 'Honig im Silo');
+  gleich(s4.lager.eier, 3, 'Eier im Silo');
+}
+
+/* ---------- Runde 2, Paket 1: Badges & Paket 4: Vorschau / Nächste Sache ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  const t = warteBisZustand(s, T0, 3, 'erntereif', 200000);
+  const b = L.badgesZaehlen(s, t);
+  gleich(b.felder, 1, 'Badge Felder: 1 erntereifes Feld');
+  gleich(b.verarbeitung, 0, 'Badge Verarbeitung: nichts fertig');
+  gleich(b.upgrades, 0, 'Badge Upgrades: kein Honig/Eier da');
+  s.auftraege = [s.auftraege[0]]; // nur ein Auftrag für einen eindeutigen Zähler
+  const a = s.auftraege[0];
+  s.lager[a.pflanze] = a.menge;
+  gleich(L.badgesZaehlen(s, t).auftraege, 1, 'Badge Aufträge: 1 lieferbarer Auftrag');
+  s.bienen = { gekauft: true, menge: 2, fortschrittMs: 0 };
+  gleich(L.badgesZaehlen(s, t).upgrades, 1, 'Badge Upgrades: Honig abholbar zählt ab 1 Glas');
+  // Ernte-Vorschau: Basis, Dünger, Verlust, Endmenge
+  const s2 = L.neuesSpiel(T0);
+  s2.felder[2].geduengt = true;
+  const v = L.ertragVorschau(s2, s2.felder[2]);
+  gleich(v.basisStueck, 10, 'Vorschau: Basis 10 Stück Weizen');
+  gleich(v.geduengt, true, 'Vorschau: Dünger vermerkt');
+  gleich(v.verlustProzent, 10, 'Vorschau: Mähdrescher Stufe 1 = 10 % Verlust');
+  gleich(v.endMenge, Math.round(10 * 1.5 * 0.9), 'Vorschau: Endmenge = Basis × Dünger × (1 − Verlust)');
+  gleich(v.endMenge, L.erwarteterErtrag(s2, s2.felder[2]), 'Vorschau-Endmenge = erwarteterErtrag');
+  // Nächste fertige Sache
+  const n = L.naechsteFertigeSache(s2, T0);
+  ok(n !== null && n.text.indexOf('Weizen') >= 0, 'Nächste Sache: Tutorial-Weizen wird erntereif');
+  const s3 = L.neuesSpiel(T0);
+  s3.felder.forEach(f => { f.zustand = 'brach'; f.pflanze = null; f.gesamtMs = 0; });
+  gleich(L.naechsteFertigeSache(s3, T0), null, 'Nächste Sache: null, wenn gar nichts läuft');
+}
+
+/* ---------- Runde 2, Pakete 5 & 6: Einstellungen & Markt-Ansicht ---------- */
+{
+  const s = L.neuesSpiel(T0);
+  gleich(s.einstellungen.ton, true, 'Standard: Töne an');
+  gleich(s.einstellungen.vibration, true, 'Standard: Vibration an');
+  gleich(s.marktAnsicht.sortierung, 'standard', 'Standard-Sortierung im Markt');
+  gleich(s.marktAnsicht.nurBestand, false, 'Standard: Markt-Filter aus');
+  s.einstellungen.ton = false;
+  s.marktAnsicht.sortierung = 'trend';
+  s.marktAnsicht.nurBestand = true;
+  const kopie = L.importieren(L.exportieren(s));
+  gleich(kopie.einstellungen.ton, false, 'Ton-Einstellung überlebt Export/Import');
+  gleich(kopie.einstellungen.vibration, true, 'Vibrations-Einstellung überlebt Export/Import');
+  gleich(kopie.marktAnsicht.sortierung, 'trend', 'Markt-Sortierung überlebt Export/Import');
+  gleich(kopie.marktAnsicht.nurBestand, true, 'Markt-Filter überlebt Export/Import');
+}
+
+/* ---------- Runde 2, Paket 12: Wochen-Ziele, Sammel-Album, Erntefest ---------- */
+{
+  // Erntefest: die Woche mit Montag 1.12.2025 ist Festwoche, die ab 8.12. nicht
+  gleich(L.erntefestAktiv(Date.UTC(2025, 11, 3, 12)), true, 'Erntefest: 3.12.2025 liegt in der Festwoche (Montag = 1.12.)');
+  gleich(L.erntefestAktiv(Date.UTC(2025, 11, 10, 12)), false, 'Erntefest: 10.12.2025 ist keine Festwoche (Montag = 8.12.)');
+  const s = L.neuesSpiel(T0);
+  const auftrag = { id: 99, auftraggeber: 'Test', pflanze: 'weizen', menge: 10, erstelltAm: T0, ablaufAm: T0 + 60 * MIN };
+  const normal = L.auftragBelohnung(s, auftrag, Date.UTC(2025, 11, 10, 12));
+  const fest = L.auftragBelohnung(s, auftrag, Date.UTC(2025, 11, 3, 12));
+  gleich(normal.bonusProzent, 50, 'Auftrag normal: +50 % Bonus');
+  gleich(fest.bonusProzent, 100, 'Auftrag in der Festwoche: +100 % Bonus');
+  gleich(normal.belohnungCent, Math.round(normal.warenwertCent * 1.5), 'Normale Belohnung = Warenwert × 1,5');
+  gleich(fest.belohnungCent, Math.round(fest.warenwertCent * 2), 'Fest-Belohnung = Warenwert × 2');
+  // Wochen-Schlüssel: T0 (Mi, 17.12.2025 in Berlin) gehört zur Woche ab Mo, 15.12.2025
+  gleich(L.wochenSchluessel(T0), '2025-12-15', 'Wochen-Schlüssel = Montag der Berliner Woche');
+  // Ziele: 3 Stück, pro Woche deterministisch, Belohnung 200–400 €
+  const z1 = L.neuesSpiel(T0); L.aktualisiere(z1, T0 + 1000);
+  gleich(z1.ziele.liste.length, 3, '3 Wochen-Ziele werden erzeugt');
+  gleich(z1.ziele.woche, '2025-12-15', 'Ziele tragen den Wochen-Schlüssel');
+  const z2 = L.neuesSpiel(T0); L.aktualisiere(z2, T0 + 1000);
+  gleich(z1.ziele.liste.map(z => z.typ).join(','), z2.ziele.liste.map(z => z.typ).join(','), 'Ziele sind pro Woche deterministisch (kein Neu-Würfeln)');
+  ok(z1.ziele.liste.every(z => z.belohnungCent >= 20000 && z.belohnungCent <= 40000), 'Ziel-Belohnungen liegen bei 200–400 €');
+  // Ziel erfüllen zahlt automatisch aus
+  const z3 = L.neuesSpiel(T0);
+  L.aktualisiere(z3, T0 + 1000);
+  z3.ziele.liste = [{ typ: 'ernten-felder', ziel: 1, belohnungCent: 30000, xp: 30, ware: null, basis: z3.statistik.ernten, fortschritt: 0, erledigt: false, einheit: 'stueck', text: 'Ernte 1 Feld ab' }];
+  z3.album.gesammelt.weizen = true; // Album-Bonus für diese Messung ausklammern
+  const t3 = warteBisZustand(z3, T0, 3, 'erntereif', 200000);
+  const geldV3 = z3.geldCent;
+  L.erntenStarten(z3, 3, t3);
+  L.aktualisiere(z3, z3.felder[2].aktion.ende);
+  gleich(z3.ziele.liste[0].erledigt, true, 'Ziel nach einer Ernte erfüllt');
+  gleich(z3.geldCent, geldV3 + 30000, 'Ziel-Belohnung +300 € automatisch ausgezahlt');
+  // Wochenwechsel: neue Ziele entstehen, alte verfallen ohne Strafe
+  L.aktualisiere(z3, Date.UTC(2025, 11, 22, 12));
+  gleich(z3.ziele.woche, '2025-12-22', 'Am Montag entstehen neue Wochen-Ziele');
+  gleich(z3.ziele.liste.length, 3, 'Neue Woche = wieder 3 Ziele');
+  // Album: erste Ernte einer Ware +50 €
+  const a1 = L.neuesSpiel(T0);
+  const ta = warteBisZustand(a1, T0, 3, 'erntereif', 200000);
+  const geldA = a1.geldCent;
+  L.erntenStarten(a1, 3, ta);
+  const evA = L.aktualisiere(a1, a1.felder[2].aktion.ende);
+  ok(evA.some(e => e.typ === 'album-neu' && e.ware === 'weizen'), 'Album-Ereignis bei erster Weizen-Ernte');
+  gleich(a1.geldCent, geldA + 5000, 'Album-Bonus +50 € für die erste Ware');
+  gleich(L.albumFortschritt(a1).anzahl, 1, 'Album: 1 von 18 Waren gesammelt');
+  // Album komplett: +50 € + 500 €
+  const a2 = L.neuesSpiel(T0);
+  L.ALLE_WAREN_IDS.forEach(id => { if (id !== 'weizen') a2.album.gesammelt[id] = true; });
+  const ta2 = warteBisZustand(a2, T0, 3, 'erntereif', 200000);
+  const geldA2 = a2.geldCent;
+  L.erntenStarten(a2, 3, ta2);
+  L.aktualisiere(a2, a2.felder[2].aktion.ende);
+  gleich(a2.geldCent, geldA2 + 5000 + 50000, 'Album komplett: +50 € + 500 € Abschluss-Bonus');
+  gleich(L.albumFortschritt(a2).komplett, true, 'Album ist komplett');
+}
+
+/* ---------- Migration: v6-Spielstand (ohne alle Runde-2-Felder) ---------- */
+{
+  const alt = L.neuesSpiel(T0);
+  alt.geldCent = 77700;
+  alt.lager.weizen = 12;
+  const roh = JSON.parse(L.exportieren(alt));
+  delete roh.kompost; delete roh.helfer; delete roh.geschenk; delete roh.ziele;
+  delete roh.album; delete roh.einstellungen; delete roh.marktAnsicht;
+  delete roh.verarbeitung.baeckerei; delete roh.verarbeitung.kocher;
+  ['brot', 'marmelade', 'trauben'].forEach(id => {
+    delete roh.lager[id]; delete roh.markt.faktoren[id]; delete roh.markt.trends[id];
+  });
+  roh.felder.forEach(f => { delete f.reben; });
+  delete roh.statistik.erntenStueck; delete roh.statistik.verkauftStueck; delete roh.statistik.geerntetProWare;
+  const mig = L.importieren(JSON.stringify(roh));
+  ok(mig !== null, 'v6-Spielstand lädt fehlerfrei');
+  gleich(mig.geldCent, 77700, 'Migration Runde 2: Geld bleibt erhalten');
+  gleich(mig.lager.brot, 0, 'Migration: Brot-Lager mit 0 aufgefüllt');
+  gleich(mig.lager.marmelade, 0, 'Migration: Marmeladen-Lager mit 0 aufgefüllt');
+  gleich(mig.lager.trauben, 0, 'Migration: Trauben-Lager mit 0 aufgefüllt');
+  gleich(mig.verarbeitung.baeckerei.gekauft, false, 'Migration: Bäckerei nicht gekauft angelegt');
+  gleich(mig.verarbeitung.kocher.gekauft, false, 'Migration: Marmeladen-Kocher nicht gekauft angelegt');
+  ok(mig.felder.every(f => f.reben === null), 'Migration: Felder ohne Reben');
+  gleich(mig.kompost.gekauft, false, 'Migration: Kompost-Tonne nicht gekauft');
+  gleich(mig.helfer.aktivBis, 0, 'Migration: Helfer inaktiv');
+  gleich(mig.geschenk.tagIndex, 0, 'Migration: Tagesgeschenk bei Tag 1');
+  gleich(mig.einstellungen.ton, true, 'Migration: Töne standardmäßig an');
+  gleich(mig.marktAnsicht.sortierung, 'standard', 'Migration: Markt-Sortierung Standard');
+  gleich(mig.album.gesammelt.weizen, true, 'Migration: Album aus Silo-Bestand gesät (Weizen lag im Silo)');
+  gleich(L.marktPreisCent(mig, 'trauben', T0), 1400, 'Migration: Trauben-Preis berechenbar');
+  L.aktualisiere(mig, T0 + 1000);
+  ok(true, 'Migration Runde 2: Aktualisieren läuft fehlerfrei');
+  gleich(mig.ziele.liste.length, 3, 'Migration: Wochen-Ziele werden nacherzeugt');
+}
+
+console.log('---');
+console.log(checks + ' Checks, ' + fehler + ' Fehler');
+process.exit(fehler ? 1 : 0);

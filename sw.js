@@ -1,10 +1,12 @@
 /* Chantis Farm – Service Worker: App-Dateien offline verfügbar. */
-var CACHE = 'chantis-farm-v7';
+var CACHE = 'chantis-farm-v8';
 var DATEIEN = [
   './',
   'index.html',
   'style.css',
   'logik.js',
+  'three.min.js',
+  'szene3d.js',
   'app.js',
   'manifest.json',
   'icons/icon-192.png',

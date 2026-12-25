@@ -1,0 +1,165 @@
+/* 3D-Test für Chantis Farm – szene3d.js mit echtem Three.js (ohne WebGL:
+   nur der Szenen-Graph wird aufgebaut und geprüft, kein Renderer).
+   Prüft u. a.:
+   - Serpentinen-Mathematik (bahnPosition / bahnDeckung): Weg wächst monoton
+   - Traktor existiert bei laufender Pflug-Aktion, Position folgt dem
+     Aktions-Fortschritt (zwei Zeitpunkte → weiter gefahren, Räder gedreht)
+   - Mähdrescher mit Haspel beim Ernten; Pflanzen schwinden bahnweise
+   - wachsend (grün) vs. erntereif (gold) farblich unterscheidbar
+   - Gewächshaus-Glas transparent, Apfelbaum mit Stamm/Krone/Äpfeln
+   - 12 Treffer-Flächen fürs Raycasting; starte() fällt ohne WebGL auf null zurück
+   Ausführen: node tests/test-3d.js */
+'use strict';
+const path = require('path');
+
+const THREE = require(path.join(__dirname, '..', 'three.min.js'));
+const Farm3D = require(path.join(__dirname, '..', 'szene3d.js'));
+const L = require(path.join(__dirname, '..', 'logik.js'));
+
+let checks = 0, fehler = 0;
+function ok(bedingung, name) {
+  checks++;
+  if (!bedingung) { fehler++; console.log('FEHLER: ' + name); }
+}
+function ungefaehr(a, b, tol) { return Math.abs(a - b) <= tol; }
+
+function findeMesh(wurzel, praedikat) {
+  let gefunden = null;
+  wurzel.traverse(function (o) { if (!gefunden && o.isMesh && praedikat(o)) gefunden = o; });
+  return gefunden;
+}
+
+/* ---------- API & reine Fahr-Mathematik ---------- */
+ok(typeof Farm3D.bahnPosition === 'function' && typeof Farm3D.baueSzene === 'function' && typeof Farm3D.starte === 'function',
+  'Farm3D-API vorhanden (bahnPosition, baueSzene, starte)');
+ok(Farm3D.BAHNEN === 5, '5 Fahrbahnen wie in der 2D-Ansicht');
+
+const p0 = Farm3D.bahnPosition(0);
+ok(p0.bahn === 0 && p0.richtung === 1 && ungefaehr(p0.x01, 0, 0.001), 'Anteil 0: Start in Bahn 0, Richtung +x');
+const p03 = Farm3D.bahnPosition(0.3);
+ok(p03.bahn === 1 && p03.richtung === -1, 'Anteil 0,3: Bahn 1, Rückwärts-Richtung (Serpentine)');
+const pEnde = Farm3D.bahnPosition(0.999);
+ok(pEnde.bahn === 4, 'Anteil ~1: letzte Bahn (4) erreicht');
+
+// Weglänge in normierten Feld-Koordinaten wächst streng monoton mit dem Anteil
+// (Manhattan-Summe: 5 Bahnen à 1,0 in x + 4 Wenden à 0,2 in z = 5,8)
+let wegGesamt = 0, vorher = Farm3D.bahnPosition(0), monoton = true;
+for (let a = 0.02; a <= 1.0001; a += 0.02) {
+  const p = Farm3D.bahnPosition(Math.min(a, 0.9999));
+  const schritt = Math.abs(p.x01 - vorher.x01) + Math.abs(p.z01 - vorher.z01);
+  if (schritt <= 0) monoton = false;
+  wegGesamt += schritt;
+  vorher = p;
+}
+ok(monoton, 'Serpentinen-Weg wächst monoton mit dem Fortschritt');
+ok(wegGesamt > 5.6 && wegGesamt < 5.85, 'Gesamtweg ≈ 5 Bahnen + 4 Wenden (war: ' + wegGesamt.toFixed(2) + ')');
+
+ok(Farm3D.bahnDeckung(0.5, 0) === 1 && Farm3D.bahnDeckung(0.5, 2) === 0.5 && Farm3D.bahnDeckung(0.5, 4) === 0,
+  'bahnDeckung: volle / halbe / leere Bahn korrekt');
+
+/* ---------- Szene: Traktor beim Pflügen ---------- */
+const jetzt0 = Date.now();
+const spiel = L.neuesSpiel(jetzt0);
+spiel.felder[0].aktion = { typ: 'pfluegen', start: jetzt0 - 5000, ende: jetzt0 + 25000 }; // Anteil 1/6
+const bau = Farm3D.baueSzene(THREE, L);
+ok(bau.aktualisiere(spiel, jetzt0) === true, 'Erster Abgleich meldet Änderung');
+ok(bau.trefferMeshes.length === 12, '12 Treffer-Flächen fürs Raycasting (waren: ' + bau.trefferMeshes.length + ')');
+ok(bau.trefferMeshes.every(function (m, i) { return m.userData.feldId === i + 1; }), 'Treffer-Flächen tragen die Feld-IDs 1–12');
+
+const e1 = bau.felder[1];
+ok(!!e1.fahrzeug && e1.fahrzeug.typ === 'traktor', 'Feld 1: Traktor steht auf dem Feld');
+ok(e1.fahrzeug.raeder.length === 4, 'Traktor hat 4 Räder');
+ok(!!findeMesh(e1.fahrzeug.gruppe, function (m) {
+  return m.material && m.material.transparent && m.material.opacity > 0.5 && m.material.opacity < 0.8;
+}), 'Traktor-Kabine hat Glas (halbtransparent)');
+ok(ungefaehr(e1.fahrzeugPos.anteil, 1 / 6, 0.01), 'Fahrzeug-Fortschritt = Aktions-Anteil 1/6 (war: ' + e1.fahrzeugPos.anteil.toFixed(3) + ')');
+ok(e1.fahrzeugPos.bahn === 0, 'Fahrzeug ist in Bahn 0');
+ok(e1.dynamik && e1.dynamik.bahnTeile[0].scale.x > 7, 'Pflügen: Bahn 0 schon großteils gefurcht (Breite ' + e1.dynamik.bahnTeile[0].scale.x.toFixed(1) + ')');
+ok(e1.dynamik && e1.dynamik.bahnTeile[1].scale.x < 0.1, 'Pflügen: Bahn 1 noch unberührt');
+
+const posA = { x: e1.fahrzeug.gruppe.position.x, z: e1.fahrzeug.gruppe.position.z };
+const winkelA = e1.fahrzeug.raeder[0].rotation.z;
+ok(winkelA < 0, 'Räder haben sich schon gedreht (Winkel ' + winkelA.toFixed(2) + ')');
+
+// Zweiter Zeitpunkt: fast fertig → weiter gefahren, Räder weiter gedreht
+bau.aktualisiere(spiel, jetzt0 + 24000); // Anteil 29/30
+const posB = { x: e1.fahrzeug.gruppe.position.x, z: e1.fahrzeug.gruppe.position.z };
+const winkelB = e1.fahrzeug.raeder[0].rotation.z;
+ok(e1.fahrzeugPos.bahn === 4, 'Später: Fahrzeug in der letzten Bahn (4)');
+ok(Math.hypot(posB.x - posA.x, posB.z - posA.z) > 3, 'Fahrzeug ist sichtbar weitergefahren');
+ok(winkelB < winkelA, 'Räder haben sich weiter gedreht (' + winkelA.toFixed(1) + ' → ' + winkelB.toFixed(1) + ')');
+ok(e1.dynamik.bahnTeile[0].scale.x > 9.5, 'Pflügen: Bahn 0 am Ende voll gefurcht');
+
+// Erwartete Position aus der reinen Mathematik gegenprüfen
+const soll = Farm3D.bahnPosition(29 / 30);
+const nutzHalb = Farm3D.FELD_B / 2 - e1.fahrzeug.halbLaenge - 0.2;
+ok(ungefaehr(posB.x, -nutzHalb + soll.x01 * 2 * nutzHalb, 0.01), 'Fahrzeug-x folgt exakt der Serpentinen-Formel');
+ok(ungefaehr(posB.z, (soll.z01 - 0.5) * Farm3D.FELD_T, 0.01), 'Fahrzeug-z folgt exakt der Serpentinen-Formel');
+
+// Aktion vorbei → Fahrzeug verschwindet, Feld ist gepflügt
+spiel.felder[0].aktion = null;
+spiel.felder[0].zustand = 'gepfluegt';
+bau.aktualisiere(spiel, jetzt0 + 30000);
+ok(e1.fahrzeug === null, 'Nach der Aktion steht kein Fahrzeug mehr auf dem Feld');
+
+/* ---------- Szene: Mähdrescher beim Ernten ---------- */
+const spiel2 = L.neuesSpiel(jetzt0);
+spiel2.felder[2].zustand = 'erntereif';
+spiel2.felder[2].fortschrittMs = spiel2.felder[2].gesamtMs;
+spiel2.felder[2].aktion = { typ: 'ernten', start: jetzt0 - 15000, ende: jetzt0 + 15000, pflanze: 'weizen' }; // Anteil 0,5
+const bau2 = Farm3D.baueSzene(THREE, L);
+bau2.aktualisiere(spiel2, jetzt0);
+const e3 = bau2.felder[3];
+ok(!!e3.fahrzeug && e3.fahrzeug.typ === 'maehdrescher', 'Feld 3: Mähdrescher fährt beim Ernten');
+ok(!!e3.fahrzeug.haspel, 'Mähdrescher hat eine Haspel (Schneidwerk)');
+ok(e3.fahrzeug.haspel.rotation.z !== 0, 'Haspel dreht sich beim Fahren');
+ok(e3.dynamik && e3.dynamik.pflanzenBahnen[0].count === 0, 'Ernten bei 50 %: Bahn 0 ist leer geerntet');
+ok(e3.dynamik && e3.dynamik.pflanzenBahnen[2].count === 4, 'Ernten bei 50 %: Bahn 2 ist halb geerntet (4 von 8 Pflanzen)');
+ok(e3.dynamik && e3.dynamik.pflanzenBahnen[4].count === 8, 'Ernten bei 50 %: Bahn 4 steht noch voll');
+
+/* ---------- Wachsend (grün) vs. erntereif (gold) unterscheidbar ---------- */
+const spiel3 = L.neuesSpiel(jetzt0);
+spiel3.felder[0].zustand = 'wachsend';
+spiel3.felder[0].pflanze = 'weizen';
+spiel3.felder[0].gesamtMs = L.PFLANZEN.weizen.wachstumMs;
+spiel3.felder[0].fortschrittMs = spiel3.felder[0].gesamtMs * 0.5;
+const bau3 = Farm3D.baueSzene(THREE, L);
+bau3.aktualisiere(spiel3, jetzt0);
+const ew = bau3.felder[1];
+ok(!!ew.pflanzen, 'Wachsendes Feld hat ein Pflanzen-Objekt in der Szene');
+ok(ew.pflanzen.material.color.getHex() === 0x7fae4c, 'Wachsender Weizen ist grün (#7fae4c)');
+spiel3.felder[0].zustand = 'erntereif';
+spiel3.felder[0].fortschrittMs = spiel3.felder[0].gesamtMs;
+bau3.aktualisiere(spiel3, jetzt0);
+ok(ew.pflanzen.material.color.getHex() === 0xd9a92c, 'Erntereifer Weizen ist golden (#d9a92c)');
+
+/* ---------- Gewächshaus, Apfelbaum, kaufbares Feld ---------- */
+const spiel4 = L.neuesSpiel(jetzt0);
+spiel4.geldCent = 10000000;
+spiel4.felder[1].zustand = 'wachsend';
+spiel4.felder[1].pflanze = 'weizen';
+spiel4.felder[1].gesamtMs = L.PFLANZEN.weizen.wachstumMs;
+spiel4.felder[1].fortschrittMs = 30000;
+spiel4.felder[1].gewaechshaus = true;
+ok(L.baumPflanzen(spiel4, 1, jetzt0 - 60 * 60 * 1000).ok, 'Apfelbaum pflanzen klappt im Teststand');
+spiel4.felder[0].baum.reif = 6;
+const bau4 = Farm3D.baueSzene(THREE, L);
+bau4.aktualisiere(spiel4, jetzt0);
+const eg = bau4.felder[2];
+ok(!!findeMesh(eg.inhalt, function (m) {
+  return m.material && m.material.transparent && ungefaehr(m.material.opacity, 0.30, 0.01);
+}), 'Gewächshaus: halbtransparentes Glas über dem Feld');
+const eb = bau4.felder[1];
+ok(!!findeMesh(eb.inhalt, function (m) { return m.material && m.material.color && m.material.color.getHex() === 0x6d4c33; }),
+  'Apfelbaum: brauner Stamm in der Szene');
+ok(!!findeMesh(eb.inhalt, function (m) { return m.material && m.material.color && m.material.color.getHex() === 0xd23c2a; }),
+  'Apfelbaum: rote Äpfel in der Krone (erntereif)');
+ok(!!bau4.felder[12], 'Auch Feld 12 (kaufbar) hat einen Szenen-Eintrag');
+
+/* ---------- Rückfall: starte() ohne WebGL/Canvas ---------- */
+ok(Farm3D.starte(null, L) === null, 'starte(null) → null (Rückfall auf 2D)');
+ok(Farm3D.starte({}, L) === null, 'starte(Attrappe ohne WebGL) → null (Rückfall auf 2D)');
+
+console.log('---');
+console.log(checks + ' Checks, ' + fehler + ' Fehler');
+process.exit(fehler ? 1 : 0);

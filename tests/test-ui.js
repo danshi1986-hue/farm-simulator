@@ -1,0 +1,310 @@
+/* UI-Smoke-Test für Chantis Farm – 2D-Feldansicht & Traktoren.
+   Lädt index.html in jsdom, ersetzt den Canvas-2D-Kontext durch einen
+   mitschreibenden Ersatz und prüft:
+   - eigene Felder bekommen eine 2D-Leinwand, kaufbare nicht
+   - wachsendes/erntereifes Feld zeigt Pflanzen in den passenden Farben
+   - bei laufender Pflug-Aktion wird ein Traktor gezeichnet (Räder + Körper)
+   - die abgefahrene Bahn-Breite wächst mit dem Aktions-Fortschritt (Serpentine)
+   - beim Ernten fährt der goldene Mähdrescher
+   Ausführen: node tests/test-ui.js */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+let JSDOM = null;
+const kandidaten = ['jsdom',
+  '/home/hatch/workspace/mise-app/node_modules/jsdom',
+  '/home/hatch/workspace/podcast-app/node_modules/jsdom'];
+for (const k of kandidaten) {
+  try { JSDOM = require(k).JSDOM; if (JSDOM) break; } catch (e) { /* nächster Kandidat */ }
+}
+if (!JSDOM) { console.log('FEHLER: jsdom nicht gefunden'); process.exit(1); }
+
+const L = require('../logik.js');
+
+let checks = 0, fehler = 0;
+function ok(bedingung, name) {
+  checks++;
+  if (!bedingung) { fehler++; console.log('FEHLER: ' + name); }
+}
+
+/* ---------- Spielstand vorbereiten: Feld 1 pflügt schon, Feld 3 ist erntereif ---------- */
+const jetzt0 = Date.now();
+const spiel = L.neuesSpiel(jetzt0);
+spiel.felder[0].aktion = { typ: 'pfluegen', start: jetzt0 - 5000, ende: jetzt0 + 25000 };
+spiel.felder[2].zustand = 'erntereif';
+spiel.felder[2].fortschrittMs = spiel.felder[2].gesamtMs;
+spiel.felder[2].befall = true; // Welle 1: Feld 3 hat zusätzlich Blattlaus-Befall
+const spielstandJson = L.exportieren(spiel);
+
+/* ---------- HTML laden (Script-Tags entfernen, Skripte gezielt einspielen) ---------- */
+const basis = path.join(__dirname, '..');
+let html = fs.readFileSync(path.join(basis, 'index.html'), 'utf8');
+html = html.replace(/<script[^>]*><\/script>/g, '');
+const logikCode = fs.readFileSync(path.join(basis, 'logik.js'), 'utf8');
+const appCode = fs.readFileSync(path.join(basis, 'app.js'), 'utf8');
+
+const dom = new JSDOM(html, {
+  url: 'https://farm.local/',
+  runScripts: 'dangerously',
+  pretendToBeVisual: true // aktiviert requestAnimationFrame
+});
+const { window } = dom;
+const { document } = window;
+
+/* ---------- Canvas-Kontext mitschreiben (jsdom hat kein echtes Canvas) ---------- */
+const kontexte = new Map(); // canvas -> { calls: [...], fillStyles: Set }
+function ersatzKontext(canvas) {
+  if (kontexte.has(canvas)) return kontexte.get(canvas).ctx;
+  const eintrag = { calls: [], fillStyles: new Set(), ctx: null };
+  const ctx = {
+    canvas: canvas, fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, globalAlpha: 1,
+    save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
+    beginPath() {}, closePath() {}, clip() {},
+    moveTo() {}, lineTo() {}, arcTo() {}, arc() {}, ellipse() {},
+    roundRect(x, y, b, h) { eintrag.calls.push(['roundRect', x, y, b, h]); },
+    rect(x, y, b, h) { eintrag.calls.push(['rect', x, y, b, h]); },
+    clearRect() { eintrag.calls.push(['clearRect']); },
+    fillRect(x, y, b, h) { eintrag.calls.push(['fillRect', String(this.fillStyle), x, y, b, h]); eintrag.fillStyles.add(String(this.fillStyle)); },
+    strokeRect() { eintrag.calls.push(['strokeRect']); },
+    fill() { eintrag.calls.push(['fill', String(this.fillStyle)]); eintrag.fillStyles.add(String(this.fillStyle)); },
+    stroke() { eintrag.calls.push(['stroke', String(this.strokeStyle)]); }
+  };
+  eintrag.ctx = ctx;
+  kontexte.set(canvas, eintrag);
+  return ctx;
+}
+window.HTMLCanvasElement.prototype.getContext = function () { return ersatzKontext(this); };
+
+window.localStorage.setItem('chantis-farm-v1', spielstandJson);
+window.eval(logikCode);
+window.eval(appCode);
+
+function leinwand(feldId) { return document.querySelector('[data-leinwand="' + feldId + '"]'); }
+function eintrag(feldId) { return kontexte.get(leinwand(feldId)); }
+function warten(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+(async function () {
+  await warten(60);
+
+  /* --- 2D-Leinwände vorhanden --- */
+  const leinwaende = document.querySelectorAll('canvas.feld-leinwand');
+  ok(leinwaende.length === 3, 'Genau 3 eigene Felder haben eine 2D-Leinwand (waren: ' + leinwaende.length + ')');
+  ok(!!leinwand(1) && !!leinwand(2) && !!leinwand(3), 'Leinwände für Feld 1–3 vorhanden');
+  ok(!leinwand(4), 'Kaufbares Feld 4 hat keine Leinwand');
+
+  /* --- v8: 3D-Rückfall – die Testumgebung lädt kein Three.js/WebGL,
+         also muss die 3D-Bühne versteckt bleiben und die 2D-Ansicht gelten --- */
+  ok(typeof window.Farm3D === 'undefined' && typeof window.THREE === 'undefined',
+    'Ohne Three.js bleibt der 2D-Rückfall aktiv (kein Farm3D/THREE geladen)');
+  const wrap3d = document.getElementById('szene3dWrap');
+  ok(!!wrap3d && wrap3d.classList.contains('versteckt'), '3D-Bühne bleibt ohne WebGL versteckt');
+  ok(!!document.getElementById('szene3dLeinwand'), '3D-Leinwand-Element ist vorhanden (für Geräte mit WebGL)');
+
+  /* --- Feld 2 (gepflügt, keine Aktion): Furchen, aber KEIN Traktor --- */
+  const e2 = eintrag(2);
+  ok(e2 && e2.fillStyles.has('#63452c'), 'Feld 2 zeigt dunkle Furchen');
+  ok(e2 && !e2.fillStyles.has('#263238'), 'Feld 2 ohne Aktion: kein Traktor');
+
+  /* --- Feld 3 (erntereif): goldene Pflanzen --- */
+  const e3 = eintrag(3);
+  ok(e3 && e3.fillStyles.has('#d9a92c'), 'Feld 3 (erntereifer Weizen) wird golden gezeichnet');
+  ok(e3 && e3.fillStyles.has('rgba(26,18,8,0.85)'), 'Feld 3 mit Befall: dunkle Blattlaus-Punkte auf der Parzelle');
+  ok(!!document.getElementById('markttagBanner'), 'Markttag-Banner-Element ist vorhanden');
+
+  /* --- Runde 2: Badges, Tagesgeschenk, Nächste-Sache --- */
+  const feldBadge = document.querySelector('.navi-knopf[data-ansicht="felder"] .navi-badge');
+  ok(!!feldBadge && feldBadge.textContent === '1', 'Nav-Badge an „Felder“ zeigt 1 erntereifes Feld');
+  ok(!!document.getElementById('alleErntenKnopf'), '„Alle ernten“-Knopf ist vorhanden');
+  ok(!!document.getElementById('naechsteZeile'), '„Als Nächstes fertig“-Zeile ist vorhanden');
+  const gBanner = document.getElementById('geschenkBanner');
+  ok(gBanner && !gBanner.classList.contains('versteckt'), 'Tagesgeschenk-Banner ist am ersten Tag sichtbar');
+  const geldTextVorher = document.getElementById('geldAnzeige').textContent;
+  document.getElementById('geschenkAbholenKnopf').click();
+  await warten(60);
+  ok(document.getElementById('geldAnzeige').textContent !== geldTextVorher, 'Tagesgeschenk abgeholt: Geldstand steigt');
+  ok(gBanner.classList.contains('versteckt'), 'Tagesgeschenk-Banner verschwindet nach dem Abholen');
+
+  /* --- Feld 1 (Pflügen läuft): Traktor sichtbar --- */
+  const e1 = eintrag(1);
+  ok(e1 && e1.fillStyles.has('#263238'), 'Feld 1: Traktor-Räder gezeichnet (dunkel)');
+  ok(e1 && e1.fillStyles.has('#558b2f'), 'Feld 1: Traktor-Körper gezeichnet (grün)');
+
+  /* --- Serpentine: Bahn-Deckung wächst mit dem Fortschritt --- */
+  function maxBahnBreite(e) {
+    let max = 0;
+    e.calls.forEach(c => { if (c[0] === 'rect') max = Math.max(max, c[3]); });
+    return max;
+  }
+  const breiteA = maxBahnBreite(e1);
+  e1.calls.length = 0; // nur neue Rahmen betrachten
+  await warten(600);
+  const breiteB = maxBahnBreite(e1);
+  ok(breiteA > 100, 'Pflügen: erste Bahn schon teils abgefahren (Breite ' + Math.round(breiteA) + ' px)');
+  ok(breiteB > breiteA, 'Serpentine fährt weiter: Bahn-Breite wächst (' + Math.round(breiteA) + ' → ' + Math.round(breiteB) + ' px)');
+
+  /* --- Sä-Auswahl auf Feld 2 (gepflügt): alle 10 Pflanzen --- */
+  leinwand(2).click();
+  const saatKnoepfe = document.querySelectorAll('#blattInhalt [data-saat]');
+  ok(saatKnoepfe.length === 10, 'Sä-Auswahl zeigt alle 10 Pflanzen (waren: ' + saatKnoepfe.length + ')');
+
+  /* --- Ernten starten: Mähdrescher (gold) fährt auf Feld 3 --- */
+  leinwand(3).click(); // Tippen auf die 2D-Parzelle öffnet das Aktionsmenü
+  const blattSichtbar = !document.getElementById('blattRuecken').classList.contains('versteckt');
+  ok(blattSichtbar, 'Tippen auf die Parzelle öffnet das Aktionsmenü');
+  const behandelKnopf = document.querySelector('#blattInhalt [data-aktion="behandeln"]');
+  ok(!!behandelKnopf, 'Bei Befall zeigt das Feld-Menü den „Behandeln“-Knopf');
+  behandelKnopf.click(); // 10 € – danach ist der Ertrag wieder voll
+  await warten(150);
+  const ernteKnopf = document.querySelector('#blattInhalt [data-aktion="ernten"]');
+  ok(!!ernteKnopf, 'Ernten-Knopf im Menü vorhanden');
+  ernteKnopf.click();
+  await warten(300);
+  const e3b = eintrag(3); // nach dem Neu-Rendern frisch holen (neues Canvas-Element)
+  ok(e3b && e3b.fillStyles.has('#e3b341'), 'Beim Ernten fährt der goldene Mähdrescher');
+  ok(e3b && e3b.fillStyles.has('#263238'), 'Mähdrescher hat Räder');
+
+  /* --- Markt-Ansicht: Wochen-Hinweis + alle 10 Waren --- */
+  document.querySelector('.navi-knopf[data-ansicht="markt"]').click();
+  const marktInfo = document.getElementById('marktInfo');
+  ok(marktInfo && marktInfo.textContent.includes('Pflanze der Woche'), 'Markt zeigt den „⭐ Pflanze der Woche“-Hinweis');
+  ok(marktInfo && marktInfo.textContent.includes('Markttag'), 'Markt kennzeichnet den Markttag');
+  ok(document.querySelectorAll('#marktListe [data-preis]').length === 18, 'Markt listet alle 18 Waren – 10 Pflanzen + Honig + Eier + Mehl + Öl + Äpfel + Brot + Marmelade + Trauben (waren: ' + document.querySelectorAll('#marktListe [data-preis]').length + ')');
+  ok(!!document.querySelector('#marktListe [data-preis="honig"]'), 'Markt hat einen Honig-Eintrag');
+  ok(!!document.querySelector('#marktListe [data-preis="eier"]'), 'Markt hat einen Eier-Eintrag');
+  ok(!!document.querySelector('#marktListe [data-preis="mehl"]'), 'Markt hat einen Mehl-Eintrag (Welle 3)');
+  ok(!!document.querySelector('#marktListe [data-preis="oel"]'), 'Markt hat einen Öl-Eintrag (Welle 3)');
+  ok(!!document.querySelector('#marktListe [data-preis="aepfel"]'), 'Markt hat einen Äpfel-Eintrag (Welle 3)');
+  ok(!!document.querySelector('#marktListe [data-preis="brot"]'), 'Markt hat einen Brot-Eintrag (Runde 2)');
+  ok(!!document.querySelector('#marktListe [data-preis="marmelade"]'), 'Markt hat einen Marmelade-Eintrag (Runde 2)');
+  ok(!!document.querySelector('#marktListe [data-preis="trauben"]'), 'Markt hat einen Trauben-Eintrag (Runde 2)');
+  ok(!!document.getElementById('marktSortierung'), 'Markt hat die Sortier-Auswahl (Paket 6)');
+  ok(!!document.getElementById('marktNurBestand'), 'Markt hat den Filter „Nur mit Bestand“');
+
+  /* --- Welle 2: Wetter-Vorschau in der Kopfzeile --- */
+  const wetterText = document.getElementById('wetterAnzeige').textContent;
+  ok(wetterText.includes('Als Nächstes:'), 'Kopfzeile zeigt die Wetter-Vorschau („Als Nächstes: …“)');
+
+  /* --- Welle 2: Aufträge-Ansicht mit 2 Aufträgen --- */
+  const auftragNav = document.querySelector('.navi-knopf[data-ansicht="auftraege"]');
+  ok(!!auftragNav, 'Navigation hat den neuen Punkt „Aufträge“');
+  auftragNav.click();
+  ok(document.getElementById('ansicht-auftraege').classList.contains('aktiv'), 'Aufträge-Ansicht wird aktiv');
+  const liefernKnoepfe = document.querySelectorAll('#auftragListe [data-liefern]');
+  ok(liefernKnoepfe.length === 2, 'Auftragsbrett zeigt 2 aktive Aufträge (waren: ' + liefernKnoepfe.length + ')');
+  ok(document.querySelectorAll('#zielListe .karte').length === 3, 'Wochen-Ziele: 3 Ziele in der Aufträge-Ansicht (Runde 2)');
+  ok(document.querySelectorAll('#auftragListe [data-ablehnen]').length === 2, 'Jeder Auftrag hat einen „Ablehnen“-Knopf');
+  ok(document.getElementById('auftragListe').textContent.includes('Bonus'), 'Auftragskarte weist den 50 %-Bonus aus');
+
+  /* --- Welle 2: Upgrades mit Bienenstock & Hühnerstall (Level 1 → gesperrt) --- */
+  document.querySelector('.navi-knopf[data-ansicht="upgrades"]').click();
+  const upgradeText = document.getElementById('upgradeListe').textContent;
+  ok(upgradeText.includes('Bienenstock'), 'Upgrades zeigen den Bienenstock');
+  ok(upgradeText.includes('Hühnerstall'), 'Upgrades zeigen den Hühnerstall');
+  ok(upgradeText.includes('Erntehelfer'), 'Upgrades zeigen den Erntehelfer (Runde 2)');
+  ok(upgradeText.includes('Kompost-Tonne'), 'Upgrades zeigen die Kompost-Tonne (Runde 2)');
+  ok(!!document.getElementById('tiereSammelnKnopf'), 'Upgrades haben den „Honig & Eier einsammeln“-Knopf');
+  const bienenKnopf = document.querySelector('[data-tier-kaufen="bienen"]');
+  const huehnerKnopf = document.querySelector('[data-tier-kaufen="huehner"]');
+  ok(!!bienenKnopf && bienenKnopf.disabled, 'Bienenstock-Kauf auf Level 1 gesperrt (erst ab Level 4)');
+  ok(!!huehnerKnopf && huehnerKnopf.disabled, 'Hühnerstall-Kauf auf Level 1 gesperrt (erst ab Level 5)');
+
+  /* --- Welle 3: Verarbeitungs-Ansicht mit Mühle & Ölpresse --- */
+  const verarbeitungNav = document.querySelector('.navi-knopf[data-ansicht="verarbeitung"]');
+  ok(!!verarbeitungNav, 'Navigation hat den neuen Punkt „Verarbeitung“');
+  verarbeitungNav.click();
+  ok(document.getElementById('ansicht-verarbeitung').classList.contains('aktiv'), 'Verarbeitungs-Ansicht wird aktiv');
+  const verarbeitungText = document.getElementById('verarbeitungListe').textContent;
+  ok(verarbeitungText.includes('Mühle'), 'Verarbeitung zeigt die Mühle');
+  ok(verarbeitungText.includes('Ölpresse'), 'Verarbeitung zeigt die Ölpresse');
+  ok(verarbeitungText.includes('Bäckerei'), 'Verarbeitung zeigt die Bäckerei (Runde 2)');
+  ok(verarbeitungText.includes('Marmeladen-Kocher'), 'Verarbeitung zeigt den Marmeladen-Kocher (Runde 2)');
+  const baeckereiKnopf = document.querySelector('[data-gebaeude-kaufen="baeckerei"]');
+  const kocherKnopf = document.querySelector('[data-gebaeude-kaufen="kocher"]');
+  ok(!!baeckereiKnopf && baeckereiKnopf.disabled, 'Bäckerei-Kauf auf Level 1 gesperrt (erst ab Level 7)');
+  ok(!!kocherKnopf && kocherKnopf.disabled, 'Marmeladen-Kocher-Kauf auf Level 1 gesperrt (erst ab Level 6)');
+  ok(!!document.getElementById('verarbeitungAllesKnopf'), 'Verarbeitung hat den „Alles abholen“-Knopf');
+  ok(verarbeitungText.includes('Weizen') && verarbeitungText.includes('Mehl'), 'Mühlen-Rezept wird angezeigt (Weizen → Mehl)');
+  ok(verarbeitungText.includes('Sonnenblumen') && verarbeitungText.includes('Öl'), 'Ölpresse-Rezept wird angezeigt (Sonnenblumen → Öl)');
+  const muehleKnopf = document.querySelector('[data-gebaeude-kaufen="muehle"]');
+  const presseKnopf = document.querySelector('[data-gebaeude-kaufen="presse"]');
+  ok(!!muehleKnopf && muehleKnopf.disabled, 'Mühlen-Kauf auf Level 1 gesperrt (erst ab Level 5)');
+  ok(!!presseKnopf && presseKnopf.disabled, 'Ölpresse-Kauf auf Level 1 gesperrt (erst ab Level 6)');
+
+  /* --- Welle 3: Statistik mit Schatz-Zähler & 15 Erfolgen --- */
+  document.querySelector('.navi-knopf[data-ansicht="statistik"]').click();
+  ok(document.getElementById('statistikKarte').textContent.includes('Gefundene Schätze'), 'Statistik zeigt den Schatz-Zähler');
+  ok(document.querySelectorAll('#erfolgeListe .erfolg').length === 15, 'Erfolgsliste hat jetzt 15 Erfolge (waren: ' + document.querySelectorAll('#erfolgeListe .erfolg').length + ')');
+  ok(document.querySelectorAll('#albumListe .album-chip').length === 18, 'Sammel-Album zeigt alle 18 Waren (Runde 2)');
+  ok(!!document.getElementById('tonSchalter'), 'Einstellungen haben den Ton-Schalter (Runde 2)');
+  ok(!!document.getElementById('vibrationSchalter'), 'Einstellungen haben den Vibrations-Schalter (Runde 2)');
+
+  /* --- Welle 3: Zweiter Spielstand – Apfelbaum & Gewächshaus in der 2D-Ansicht --- */
+  const spiel2 = L.neuesSpiel(jetzt0);
+  spiel2.geldCent = 10000000;
+  L.baumPflanzen(spiel2, 1, jetzt0 - 60 * 60 * 1000); // Baum vor 1 Std. gepflanzt → ausgewachsen, Äpfel reifen beim Laden
+  spiel2.felder[1].zustand = 'wachsend'; // Feld 2: wachsender Weizen unter Glas
+  spiel2.felder[1].pflanze = 'weizen';
+  spiel2.felder[1].gesamtMs = L.PFLANZEN.weizen.wachstumMs;
+  spiel2.felder[1].fortschrittMs = 30000;
+  spiel2.felder[1].gewaechshaus = true;
+  spiel2.felder[2].zustand = 'brach'; // Feld 3: frei (für die Kauf-Knöpfe im Menü)
+  spiel2.felder[2].pflanze = null;
+  spiel2.felder[2].gesamtMs = 0;
+  const dom2 = new JSDOM(html, { url: 'https://farm.local/', runScripts: 'dangerously', pretendToBeVisual: true });
+  const window2 = dom2.window;
+  const document2 = window2.document;
+  window2.HTMLCanvasElement.prototype.getContext = function () { return ersatzKontext(this); };
+  window2.localStorage.setItem('chantis-farm-v1', L.exportieren(spiel2));
+  window2.eval(logikCode);
+  window2.eval(appCode);
+  await warten(80);
+  const lw2 = id => document2.querySelector('[data-leinwand="' + id + '"]');
+  const eintrag2 = id => kontexte.get(lw2(id));
+  const eb = eintrag2(1);
+  ok(eb && eb.fillStyles.has('#6d4c33'), 'Apfelbaum: Stamm wird gezeichnet (braun)');
+  ok(eb && eb.fillStyles.has('#4e7d32'), 'Apfelbaum: grüne Krone wird gezeichnet');
+  ok(eb && eb.fillStyles.has('#d23c2a'), 'Apfelbaum: rote Äpfel in der Krone (erntereif)');
+  const karte1Text = lw2(1).closest('.feld').textContent;
+  ok(karte1Text.includes('Äpfel reif'), 'Baum-Karte meldet reife Äpfel');
+  lw2(1).click();
+  ok(!!document2.querySelector('#blattInhalt [data-aktion="aepfel-ernten"]'), 'Baum-Menü hat den „Äpfel ernten“-Knopf');
+  ok(document2.getElementById('blattInhalt').textContent.includes('dauerhaft'), 'Baum-Menü weist auf die Dauerhaftigkeit hin');
+  const eg = eintrag2(2);
+  ok(eg && eg.fillStyles.has('rgba(179,229,252,0.20)'), 'Gewächshaus: Glasdach-Tönung wird über dem Feld gezeichnet');
+  lw2(3).click();
+  ok(!!document2.querySelector('#blattInhalt [data-aktion="baum"]'), 'Braches Feld: Menü bietet „Apfelbaum pflanzen“ an');
+  ok(!!document2.querySelector('#blattInhalt [data-aktion="reben"]'), 'Braches Feld: Menü bietet „Weinreben pflanzen“ an (Runde 2)');
+  ok(!!document2.querySelector('#blattInhalt [data-aktion="gewaechshaus"]'), 'Braches Feld: Menü bietet „Gewächshaus bauen“ an');
+  window2.close();
+
+  /* --- Runde 2: Dritter Spielstand – Weinreben in der 2D-Ansicht --- */
+  const spiel3 = L.neuesSpiel(jetzt0);
+  spiel3.geldCent = 10000000;
+  L.rebenPflanzen(spiel3, 1, jetzt0 - 70 * 60 * 1000); // vor 70 Min. gepflanzt: ausgewachsen, Trauben reifen beim Laden
+  const dom3 = new JSDOM(html, { url: 'https://farm.local/', runScripts: 'dangerously', pretendToBeVisual: true });
+  const window3 = dom3.window;
+  const document3 = window3.document;
+  window3.HTMLCanvasElement.prototype.getContext = function () { return ersatzKontext(this); };
+  window3.localStorage.setItem('chantis-farm-v1', L.exportieren(spiel3));
+  window3.eval(logikCode);
+  window3.eval(appCode);
+  await warten(80);
+  const lw3 = id => document3.querySelector('[data-leinwand="' + id + '"]');
+  const eintrag3 = id => kontexte.get(lw3(id));
+  const ereben = eintrag3(1);
+  ok(ereben && ereben.fillStyles.has('#7b1fa2'), 'Weinreben: lila Trauben werden gezeichnet (erntereif)');
+  ok(ereben && ereben.fillStyles.has('#5d4037'), 'Weinreben: Pfähle werden gezeichnet');
+  ok(lw3(1).closest('.feld').textContent.includes('Trauben reif'), 'Reben-Karte meldet reife Trauben');
+  lw3(1).click();
+  ok(!!document3.querySelector('#blattInhalt [data-aktion="trauben-ernten"]'), 'Reben-Menü hat den „Trauben ernten“-Knopf');
+  window3.close();
+
+  console.log('---');
+  console.log(checks + ' Checks, ' + fehler + ' Fehler');
+  window.close();
+  process.exit(fehler ? 1 : 0);
+})().catch(function (err) {
+  console.log('FEHLER (Ausnahme): ' + (err && err.stack || err));
+  process.exit(1);
+});
